@@ -10,6 +10,13 @@ var sleeve:ArrayMesh
 var mats:Dictionary={}
 var hat:=CylinderMesh.new()
 var land
+var duty_lantern:MeshInstance3D
+
+const SHIFTS = {"摊主":[7,18],"农人":[5,18],"脚夫":[6,20],"渡工":[6,19],"书吏":[8,17]}
+
+static func on_shift(role:String,hour:float)->bool:
+	var shift:Array=SHIFTS.get(role,[6,19])
+	return hour>=shift[0] and hour<shift[1]
 
 func profile(rings:Array)->ArrayMesh:
 	var tool=SurfaceTool.new()
@@ -99,6 +106,12 @@ func build(place_name:String,ground)->void:
 		elif role=="书吏":
 			piece(actor,box,"hair",Vector3(0,1.69,0),Vector3(.19,.16,.16))
 			piece(arms[1],box,"reed",Vector3(.02,-.44,-.09),Vector3(.15,.22,.055))
+		if i==4:
+			duty_lantern=piece(arms[0],box,"hemp",Vector3(0,-.62,-.08),Vector3(.16,.23,.16))
+			var glow:=StandardMaterial3D.new()
+			glow.emission_enabled=true
+			glow.emission=Color("#ffa553")
+			duty_lantern.material_override=glow
 		people.append([actor,route[1],route[2],legs,arms,role])
 	animate(0.)
 
@@ -127,10 +140,15 @@ func work_route(i:int,rank:int)->Array:
 		return ["行商",Vector3(-27.,0,4.1+lane*.52),Vector3(21.,0,4.1+lane*.52)]
 	return ["乡人",Vector3(lane,0,-15.),Vector3(lane,0,27.)]
 
-func animate(t:float)->void:
+func animate(t:float,hour:float=10.)->void:
 	var camera:=get_viewport().get_camera_3d() if is_inside_tree() else null
+	var night_watch:=hour>=20. or hour<5.
+	duty_lantern.visible=night_watch
 	for i in people.size():
 		var a=people[i]
+		if not (on_shift(a[5],hour) or (i==4 and night_watch)):
+			a[0].hide()
+			continue
 		var dist:float=a[1].distance_to(a[2])
 		var pause:=2.4+float(i%4)
 		var speed:=.70+.11*(i%3)

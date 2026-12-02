@@ -1,6 +1,7 @@
 extends Node3D
 
 signal closed
+signal depart_requested(destination:String)
 signal advance_requested
 signal season_requested
 const Places = preload("res://atlas/settlement_catalog.gd")
@@ -37,6 +38,13 @@ var instructions:=Label.new()
 var viewpoint:=OptionButton.new()
 var controls:=CanvasLayer.new()
 var last_report:Dictionary={}
+var road_book
+var road_panel:=VBoxContainer.new()
+var destination_picker:=OptionButton.new()
+var quote_label:=Label.new()
+var receipt_label:=Label.new()
+var road_kind:=-1
+var road_day:=-1
 
 func build(name_value:String,seed_value:int,altitude:float,font:Font)->void:
 	town_name=name_value
@@ -149,6 +157,10 @@ func build_ui(font:Font)->void:
 	var places=["村口" if rural else "南门楼","村集" if town_rank==Places.Rank.VILLAGE else "市集",Places.LANDMARKS[town_rank],"河堤","聚落俯瞰","南郊田庄","郊野全景","林缘观兽","草甸观鸟"]
 	for title in places: viewpoint.add_item(title)
 	viewpoint.item_selected.connect(select_view)
+	var roads_button:=Button.new()
+	roads_button.text="驿路"
+	roads_button.pressed.connect(func(): road_panel.visible=not road_panel.visible)
+	bar.add_child(roads_button)
 	for info in [["街上步行",street],["俯瞰",overview],["推演 8 小时",advance_requested.emit],["换季",season_requested.emit],["返回全国",leave]]:
 		var button=Button.new()
 		button.text=info[0]
@@ -156,6 +168,40 @@ func build_ui(font:Font)->void:
 		bar.add_child(button)
 	rows.add_child(instructions)
 	instructions.add_theme_font_size_override("font_size",14)
+	rows.add_child(road_panel)
+	var route_bar:=HBoxContainer.new()
+	road_panel.add_child(route_bar)
+	route_bar.add_child(destination_picker)
+	destination_picker.item_selected.connect(func(_id:int): refresh_quote())
+	var depart:=Button.new()
+	depart.text="启程"
+	route_bar.add_child(depart)
+	depart.pressed.connect(func(): depart_requested.emit(destination_picker.get_item_text(destination_picker.selected)))
+	road_panel.add_child(quote_label)
+	road_panel.hide()
+	rows.add_child(receipt_label)
+	receipt_label.hide()
+
+func setup_roads(book,kind:int,day:int,receipt:String)->void:
+	road_book=book
+	for place in book.neighbors[town_name]:
+		destination_picker.add_item(place)
+	set_road_conditions(kind,day)
+	var stock:int=book.received.get(town_name,0)
+	receipt_label.text=receipt if receipt!="" else ("本地共收乡货 %d 批" % stock if stock>0 else "")
+	receipt_label.visible=receipt_label.text!=""
+
+func set_road_conditions(kind:int,day:int)->void:
+	if kind==road_kind and day==road_day: return
+	road_kind=kind
+	road_day=day
+	refresh_quote()
+
+func refresh_quote()->void:
+	if not road_book or destination_picker.selected<0: return
+	var info:Dictionary=road_book.quote(town_name,destination_picker.get_item_text(destination_picker.selected),road_kind,road_day)
+	quote_label.text="约 %d 公里 · %s · 行程 %d 小时" % [info.km,["晴","多云","雨","雾","雪"][road_kind],info.hours]
+	if info.cargo!="": quote_label.text+="　随行乡货　%s 1 批" % info.cargo
 
 func leave()->void:
 	closed.emit()
@@ -311,7 +357,7 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 		refresh_camera(1.-exp(-15.*dt))
 	nature.wildlife.hour=hour
 	nature.animate(elapsed,dt)
-	townsfolk.animate(elapsed)
+	townsfolk.animate(elapsed,hour)
 	elapsed_climate+=dt
 	if elapsed_climate>=.5:
 		var season_index:=["春","夏","秋","冬"].find(season_name)
@@ -348,6 +394,8 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	rain_material.set_shader_parameter("opacity",clampf(.22+weather.precip*.45,.22,.68))
 	var mode="地面步行" if on_foot else "%d 米视距" % roundi(radius)
 	caption.text="%s · %s　　%s · %02d 时 · %s　%d°C　｜　%s" % [Places.LABELS[town_rank],town_name,season_name,floori(hour),weather_name,roundi(weather.temp),mode]
+	if selection==1:
+		caption.text+="　开市" if townsfolk.on_shift("摊主",hour) else "　收市"
 
 
 

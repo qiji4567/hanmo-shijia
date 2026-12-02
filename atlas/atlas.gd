@@ -53,6 +53,15 @@ var atlas_ui := CanvasLayer.new()
 var town_button: Button
 var hidden_during_visit: Array[Node3D]=[]
 var map_scale = preload("res://atlas/scale_bar.gd").new()
+const RoadBook=preload("res://atlas/post_roads.gd")
+var roads=RoadBook.new()
+var trip:Dictionary={}
+var travelled:=0
+var travel_ticks:=0.
+var arrival_index:=0
+var travel_ui:=CanvasLayer.new()
+var travel_status:=Label.new()
+var itinerary:=MeshInstance3D.new()
 
 func _ready() -> void:
 	title_font.font_names=PackedStringArray(["Microsoft YaHei","SimHei"])
@@ -115,6 +124,7 @@ func _ready() -> void:
 				if CITIES[i][0]==arg.trim_prefix("--city="): visit(i); break
 
 func regenerate() -> void:
+	roads=RoadBook.new()
 	var number=int(seed_input.value)
 	terrain.mesh=relief.build(number)
 	analysis_layer.mesh=terrain.mesh
@@ -183,6 +193,19 @@ func hud() -> void:
 	var theme_local=Theme.new()
 	theme_local.default_font=title_font
 	theme_local.default_font_size=16
+	add_child(travel_ui)
+	travel_ui.hide()
+	add_child(itinerary)
+	itinerary.hide()
+	itinerary.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var trip_panel:=PanelContainer.new()
+	trip_panel.position=Vector2(16,14)
+	trip_panel.theme=theme_local
+	travel_ui.add_child(trip_panel)
+	var trip_bar:=HBoxContainer.new()
+	trip_panel.add_child(trip_bar)
+	trip_bar.add_child(travel_status)
+	toolbar_button(trip_bar,"折返出发地",finish_journey.bind(false))
 	for variant in ["normal","hover","pressed"]:
 		var chip=StyleBoxFlat.new()
 		chip.bg_color=Color("#294442") if variant=="normal" else Color("#425e54")
@@ -279,7 +302,7 @@ func camera_update(weight:float=1.0) -> void:
 	map_scale.measure(cam,center,Vector2(111320.*cos(deg_to_rad(lat))/2.8,111320./2.4))
 
 func _unhandled_input(event:InputEvent) -> void:
-	if district!=null: return
+	if district!=null or not trip.is_empty(): return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index==MOUSE_BUTTON_LEFT and event.double_click:
 			var closest_label:=-1
@@ -417,11 +440,16 @@ func precipitation(local:Dictionary) -> void:
 
 func _process(dt:float) -> void:
 	time+=dt
-	if automatic: advance_time(dt*HOURS_PER_SECOND)
+	if not trip.is_empty():
+		progress_journey(dt)
+		if district!=null: return
+	elif automatic:
+		advance_time(dt*HOURS_PER_SECOND)
 	if district!=null:
 		var city=CITIES[district_index]
 		var pos=relief.lonlat(city[1],city[2])
 		var w=climate.sample_at(pos.x,pos.z)
+		district.set_road_conditions(w.kind,travel_day())
 		district.present(dt,w,SEASONS[season],SKIES[w.kind],fposmod(atmosphere_time+10.,24.))
 		return
 	if not (view_focus.is_equal_approx(focus) and is_equal_approx(view_distance,distance) and absf(angle_difference(view_yaw,yaw))<.00001 and is_equal_approx(view_pitch,pitch)):
@@ -469,7 +497,7 @@ func visit_destination()->int:
 	if place_picker.selected<0: return nearest_city(focus)
 	return maxi(0,place_picker.selected-1)
 
-func visit(index:int)->void:
+func visit(index:int,receipt:String="")->void:
 	if district!=null or index<0 or index>=CITIES.size(): return
 	district_index=index
 	var city=CITIES[index]
@@ -483,12 +511,86 @@ func visit(index:int)->void:
 	district=preload("res://atlas/district.gd").new()
 	add_child(district)
 	district.closed.connect(return_to_map)
+	district.depart_requested.connect(start_journey)
 	district.advance_requested.connect(manual_advance)
 	district.season_requested.connect(change_season)
 	district.build(city[0],int(seed_input.value)+index*173,relief.metres_at(pos.x,pos.z),title_font)
 	atmosphere.environment=district.atmosphere
 	var w=climate.sample_at(pos.x,pos.z)
+	district.setup_roads(roads,w.kind,travel_day(),receipt)
 	district.present(0,w,SEASONS[season],SKIES[w.kind],fposmod(atmosphere_time+10.,24.))
+
+func travel_day()->int:
+	return floori((atmosphere_time+10.)/24.)
+
+func start_journey(destination:String)->void:
+	if district==null or not trip.is_empty(): return
+	var quote:Dictionary=roads.quote(district.town_name,destination,district.road_kind,travel_day())
+	if quote.is_empty(): return
+	arrival_index=CITIES.find(roads.sites[destination])
+	trip=quote
+	travelled=0
+	travel_ticks=0.
+	return_to_map()
+	atlas_ui.hide()
+	travel_ui.show()
+	var start:=labels[district_index].position
+	var end:=labels[arrival_index].position
+	focus=start
+	distance=clampf(2.8+start.distance_to(end)*1.25,2.8,75.)
+	pitch=1.04
+	draw_itinerary(start,end)
+	camera_update()
+	show_travel_progress()
+
+func draw_itinerary(start:Vector3,end:Vector3)->void:
+	var strip:=SurfaceTool.new()
+	strip.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	var ink:=StandardMaterial3D.new()
+	ink.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.cull_mode=BaseMaterial3D.CULL_DISABLED
+	ink.albedo_color=Color("#f8c36e")
+	strip.set_material(ink)
+	var lateral:=(end-start).cross(Vector3.UP).normalized()*distance*.0015
+	var segments:=maxi(2,ceili(start.distance_to(end)/.12))
+	for i in range(segments+1):
+		var point:=start.lerp(end,float(i)/segments)
+		for side in [-1.,1.]:
+			var vertex:Vector3=point+lateral*side
+			vertex.y=relief.elevation(vertex.x,vertex.z)+.042
+			strip.add_vertex(vertex)
+	itinerary.mesh=strip.commit()
+	itinerary.show()
+
+func show_travel_progress()->void:
+	travel_status.text="%s → %s　已行 %d / %d 小时" % [trip.origin,trip.destination,travelled,trip.hours]
+
+func progress_journey(dt:float)->void:
+	# Spread long journeys over frames. Weather, snow and the calendar still advance hourly.
+	travel_ticks+=dt*clampf(float(trip.hours)/2.,2.,60.)
+	var steps:=mini(2,mini(floori(travel_ticks),int(trip.hours)-travelled))
+	for step in steps: advance_time(1.)
+	travel_ticks-=steps
+	travelled+=steps
+	if travelled>=trip.hours:
+		finish_journey(true)
+		return
+	var progress:=clampf((travelled+minf(travel_ticks,1.))/float(trip.hours),0.,1.)
+	focus=labels[district_index].position.lerp(labels[arrival_index].position,progress)
+	focus.y=relief.elevation(focus.x,focus.z)
+	camera_update()
+	show_travel_progress()
+
+func finish_journey(arrived:bool)->void:
+	if trip.is_empty(): return
+	var landing:=arrival_index if arrived else district_index
+	var note:=roads.receive(trip) if arrived else "已折返%s，已过 %d 小时，乡货未交割。" % [trip.origin,travelled]
+	trip={}
+	itinerary.hide()
+	travel_ui.hide()
+	jump(landing+1)
+	camera_update()
+	visit(landing,note)
 
 func return_to_map()->void:
 	if district==null: return
