@@ -1,0 +1,7 @@
+本目录用于城郊近景的贴图及天空来自 Poly Haven，使用 CC0。导入后支持离线运行。
+https://polyhaven.com/license
+aerial_grass_rock.jpg — https://polyhaven.com/a/aerial_grass_rock
+brown_mud.jpg — https://polyhaven.com/a/brown_mud
+brown_mud_dry.jpg — https://polyhaven.com/a/brown_mud_dry
+brown_planks_03.jpg — https://polyhaven.com/a/brown_planks_03
+day_sky.hdr — https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky

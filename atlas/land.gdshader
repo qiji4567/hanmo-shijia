@@ -1,0 +1,116 @@
+shader_type spatial;
+render_mode cull_disabled;
+
+uniform vec3 pasture : source_color = vec3(.42,.57,.29);
+uniform vec3 meadow : source_color = vec3(.66,.72,.39);
+uniform float winter = 0.;
+uniform float wet = 0.;
+uniform sampler2D forest_cover : hint_default_black, filter_linear_mipmap, repeat_disable;
+uniform vec3 tint : source_color = vec3(.31,.45,.25);
+uniform sampler2D biome_texture : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D world_surface : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 horizon : source_color=vec3(.70,.77,.78);
+uniform sampler2D waterways : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D weather_map : filter_linear, repeat_disable;
+uniform sampler2D soil_map : hint_default_black, filter_linear, repeat_disable;
+uniform float weather_ready = 0.;
+varying vec3 pos;
+varying float slope;
+
+void vertex(){
+	pos=VERTEX;
+	slope=1.-NORMAL.y;
+}
+float hash2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float grain(vec2 p){
+	vec2 i=floor(p),f=fract(p);
+	f=f*f*(3.-2.*f);
+	return mix(mix(hash2(i),hash2(i+vec2(1,0)),f.x),mix(hash2(i+vec2(0,1)),hash2(i+1.),f.x),f.y);
+}
+vec3 regional_color(float depth,out float water){
+	vec2 uv=clamp((pos.xz+vec2(84.,48.))/vec2(168.,96.),0.,1.);
+	vec4 hydro=texture(waterways,uv);
+	vec4 air=texture(weather_map,uv)*weather_ready;
+	float basin=mix(wet,max(air.g,texture(soil_map,uv).r),weather_ready);
+	float local_snow=mix(winter*.15,air.b,weather_ready);
+	float grains=grain(pos.xz*3.1)*.5+grain(pos.xz*9.4)*.32+grain(pos.xz*31.)*.18;
+	vec3 satellite=texture(biome_texture,uv).rgb;
+	// Preserve real land cover while lightening shaded satellite forests.
+	vec3 earth=vec3(.076,.105,.059)+satellite*.82;
+	float vegetation=smoothstep(-.065,.12,satellite.g-satellite.r);
+	float dry=smoothstep(.025,.18,satellite.r-satellite.b)*(1.-vegetation*.7);
+	vec3 growth=mix(pasture,meadow,grains)*.45;
+	earth=mix(earth,growth,vegetation*.23);
+	// The satellite supplies land cover; soften it into continuous wooded
+	// slopes rather than representing kilometre-wide individual tree crowns.
+	vec2 forest=texture(forest_cover,uv).rg;
+	float woodland=forest.r*vegetation*(1.-smoothstep(.17,.34,slope));
+	vec3 forest_hue=mix(tint,vec3(.17,.27,.21),forest.g);
+	vec3 shaded_wood=earth*(.68+.19*grains)+forest_hue*.12;
+	// In winter, litter and exposed boughs dominate deciduous woods;
+	// retain the needle colour in stands with a high evergreen fraction.
+	float bare_fraction=winter*(1.-forest.g);
+	float wood_light=dot(earth,vec3(.22,.68,.10));
+	shaded_wood=mix(shaded_wood,vec3(1.12,.92,.69)*wood_light+.025, bare_fraction);
+	earth=mix(earth,shaded_wood,woodland);
+	earth=mix(earth,vec3(.55,.415,.245),dry*.17);
+	earth*=.88+.22*grains;
+	float rock=smoothstep(.08,.44,slope);
+	earth=mix(earth,vec3(.335,.30,.247)*(.78+.34*grains),rock*.46);
+	float permanent=smoothstep(8.4,10.4,pos.y+grains*.60)*(1.-smoothstep(.35,.69,slope));
+	float snow=max(permanent,local_snow*(.60+.4*grains));
+	earth=mix(earth,vec3(.84,.88,.86),snow);
+	earth*=1.-basin*.22;
+	float shallows=1.-smoothstep(.0,1.,hydro.a);
+	float wave=sin(pos.z*7.4+pos.x*1.9+TIME*.75+grain(pos.xz*.68)*7.)
+		*.52+sin(pos.x*6.7-pos.z*4.1+TIME*1.13+grain(pos.xz*1.2)*5.)*.48;
+	float glint=smoothstep(.59,.96,wave)*.027;
+	vec3 sea=mix(vec3(.035,.17,.235),vec3(.10,.32,.34),shallows*.85+(1.-depth)*.14);
+	sea+=glint*(.45+.55*shallows);
+	float inland=clamp(max(hydro.g,hydro.b),0.,1.);
+	vec3 fresh=mix(vec3(.075,.30,.31),vec3(.19,.42,.40),grains*.7+glint);
+	fresh=mix(fresh,vec3(.62,.72,.72),local_snow*.6);
+	float beach=(1.-smoothstep(.0,.06,hydro.a))*hydro.r*(1.-snow);
+	earth=mix(earth,vec3(.58,.52,.36),beach*.44);
+	earth=mix(earth,fresh,inland*.92);
+	vec3 ground=mix(sea,earth,hydro.r);
+	ground*=1.-air.r*.15;
+	water=max(1.-hydro.r,inland);
+	return mix(ground,vec3(.58,.65,.64),air.a*.07);
+}
+vec3 world_color(out float ocean){
+	float lon=103.+pos.x/2.8;
+	float lat=mod(34.-pos.z/2.4+90.,360.)-90.;
+	if(lat>90.){lat=180.-lat;lon+=180.;}
+	vec2 globe_uv=vec2((lon+180.)/360.,clamp((90.-lat)/180.,.0005,.9995));
+	vec3 surface=texture(world_surface,globe_uv).rgb;
+	float blue=(surface.b-max(surface.r,surface.g))/(surface.b+.012);
+	ocean=smoothstep(.12,.36,blue)*(1.-smoothstep(.28,.7,surface.r));
+	vec3 earth=vec3(.076,.105,.059)+surface*.82;
+	vec3 sea=mix(vec3(.035,.17,.235),vec3(.10,.32,.34),clamp(surface.b*2.2,0.,1.));
+	vec3 terrain=mix(earth,sea,ocean);
+	return terrain;
+}
+void fragment(){
+	vec2 edges=abs(pos.xz)-vec2(84.,48.);
+	float outside=max(edges.x,edges.y);
+	vec2 r=abs(pos.xz)/vec2(84.,48.);
+	float rounded=pow(pow(r.x,8.)+pow(r.y,8.),.125);
+	float blend=smoothstep(.82,1.,rounded);
+	vec3 color=vec3(0.);
+	float water=0.;
+	if(outside<0.){color=regional_color(UV2.x,water);}
+	if(blend>0.){
+		float ocean=0.;
+		color=mix(color,world_color(ocean),blend);
+		water=mix(water,ocean,blend);
+	}
+	float haze=smoothstep(25.,155.,outside);
+	ALBEDO=color*(1.-haze);
+	EMISSION=horizon*haze;
+	ROUGHNESS=mix(.83,.5,water);
+	SPECULAR=.13;
+}
+
+
+

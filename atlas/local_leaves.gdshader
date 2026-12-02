@@ -1,0 +1,28 @@
+shader_type spatial;
+render_mode cull_disabled;
+uniform sampler2D sprigs : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform bool willow=false;
+uniform sampler2D broadleaf : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform float snow=0.;
+uniform float damp=0.;
+uniform vec3 season_tint : source_color = vec3(.31,.46,.235);
+void vertex(){
+	vec3 world = MODEL_MATRIX[3].xyz;
+	float phase = world.x*.09+world.z*.12+TIME*1.12;
+	VERTEX.x += sin(phase+VERTEX.y*1.8)*.009*max(VERTEX.y,0.);
+}
+void fragment(){
+	vec4 texel=texture(sprigs,willow ? clamp(UV*2.,.001,.999) : UV);
+	if(!willow && UV.x<.5 && UV.y<.5){texel=texture(broadleaf,clamp(UV*2.,vec2(.001),vec2(.999)));}
+	float green=dot(texel.rgb,vec3(.22,.66,.12));
+	ALBEDO=mix(vec3(.025,.045,.015),season_tint,clamp(green*1.65+.04,0.,1.)) * mix(.78,1.08,COLOR.r);
+	ALBEDO=mix(ALBEDO*(1.-.15*damp),vec3(.62,.68,.67),snow*.65);
+	EMISSION=ALBEDO*.09;
+	ALPHA=texel.a;
+	ALPHA_SCISSOR_THRESHOLD=.40;
+	ROUGHNESS=.92;
+	SPECULAR=.17;
+}
+
+
+
