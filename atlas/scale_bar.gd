@@ -29,7 +29,9 @@ func measure(camera:Camera3D,center:Vector3,metres_per_axis:Vector2)->void:
 	for factor in [2.,5.,10.]:
 		if factor*order<=mpp*112.: metres=factor*order
 	length_px=metres/mpp
-	reading=("%.0f 公里" % (metres/1000.)) if metres>=1000. else ("%.0f 米" % metres)
+	if metres>=1000.: reading="%.0f 公里" % (metres/1000.)
+	elif metres>=1.: reading="%.0f 米" % metres
+	else: reading="%.0f 厘米" % (metres*100.)
 	queue_redraw()
 
 func _draw()->void:

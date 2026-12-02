@@ -15,7 +15,7 @@ func _initialize()->void: call_deferred("run")
 func run()->void:
 	var examples=["柳溪村","桑田乡","河津镇","许县","汉中","成都","洛阳"]
 	var land=preload("res://atlas/district_land.gd").new()
-	land.ground_material.shader=preload("res://atlas/district_ground.gdshader")
+	land.build(190,100.)
 	var previous_count:=0
 	for rank in examples.size():
 		var place:String=examples[rank]

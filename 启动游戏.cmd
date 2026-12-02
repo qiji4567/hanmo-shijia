@@ -11,8 +11,6 @@ echo Install Godot 4.7.2 on PATH or copy it to runtime\godot.exe.
 pause
 exit /b 1
 :run
-if not exist "%~dp0.godot\imported" (
-  "%engine%" --headless --path "%~dp0." --import
-  if errorlevel 1 exit /b 1
-)
-start "" "%engine%" --path "%~dp0."
+"%engine%" --headless --path "%~dp0." --import
+if errorlevel 1 exit /b 1
+start "" "%engine%" --path "%~dp0." %*

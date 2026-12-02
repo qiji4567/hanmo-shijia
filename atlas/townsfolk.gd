@@ -42,9 +42,9 @@ func piece(actor:Node3D,mesh:Mesh,material:String,p:Vector3,size3:Vector3)->Mesh
 	actor.add_child(part)
 	return part
 
-func build(place_name:String,ground)->void:
+func build(place_name:String,ground,rank:int=-1)->void:
 	land=ground
-	var rank=Places.tier(place_name)
+	if rank < 0: rank=Places.tier(place_name)
 	ball.radial_segments=12
 	ball.rings=8
 	hat.top_radius=.07

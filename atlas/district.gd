@@ -1,6 +1,8 @@
 extends Node3D
 
 signal closed
+signal zoomed_out
+signal crossed_boundary(offset:Vector2,walking:bool)
 signal depart_requested(destination:String)
 signal advance_requested
 signal season_requested
@@ -37,6 +39,8 @@ var caption:=Label.new()
 var instructions:=Label.new()
 var viewpoint:=OptionButton.new()
 var controls:=CanvasLayer.new()
+var return_button:Button
+var map_scale=preload("res://atlas/scale_bar.gd").new()
 var last_report:Dictionary={}
 var road_book
 var road_panel:=VBoxContainer.new()
@@ -45,17 +49,18 @@ var quote_label:=Label.new()
 var receipt_label:=Label.new()
 var road_kind:=-1
 var road_day:=-1
+var depart:=Button.new()
 
-func build(name_value:String,seed_value:int,altitude:float,font:Font)->void:
+func build(name_value:String,seed_value:int,altitude:float,font:Font,rank:int=-1)->void:
 	town_name=name_value
-	town_rank=Places.tier(name_value)
+	town_rank=Places.tier(name_value) if rank < 0 else rank
 	add_child(land)
 	land.build(seed_value,altitude)
-	preload("res://atlas/city_architecture.gd").new().build(self,seed_value,town_name,land)
+	preload("res://atlas/city_architecture.gd").new().build(self,seed_value,town_name,land,town_rank)
 	add_child(nature)
 	nature.build(seed_value)
 	add_child(townsfolk)
-	townsfolk.build(town_name,land)
+	townsfolk.build(town_name,land,town_rank)
 	make_bridge()
 	add_child(lamp)
 	lamp.light_color=Color("#fff0d4")
@@ -136,6 +141,8 @@ func make_bridge()->void:
 
 func build_ui(font:Font)->void:
 	add_child(controls)
+	controls.add_child(map_scale)
+	map_scale.font=font
 	var panel=PanelContainer.new()
 	panel.position=Vector2(16,14)
 	var theme=Theme.new()
@@ -164,6 +171,7 @@ func build_ui(font:Font)->void:
 	for info in [["街上步行",street],["俯瞰",overview],["推演 8 小时",advance_requested.emit],["换季",season_requested.emit],["返回全国",leave]]:
 		var button=Button.new()
 		button.text=info[0]
+		if info[0]=="返回全国": return_button=button
 		button.pressed.connect(info[1])
 		bar.add_child(button)
 	rows.add_child(instructions)
@@ -173,7 +181,6 @@ func build_ui(font:Font)->void:
 	road_panel.add_child(route_bar)
 	route_bar.add_child(destination_picker)
 	destination_picker.item_selected.connect(func(_id:int): refresh_quote())
-	var depart:=Button.new()
 	depart.text="启程"
 	route_bar.add_child(depart)
 	depart.pressed.connect(func(): depart_requested.emit(destination_picker.get_item_text(destination_picker.selected)))
@@ -186,6 +193,8 @@ func setup_roads(book,kind:int,day:int,receipt:String)->void:
 	road_book=book
 	for place in book.neighbors[town_name]:
 		destination_picker.add_item(place)
+	depart.disabled=destination_picker.item_count == 0
+	if depart.disabled: quote_label.text="此地暂无驿路"
 	set_road_conditions(kind,day)
 	var stock:int=book.received.get(town_name,0)
 	receipt_label.text=receipt if receipt!="" else ("本地共收乡货 %d 批" % stock if stock>0 else "")
@@ -267,12 +276,32 @@ func street()->void:
 		5: starting=Vector3(-31,0,392)
 		7: starting=Vector3(-36,0,93)
 		8: starting=Vector3(-14,0,62)
-	walker.position=starting
-	walker.position.y=walk_height(starting.x,starting.z)
 	heading=-PI/2 if selection==3 else 0.
+	start_walk(starting)
+
+func start_walk(point:Vector3)->void:
+	walker.position=point
+	walker.position.y=walk_height(point.x,point.z)
 	elevation=.065
 	on_foot=true
 	refresh_camera()
+
+func walk_at_focus()->void:
+	var query:=PhysicsShapeQueryParameters3D.new()
+	query.shape=(walker.get_child(0) as CollisionShape3D).shape
+	query.collision_mask=1
+	query.exclude=[walker.get_rid()]
+	for ring in 12:
+		for i in (1 if ring==0 else 12):
+			var d:=Vector2.from_angle(TAU*i/12.)*ring*1.8
+			var p:=target+Vector3(d.x,0,d.y)
+			p.y=walk_height(p.x,p.z)
+			if p.y< -1.: continue
+			query.transform=Transform3D(Basis.IDENTITY,p+Vector3.UP*.84)
+			if get_world_3d().direct_space_state.intersect_shape(query,1).is_empty():
+				start_walk(p)
+				return
+	street()
 
 func overview()->void:
 	if on_foot:
@@ -303,6 +332,8 @@ func refresh_camera(weight:float=1.)->void:
 		camera.position=view_target+(back*cos(view_elevation)+Vector3.UP*sin(view_elevation))*view_radius
 		camera.position.y=maxf(camera.position.y,walk_height(camera.position.x,camera.position.z)+1.35)
 		camera.look_at(view_target)
+		map_scale.measure(camera,view_target,Vector2.ONE)
+	map_scale.visible=not on_foot
 	instructions.text="步行 · 视线 1.68 米　 WASD 行走 / Shift 跑动 / 右键环视 / Esc 返回" if on_foot else "滚轮缩放 · 左键平移 · 右键环视 · WASD 移动 · Esc 返回"
 
 func _physics_process(dt:float)->void:
@@ -315,7 +346,10 @@ func _physics_process(dt:float)->void:
 		var old=walker.position
 		walker.velocity=dir*(4.5 if Input.is_physical_key_pressed(KEY_SHIFT) else WALK_SPEED)
 		walker.move_and_slide()
-		if abs(walker.position.x)>land.LIMIT or abs(walker.position.z)>land.LIMIT or walk_height(walker.position.x,walker.position.z)<-1.:
+		if abs(walker.position.x)>land.LIMIT or abs(walker.position.z)>land.LIMIT:
+			crossed_boundary.emit(Vector2(walker.position.x,walker.position.z),true)
+			return
+		if walk_height(walker.position.x,walker.position.z)<-1.:
 			walker.position=old
 		walker.position.y=walk_height(walker.position.x,walker.position.z)
 	else:
@@ -323,8 +357,10 @@ func _physics_process(dt:float)->void:
 	if on_foot: refresh_camera()
 
 func translate_target(delta:Vector3)->void:
-	target.x=clampf(target.x+delta.x,-land.LIMIT,land.LIMIT)
-	target.z=clampf(target.z+delta.z,-land.LIMIT,land.LIMIT)
+	target+=delta
+	if absf(target.x)>land.LIMIT or absf(target.z)>land.LIMIT:
+		crossed_boundary.emit(Vector2(target.x,target.z),false)
+		return
 	target.y=land.height_at(target.x,target.z)+2.5
 
 func _unhandled_input(event:InputEvent)->void:
@@ -341,15 +377,20 @@ func _unhandled_input(event:InputEvent)->void:
 			translate_target(Vector3(-event.relative.x,0,-event.relative.y).rotated(Vector3.UP,heading)*radius*.0014)
 		else: return
 	elif event is InputEventMouseButton and event.pressed:
-		if event.button_index==MOUSE_BUTTON_WHEEL_UP and not on_foot: radius=maxf(5.,radius*.82)
+		if event.button_index==MOUSE_BUTTON_WHEEL_UP and not on_foot:
+			if radius<=5.1: walk_at_focus()
+			else: radius=maxf(5.,radius*.82)
 		elif event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
 			if on_foot: overview()
-			elif radius>=2300.: leave(); return
+			elif radius>=2300.:
+				get_viewport().set_input_as_handled()
+				zoomed_out.emit()
+				return
 			else: radius=minf(2300.,radius/.82)
 		else: return
 	else: return
 	if on_foot: refresh_camera()
-	get_viewport().set_input_as_handled()
+	if is_inside_tree(): get_viewport().set_input_as_handled()
 
 func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,hour:float=10.)->void:
 	elapsed+=dt

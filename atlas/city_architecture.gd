@@ -19,7 +19,7 @@ var _roof_tools: Dictionary = {}
 var _solid: StaticBody3D
 var _rng := RandomNumberGenerator.new()
 
-func build(parent:Node3D, seed_value:int, town_name:="",land=null)->void:
+func build(parent:Node3D, seed_value:int, town_name:="",land=null,rank:int=-1)->void:
 	_rng.seed=seed_value
 	_batches.clear()
 	_materials.clear()
@@ -62,7 +62,7 @@ func build(parent:Node3D, seed_value:int, town_name:="",land=null)->void:
 		var builder=SurfaceTool.new()
 		builder.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_roof_tools[key]=builder
-	var rank := Places.tier(town_name)
+	if rank < 0: rank=Places.tier(town_name)
 	if rank >= Places.Rank.COUNTY:
 		_streets()
 		_fortifications()
@@ -108,7 +108,7 @@ func _inscription(parent:Node3D,position:Vector3,title:String)->void:
 	_box("grain",plaque,Vector3(0,.28,.071),Vector3(2.35,.022,.02))
 	_box("grain",plaque,Vector3(0,-.28,.071),Vector3(2.35,.022,.02))
 	var font=SystemFont.new()
-	font.font_names=PackedStringArray(["KaiTi","Microsoft YaHei","SimHei"])
+	font.font_names=PackedStringArray(["KaiTi","Microsoft YaHei","SimHei","PingFang SC","Noto Sans CJK SC"])
 	var text=Label3D.new()
 	text.font=font
 	text.font_size=72

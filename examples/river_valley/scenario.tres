@@ -1,0 +1,11 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://framework/atlas_scenario.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+cities = [["青溪村", 112.31, 34.56, 0], ["石桥镇", 112.48, 34.64, 2], ["南川县", 112.73, 34.59, 3]]
+routes = [["青溪村", "石桥镇"], ["石桥镇", "南川县"]]
+goods = {"青溪村": ["石桥镇", "茶叶"], "石桥镇": ["南川县", "布匹"]}
+weather_stations = PackedStringArray("青溪村", "石桥镇", "南川县")
+overview_places = PackedStringArray("青溪村", "石桥镇", "南川县")

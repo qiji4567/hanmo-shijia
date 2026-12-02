@@ -2,3 +2,4 @@
 [ext_resource type="Script" path="res://atlas/atlas.gd" id="1"]
 [node name="NationalAtlas" type="Node3D"]
 script = ExtResource("1")
+campaign_scene = "res://main.tscn"

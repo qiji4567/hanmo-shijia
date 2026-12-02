@@ -64,7 +64,7 @@ func planner() -> void:
 func _ready() -> void:
 	var style := Theme.new()
 	var font := SystemFont.new()
-	font.font_names = PackedStringArray(["Microsoft YaHei","SimHei"])
+	font.font_names = PackedStringArray(["Microsoft YaHei","SimHei","PingFang SC","Noto Sans CJK SC"])
 	style.default_font = font
 	theme = style
 	refresh()

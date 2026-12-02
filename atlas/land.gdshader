@@ -14,6 +14,10 @@ uniform sampler2D waterways : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D weather_map : filter_linear, repeat_disable;
 uniform sampler2D soil_map : hint_default_black, filter_linear, repeat_disable;
 uniform float weather_ready = 0.;
+uniform bool show_habitats = false;
+uniform sampler2D habitat_map : source_color, filter_linear_mipmap, repeat_disable;
+uniform vec3 shore_key : source_color;
+uniform vec3 water_key : source_color;
 varying vec3 pos;
 varying float slope;
 
@@ -105,12 +109,22 @@ void fragment(){
 		color=mix(color,world_color(ocean),blend);
 		water=mix(water,ocean,blend);
 	}
+	float diagram=0.;
+	if(show_habitats && outside<=0.){
+		vec2 uv=(pos.xz+vec2(84.,48.))/vec2(168.,96.);
+		vec3 key=texture(habitat_map,uv).rgb;
+		vec4 hydro=texture(waterways,uv);
+		float amount=max(1.-hydro.r,max(hydro.b,smoothstep(.57,.91,hydro.g)));
+		if(amount>=.50) key=water_key;
+		else if(amount>.10 || hydro.g>.36) key=shore_key;
+		// Keep relief legible while holding the palette steady across seasons.
+		diagram=smoothstep(0.,1.7,-outside);
+		color=mix(color,key,diagram*.96);
+		water=0.;
+	}
 	float haze=smoothstep(25.,155.,outside);
-	ALBEDO=color*(1.-haze);
-	EMISSION=horizon*haze;
+	ALBEDO=color*(1.-haze)*(1.-diagram*.79);
+	EMISSION=horizon*haze+color*diagram*.65;
 	ROUGHNESS=mix(.83,.5,water);
 	SPECULAR=.13;
 }
-
-
-

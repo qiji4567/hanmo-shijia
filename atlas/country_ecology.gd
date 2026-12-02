@@ -1,0 +1,466 @@
+extends Node3D
+
+# Each patch is 512 metres wide. Recreated tiles use the same seed and sample
+# the same ground as the camera, roads and fields.
+const Botany = preload("res://atlas/botany.gd")
+const Builder = preload("res://atlas/local_mesh_builder.gd")
+const Wildlife = preload("res://atlas/local_wildlife.gd")
+const CountryBotany = preload("res://atlas/country_botany.gd")
+const LEAF_COLORS := [Color("#738954"), Color("#566c43"), Color("#a18150"), Color("#746e5a")]
+const HERB_COLORS := [Color("#647441"), Color("#5e693b"), Color("#91825a"), Color("#807561")]
+static var shapes := {}
+
+var ground
+var settlement
+var random := RandomNumberGenerator.new()
+var leaf_material := ShaderMaterial.new()
+var pine_material := ShaderMaterial.new()
+var reed_material := ShaderMaterial.new()
+var grass_material := ShaderMaterial.new()
+var flower_material := ShaderMaterial.new()
+var rock_material := ShaderMaterial.new()
+var deciduous := Node3D.new()
+var herd: Array = []
+var birds: Array = []
+var fish: Array = []
+var elapsed := 0.0
+var climate_key := Vector3i(-1,-1,-1)
+var world_seed := 0
+var world_cell := Vector2i.ZERO
+var grass_cells := {}
+var grass_queue: Array[Vector2i] = []
+var grass_focus := Vector2i(9999,9999)
+
+static func make_library() -> void:
+	if not shapes.is_empty():
+		return
+	var tree := CountryBotany.broadleaf(383,false)
+	var pine := Botany.new().tree(true, 941)
+	shapes["tree_trunk"] = tree[0]
+	shapes["pine_trunk"] = pine[0]
+	shapes["leaf"] = tree[1]
+	shapes["pine"] = pine[1]
+	shapes["far_leaf"] = CountryBotany.broadleaf(383,true)[1]
+	shapes["far_pine"] = Botany.new().distant_tree(true)
+	shapes["limbs"] = Botany.new().distant_boughs()
+	shapes["rock"] = Botany.new().rock(718)
+	shapes["grass"] = CountryBotany.grass_tussock()
+	shapes["flowers"] = Botany.new().grass(true)
+	# Culms, blade fans and paired seed heads give reeds a different outline
+	# from the grass clumps at a distance of a few metres.
+	var reeds := Builder.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 287
+	for i in 11:
+		var foot := Vector3(rng.randf_range(-0.54,0.54),0,rng.randf_range(-0.45,0.45))
+		var tip := foot + Vector3(rng.randf_range(-0.13,0.13),rng.randf_range(0.85,1.85),0.1)
+		reeds.tube(foot, tip, 0.012, 0.006, Color("#96aa61"), 3)
+		reeds.tube(tip, tip + Vector3(0.025,0.18,0), 0.028, 0.012, Color("#95774f"), 4)
+		for side in [-1,1]:
+			var start := foot.lerp(tip,0.31)
+			var mid := start + Vector3(0.22 * side,0.33,0.05)
+			reeds.tri(start, mid + Vector3.BACK * 0.03, mid - Vector3.BACK * 0.03, Color("#839951"))
+			reeds.tri(mid - Vector3.BACK * 0.03, mid + Vector3.BACK * 0.03, mid + Vector3(0.24 * side,0.06,0.1), Color("#9ca45a"))
+	shapes["reeds"] = reeds.finish()
+	var animals := Wildlife.new()
+	shapes["deer"] = animals.torso()
+	shapes["stag"] = animals.head(true)
+	shapes["doe"] = animals.head(false)
+	for hind in [false,true]:
+		var leg := SurfaceTool.new()
+		leg.append_from(animals.upper_leg(hind),0,Transform3D.IDENTITY)
+		leg.append_from(animals.lower_leg(hind),0,Transform3D(Basis.IDENTITY,Vector3(-0.092 if hind else 0.028,-0.36,0)))
+		shapes["hindleg" if hind else "foreleg"] = leg.commit()
+	shapes["bird"] = animals.bird_body()
+	shapes["left"] = animals.wing(-1)
+	shapes["right"] = animals.wing(1)
+	var feet := Builder.new()
+	for side in [-1,1]:
+		var heel := Vector3(-0.08,-0.32,side * 0.04)
+		feet.tube(Vector3(-0.1,-0.03,side * 0.04),heel,0.012,0.009,Color("#685b42"),4)
+		for toe in [-1,1]:
+			feet.tube(heel,heel + Vector3(0.1,0,toe * 0.04),0.009,0.002,Color("#685b42"),4)
+	shapes["feet"] = feet.finish()
+	var carp := Builder.new()
+	carp.loft([Vector4(-0.22,0,0.017,0.015), Vector4(-0.10,0,0.068,0.05),
+		Vector4(0.04,0.012,0.083,0.057), Vector4(0.17,0.005,0.057,0.045), Vector4(0.23,-0.004,0.018,0.023)],
+		Color("#626e54"),Color("#b8ae8e"),8)
+	carp.tri(Vector3(-0.21,0,0),Vector3(-0.33,0.085,0),Vector3(-0.295,0.006,0),Color("#756e51"))
+	carp.tri(Vector3(-0.21,0,0),Vector3(-0.295,0.006,0),Vector3(-0.33,-0.068,0),Color("#756e51"))
+	carp.tri(Vector3(0.035,0.081,0),Vector3(-0.05,0.124,0),Vector3(-0.12,0.063,0),Color("#525c4b"))
+	shapes["carp"] = carp.finish()
+	var ripple := Builder.new()
+	for i in 28:
+		var a := Vector3(cos(TAU*i/28),0,sin(TAU*i/28))
+		var b := Vector3(cos(TAU*(i+1)/28),0,sin(TAU*(i+1)/28))
+		ripple.tri(a,b,a*0.963,Color.WHITE)
+		ripple.tri(a*0.963,b,b*0.963,Color.WHITE)
+	shapes["ripple"] = ripple.finish()
+	var foam := StandardMaterial3D.new()
+	foam.albedo_color = Color(0.76,0.84,0.78,0.35)
+	foam.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	foam.cull_mode = BaseMaterial3D.CULL_DISABLED
+	shapes["foam"] = foam
+	animals.free()
+	var coat := StandardMaterial3D.new()
+	coat.vertex_color_use_as_albedo = true
+	coat.vertex_color_is_srgb = true
+	coat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	coat.roughness = 0.92
+	coat.albedo_color = Color("#b3a799")
+	shapes["coat"] = coat
+	var pelt := ShaderMaterial.new()
+	pelt.shader = preload("res://atlas/country_pelt.gdshader")
+	shapes["pelt"] = pelt
+	var spotted:ShaderMaterial = pelt.duplicate()
+	spotted.set_shader_parameter("spots",true)
+	shapes["spotted"] = spotted
+	var bark := ShaderMaterial.new()
+	bark.shader = preload("res://atlas/local_bark.gdshader")
+	shapes["bark"] = bark
+	var shade := ShaderMaterial.new()
+	shade.shader = preload("res://atlas/country_contact.gdshader")
+	shapes["contact_mat"] = shade
+	shapes["contact"] = PlaneMesh.new()
+
+func build(land, cell:Vector2i, seed_value:int, town) -> void:
+	ground = land
+	settlement = town
+	world_seed = seed_value
+	world_cell = cell
+	if "grid_offset" in land:
+		world_cell += Vector2i(land.grid_offset)
+	random.seed = hash([seed_value, world_cell.x, world_cell.y])
+	make_library()
+	add_child(deciduous)
+	leaf_material.shader = preload("res://atlas/country_canopy.gdshader")
+	leaf_material.set_shader_parameter("sprigs",preload("res://atlas/foliage_sprigs.png"))
+	leaf_material.set_shader_parameter("broadleaf",preload("res://atlas/oak_bough.png"))
+	pine_material = leaf_material.duplicate()
+	pine_material.set_shader_parameter("season_tint",Color("#456b51"))
+	reed_material.shader = preload("res://atlas/local_grass.gdshader")
+	grass_material.shader = preload("res://atlas/country_grass.gdshader")
+	grass_material.set_shader_parameter("atlas",preload("res://atlas/foliage_sprigs.png"))
+	flower_material = grass_material.duplicate()
+	flower_material.set_shader_parameter("flowers",true)
+	rock_material.shader = preload("res://atlas/local_rock.gdshader")
+	var cover := {"trees":[],"pines":[],"shrubs":[],"rock":[],"reeds":[],"grass":[],"flowers":[]}
+	var grazing: Array[Vector2] = []
+	var banks: Array[Vector2] = []
+	var pools: Array[Vector2] = []
+	for row in 9:
+		for col in 9:
+			var centre := Vector2((col + random.randf_range(0.25,0.75)) * 512.0/9.0 - 256.0,
+				(row + random.randf_range(0.25,0.75)) * 512.0/9.0 - 256.0)
+			var biome := habitat(centre)
+			if biome == "water":
+				if not land.has_method("is_marine") or not land.is_marine(position.x+centre.x,position.z+centre.y):
+					pools.append(centre)
+				continue
+			if biome == "shore":
+				banks.append(centre)
+			elif biome in ["plain","woodland"]:
+				grazing.append(centre)
+			plant_patch(centre,biome,cover)
+	var wood: Array = cover.trees + cover.pines + cover.shrubs
+	var crowns: Array = cover.trees + cover.shrubs
+	scatter("tree_trunk",shapes.bark,crowns,self,0,530)
+	scatter("limbs",shapes.bark,crowns,self,530,1450)
+	scatter("pine_trunk",shapes.bark,cover.pines,self,0,880)
+	var contacts: Array = []
+	for t:Transform3D in wood:
+		var r := t.basis.y.length()*.48
+		var p := Vector2(t.origin.x,t.origin.z)
+		var dx := (height(p+Vector2(r,0))-height(p-Vector2(r,0)))*.5
+		var dz := (height(p+Vector2(0,r))-height(p-Vector2(0,r)))*.5
+		contacts.append(Transform3D(Basis(Vector3(r,dx,0),Vector3.UP,Vector3(0,dz,r)),t.origin+Vector3.UP*.065))
+	scatter("contact",shapes.contact_mat,contacts,self,0,500)
+	scatter("leaf",leaf_material,crowns,deciduous,0,530)
+	scatter("far_leaf",leaf_material,crowns,deciduous,530,0)
+	scatter("pine",pine_material,cover.pines,self,0,530)
+	scatter("far_pine",pine_material,cover.pines,self,530,0)
+	scatter("rock",rock_material,cover.rock,self,0,680)
+	scatter("reeds",reed_material,cover.reeds,self,0,640)
+	scatter("grass",grass_material,cover.grass,self,0,440)
+	scatter("flowers",flower_material,cover.flowers,deciduous,0,440)
+	grazing.sort_custom(near_origin)
+	banks.sort_custom(near_origin)
+	# Flocks select banks, deer use woodland glades and the margins of fields.
+	if not grazing.is_empty() and (not cover.pines.is_empty() or random.randf() < 0.48):
+		make_herd(grazing)
+	if not banks.is_empty():
+		make_flock(banks)
+	if not pools.is_empty() and (not banks.is_empty() or random.randf() < 0.18):
+		pools.sort_custom(near_origin)
+		make_school(pools)
+	elapsed = random.randf_range(0.0,65.0)
+	present(0,0,10,{})
+
+func near_origin(a:Vector2,b:Vector2) -> bool:
+	return a.length_squared() < b.length_squared()
+
+func habitat(p:Vector2) -> String:
+	return ground.habitat_at(position.x + p.x,position.z + p.y)
+
+func height(p:Vector2) -> float:
+	return ground.height_at(position.x + p.x,position.z + p.y)
+
+func available(p:Vector2) -> bool:
+	return absf(p.x) < 254 and absf(p.y) < 254 and (settlement == null or not settlement.occupied(position.x+p.x,position.z+p.y))
+
+func plant_patch(centre:Vector2,biome:String,cover:Dictionary) -> void:
+	var trees := 0
+	var pine_chance := 0.07
+	match biome:
+		"woodland":
+			trees = random.randi_range(3,9)
+			pine_chance = 0.22
+		"plain":
+			trees = random.randi_range(1,5) if random.randf() < 0.34 else 0
+		"shore":
+			trees = random.randi_range(1,3)
+			pine_chance = 0.0
+	for i in trees:
+		var p := centre + Vector2(random.randfn(0,9),random.randfn(0,9))
+		if not available(p) or habitat(p) != biome:
+			continue
+		var pine := random.randf() < pine_chance
+		var size := random.randf_range(4.3,8.2)
+		var pose := at_ground(p,size)
+		if biome == "shore":
+			pose.basis = pose.basis.scaled_local(Vector3(1.15,0.92,1.15))
+		cover["pines" if pine else "trees"].append(pose)
+	var barren := biome in ["arid","highland"]
+	var litter := random.randi_range(5,15)
+	for i in litter:
+		var point := centre + Vector2(random.randfn(0,8),random.randfn(0,8))
+		if not available(point) or habitat(point) != biome:
+			continue
+		var kind := "grass"
+		var size := random.randf_range(0.74,1.64)
+		if biome == "shore" and i % 3 != 0:
+			kind = "reeds"
+		elif (barren and i % 3 != 0) or i == 1:
+			kind = "rock"
+		elif i % 7 == 0 and biome != "highland":
+			kind = "shrubs"
+			size = random.randf_range(0.65,1.6)
+		elif not barren and i % 4 == 1:
+			kind = "flowers"
+		if kind == "reeds":
+			size = random.randf_range(0.75,1.25)
+		cover[kind].append(at_ground(point,size))
+
+func at_ground(p:Vector2,size:float) -> Transform3D:
+	return Transform3D(Basis(Vector3.UP,random.randf()*TAU).scaled_local(Vector3(size*random.randf_range(0.84,1.17),size,size)),
+		Vector3(p.x,height(p),p.y))
+
+func scatter(key:String, material:Material, transforms:Array, parent:Node3D, near_range:float, far_range:float) -> void:
+	if transforms.is_empty():
+		return
+	var instances := MultiMesh.new()
+	instances.transform_format = MultiMesh.TRANSFORM_3D
+	instances.mesh = shapes[key]
+	instances.instance_count = transforms.size()
+	for i in transforms.size():
+		instances.set_instance_transform(i,transforms[i])
+	var group := MultiMeshInstance3D.new()
+	group.multimesh = instances
+	group.material_override = material
+	group.visibility_range_begin = near_range
+	group.visibility_range_end = far_range
+	if key in ["flowers","grass","reeds","far_pine","far_leaf","contact"]:
+		group.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(group)
+
+func part(body:Node3D,key:String) -> MeshInstance3D:
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = shapes[key]
+	mesh.material_override = shapes.coat
+	body.add_child(mesh)
+	return mesh
+
+func ground_route(p:Vector2, heading:Vector2) -> bool:
+	var low := height(p)
+	for i in range(-4,5):
+		var point := p + heading * float(i)
+		if not available(point) or not habitat(point) in ["woodland","plain"] or absf(height(point)-low)>2.0:
+			return false
+	return true
+
+func make_herd(glades:Array[Vector2]) -> void:
+	for glade in glades:
+		var direction := Vector2.from_angle(random.randf()*TAU)
+		for i in 3:
+			var home := glade + Vector2(direction.y,-direction.x) * float(i-1) * 3.8
+			if not ground_route(home,direction):
+				continue
+			var body := Node3D.new()
+			add_child(body)
+			part(body,"deer").material_override = shapes.spotted
+			var head := part(body,"stag" if i == 0 else "doe")
+			head.material_override = shapes.pelt
+			head.position = Vector3(0.34,0.93,0)
+			var legs: Array = []
+			for hind in [false,true]:
+				for side in [-1,1]:
+					var leg := part(body,"hindleg" if hind else "foreleg")
+					leg.material_override = shapes.pelt
+					leg.position = Vector3(-0.43 if hind else 0.27,0.82,0.094*side)
+					legs.append(leg)
+			body.scale = Vector3.ONE * random.randf_range(0.76,1.1)
+			herd.append({"body":body,"head":head,"legs":legs,"home":home,"dir":direction,
+				"phase":random.randf()*TAU,"alert":0.0,"retreat":1.0})
+		if not herd.is_empty():
+			return
+
+func make_flock(banks:Array[Vector2]) -> void:
+	for bank in banks:
+		for i in 4:
+			var roost := bank + Vector2(random.randf_range(-4,4),random.randf_range(-4,4))
+			if not available(roost) or habitat(roost) != "shore":
+				continue
+			var bird := Node3D.new()
+			add_child(bird)
+			part(bird,"bird")
+			part(bird,"feet")
+			var left := part(bird,"left")
+			var right := part(bird,"right")
+			birds.append({"body":bird,"left":left,"right":right,"roost":roost,
+				"phase":random.randf_range(0.0,0.65) + i*0.28,"alert":0.0})
+		if not birds.is_empty():
+			return
+
+func make_school(pools:Array[Vector2]) -> void:
+	for pool in pools:
+		for i in 4:
+			var p := pool + Vector2(random.randf_range(-6,6),random.randf_range(-6,6))
+			var direction := Vector2.from_angle(random.randf()*TAU)
+			if habitat(p) != "water" or habitat(p + direction*0.9) != "water":
+				continue
+			if ground.has_method("is_marine") and ground.is_marine(position.x+p.x,position.z+p.y):
+				continue
+			var body := part(self,"carp")
+			var ring := part(self,"ripple")
+			ring.material_override = shapes.foam
+			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			body.rotation.y = -direction.angle()
+			ring.position = Vector3(p.x,ground.water_height_at(position.x+p.x,position.z+p.y)+0.035,p.y)
+			fish.append({"body":body,"ring":ring,"dir":direction,"phase":random.randf_range(0,14)})
+		if not fish.is_empty():
+			return
+
+func close_grass() -> void:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera == null: return
+	var eye := to_local(camera.global_position)
+	var p := Vector2(eye.x,eye.z)
+	var near_tile := maxf(absf(p.x),absf(p.y)) < 292.0 and eye.y-height(p)<28.0
+	var key := Vector2i((p/16.0).floor()) if near_tile else Vector2i(9999,9999)
+	if key != grass_focus:
+		grass_focus = key
+		grass_queue.clear()
+		for old:Vector2i in grass_cells.keys():
+			if (old-key).length_squared()>8:
+				if grass_cells[old] != null: grass_cells[old].queue_free()
+				grass_cells.erase(old)
+		if near_tile:
+			for z in range(-2,3):
+				for x in range(-2,3):
+					var tile := key+Vector2i(x,z)
+					if absi(tile.x*2+1)>31 or absi(tile.y*2+1)>31 or grass_cells.has(tile): continue
+					grass_queue.append(tile)
+			grass_queue.sort_custom(func(a:Vector2i,b:Vector2i): return a.distance_squared_to(key)<b.distance_squared_to(key))
+	if grass_queue.is_empty(): return
+	var tile:Vector2i = grass_queue.pop_front()
+	var rng := RandomNumberGenerator.new()
+	var absolute := world_cell*32 + tile
+	rng.seed = hash(Vector3i(absolute.x,world_seed,absolute.y))
+	var grass: Array = []
+	for i in 36:
+		var tuft := Vector2(tile)*16.0 + Vector2(rng.randf_range(0.8,15.2),rng.randf_range(0.8,15.2))
+		var biome := habitat(tuft)
+		if biome == "water" or (biome in ["arid","highland"] and i%5!=0): continue
+		for j in rng.randi_range(2,7):
+			var at := tuft+Vector2(rng.randfn(0,0.59),rng.randfn(0,0.52))
+			if not available(at) or (biome=="shore" and habitat(at)=="water"): continue
+			var s := rng.randf_range(0.56,1.12)
+			var basis := Basis(Vector3.UP,rng.randf()*TAU).scaled_local(Vector3(s,s*rng.randf_range(0.70,1.18),s))
+			grass.append(Transform3D(basis,Vector3(at.x,height(at),at.y)))
+	grass_cells[tile] = null
+	if grass.is_empty(): return
+	var patch := Node3D.new()
+	add_child(patch)
+	scatter("grass",grass_material,grass,patch,0,52)
+	grass_cells[tile] = patch
+
+func present(dt:float, season_index:int, hour:float, weather:Dictionary) -> void:
+	var season := clampi(season_index,0,3)
+	var snow := clampf(weather.get("snow",0.0),0.0,1.0)
+	var damp := clampf(weather.get("wetness",0.0),0.0,1.0)
+	var key := Vector3i(season,roundi(snow*20),roundi(damp*20))
+	if key != climate_key:
+		climate_key = key
+		deciduous.visible = season != 3
+		leaf_material.set_shader_parameter("season_tint",LEAF_COLORS[season])
+		for mat in [grass_material,flower_material]:
+			mat.set_shader_parameter("tint",HERB_COLORS[season])
+		for mat in [grass_material,flower_material,rock_material,leaf_material,pine_material,reed_material]:
+			mat.set_shader_parameter("snow",snow)
+		for mat in [grass_material,flower_material,rock_material,leaf_material,pine_material]:
+			mat.set_shader_parameter("damp",damp)
+	close_grass()
+	elapsed += dt
+	var observer := Vector2.INF
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera != null:
+		var eye := to_local(camera.global_position)
+		if maxf(absf(eye.x),absf(eye.z)) < 273.0 and absf(eye.y-height(Vector2(eye.x,eye.z)))<3.0:
+			observer = Vector2(eye.x,eye.z)
+	var daylight := smoothstep(4.5,7.0,hour) * (1.0-smoothstep(17.5,20.5,hour))
+	for animal in herd:
+		var phase:float = animal.phase
+		var step := elapsed * 0.095 + phase
+		var run := cos(step)
+		var dir:Vector2 = animal.dir
+		var home:Vector2 = animal.home
+		var threatened := observer.distance_squared_to(home) < 13.0*13.0
+		animal.alert = move_toward(animal.alert,1.0 if threatened else 0.0,dt*(0.73 if threatened else 0.15))
+		if threatened: animal.retreat = 1.0 if (home-observer).dot(dir)>0.0 else -1.0
+		var alert:float = animal.alert
+		var retreat:float = animal.retreat
+		# The endpoints are validated on dry, unoccupied terrain when the herd is placed.
+		var spot := home + dir * lerpf(sin(step)*3.8,retreat*4.0,alert)
+		var body:Node3D = animal.body
+		body.position = Vector3(spot.x,height(spot),spot.y)
+		# Slow turns at the end of each short graze, with diagonal leg pairs.
+		body.rotation.y = -dir.angle() + PI * smoothstep(-0.18,0.18,-lerpf(run,retreat,alert))
+		animal.head.rotation.z = lerpf(-0.35-daylight*(0.39+0.27*sin(elapsed*0.66+phase)),0.19,alert)
+		for i in 4:
+			animal.legs[i].rotation.z = (1.0 if i in [0,3] else -1.0) * 0.29 * sin(elapsed*2.2+phase) * absf(run)*(1.0-alert)
+	var flight := daylight * (1.0-smoothstep(0.35,0.8,float(weather.get("precip",0.0))))
+	for bird in birds:
+		var f:float = elapsed*0.18 + bird.phase
+		var roost:Vector2 = bird.roost
+		var startled := observer.distance_squared_to(roost) < 10.0*10.0
+		bird.alert = move_toward(bird.alert,1.0 if startled else 0.0,dt*(1.1 if startled else 0.13))
+		var airborne := maxf(flight,bird.alert)
+		var spot := roost + Vector2(17*cos(f),11*sin(f)) * airborne
+		var bird_body:Node3D = bird.body
+		bird_body.position = Vector3(spot.x,height(spot) + 0.32 + airborne*(7.0 + 0.65*sin(f*2.0)),spot.y)
+		bird_body.rotation.y = -atan2(11*cos(f),-17*sin(f))
+		var flap := lerpf(1.20,0.12+sin(elapsed*6.1+bird.phase)*0.56,airborne)
+		bird.left.rotation.x = -flap
+		bird.right.rotation.x = flap
+	for swimmer in fish:
+		var beat := fmod(elapsed + float(swimmer.phase),14.0 if season != 3 else 32.0)
+		var body:MeshInstance3D = swimmer.body
+		var ring:MeshInstance3D = swimmer.ring
+		body.visible = beat < 1.0
+		ring.visible = beat < 3.0
+		if body.visible:
+			var dir:Vector2 = swimmer.dir
+			body.position = ring.position + Vector3(dir.x*beat*0.9,-0.18 + sin(beat*PI)*0.22,dir.y*beat*0.9)
+			body.rotation.z = cos(beat*PI)*0.24
+		if ring.visible:
+			ring.scale = Vector3.ONE*(0.12 + beat*0.46)

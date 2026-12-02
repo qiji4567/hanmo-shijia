@@ -22,11 +22,14 @@ var sites:Dictionary={}
 var last_dispatch_day:Dictionary={}
 var received:Dictionary={}
 
-func _init()->void:
-	for site in Places.CITIES:
+var cargo_by_origin: Dictionary
+
+func _init(settlements: Array = Places.CITIES, routes: Array = ROADS, goods: Dictionary = GOODS) -> void:
+	cargo_by_origin = goods
+	for site in settlements:
 		sites[site[0]]=site
 		neighbors[site[0]]=[]
-	for pair in ROADS:
+	for pair in routes:
 		neighbors[pair[0]].append(pair[1])
 		neighbors[pair[1]].append(pair[0])
 
@@ -40,8 +43,8 @@ func quote(origin:String,destination:String,kind:int,day:int)->Dictionary:
 	var km:=maxi(1,roundi(12742.*asin(sqrt(clampf(arc,0.,1.)))))
 	var hours:=ceili(km/5.*float(WEATHER_COST[kind]))
 	var cargo:=""
-	if GOODS.has(origin) and GOODS[origin][0]==destination and last_dispatch_day.get(origin,-1)!=day:
-		cargo=GOODS[origin][1]
+	if cargo_by_origin.has(origin) and cargo_by_origin[origin][0]==destination and last_dispatch_day.get(origin,-1)!=day:
+		cargo=cargo_by_origin[origin][1]
 	return {"origin":origin,"destination":destination,"km":km,"hours":hours,"day":day,"cargo":cargo}
 
 func receive(trip:Dictionary)->String:
