@@ -14,8 +14,10 @@ var deciduous_crowns:Node3D
 var meadow:=ShaderMaterial.new()
 var willow_leaf:=ShaderMaterial.new()
 var granite:=ShaderMaterial.new()
+var settlement_bounds:=Rect2()
 
 func allowed(x:float,z:float,margin:float)->bool:
+	if settlement_bounds.has_area() and settlement_bounds.grow(margin).has_point(Vector2(x,z)): return false
 	if absf(x)<65.0+margin and absf(z)<50.0+margin: return false
 	if absf(x)<6.0+margin: return false
 	return x*x+z*z<340.*340.
@@ -141,12 +143,12 @@ func willow(seed_value:int)->Array:
 				b.sprig(base.lerp(mid,.58),side*.084,(Vector3.UP-out*.38)*.109,Vector2.ZERO,.94)
 	return [b.bark.commit(),b.foliage.commit()]
 
-func vegetation()->void:
+func vegetation(land=null)->void:
 	deciduous_crowns=Node3D.new()
 	add_child(deciduous_crowns)
 	canopy.shader=preload("res://atlas/local_leaves.gdshader")
 	canopy.set_shader_parameter("sprigs",preload("res://atlas/foliage_sprigs.png"))
-	canopy.set_shader_parameter("broadleaf",preload("res://atlas/oak_bough.png"))
+	canopy.set_shader_parameter("broadleaf",preload("res://atlas/surfaces/oak_leaves.png"))
 	needles=canopy.duplicate()
 	needles.set_shader_parameter("season_tint",Color("#44674f"))
 	willow_leaf=canopy.duplicate()
@@ -173,6 +175,15 @@ func vegetation()->void:
 	# Mature roadside elms and willows create a frame without blocking the gate view.
 	for anchor in [Vector3(-14.,0,56.),Vector3(17.4,0,62.),Vector3(-22.,0,71.),Vector3(26.,0,68.),Vector3(-15.,0,93.),Vector3(23.,0,104.)]:
 		add_tree(locations,4 if anchor.x>0 else 0,anchor)
+	if land!=null:
+		var saved_state:=rng.state
+		for bank_side in [-1.,1.]:
+			for i in 20:
+				var z:=rng.randf_range(-290.,185.)
+				if absf(z+65.)<12.: continue
+				var x:float=land.river_x(z)+bank_side*rng.randf_range(32.,44.)
+				add_tree(locations,rng.randi_range(4,5),Vector3(x,land.height_at(x,z),z))
+		rng.state=saved_state
 	for variety in 6:
 		var conifer=variety in [2,3]
 		var mesh=willow(971+variety) if variety>=4 else Botany.new().tree(conifer,613+variety*101)
@@ -223,7 +234,7 @@ func tuft(with_blossoms:bool,seed_value:int)->ArrayMesh:
 			b.ellipsoid(top+Vector3.UP*.003,Vector3(.008,.006,.008),Color("#c7a24c"),6)
 	return b.finish()
 
-func meadow_and_stone()->void:
+func meadow_and_stone(land=null)->void:
 	var rocks=[[],[],[]]
 	var plants=[[],[],[]]
 	for i in 1060:
@@ -255,19 +266,34 @@ func meadow_and_stone()->void:
 		plants[i%3].append(place(Vector3(x,0,z),Vector3.ONE*size,rng.randf()*TAU))
 		if i%8==0: rocks[i%3].append(place(Vector3(x,0,z),Vector3.ONE*rng.randf_range(.15,.85),rng.randf()*TAU))
 	meadow.shader=preload("res://atlas/local_grass.gdshader")
+	if land!=null:
+		var sedges:Array=[]
+		for i in 155:
+			var patch_z:=rng.randf_range(-215.,115.)
+			var side:float=-1. if i%2 else 1.
+			var bank_width:=rng.randf_range(28.,36.)
+			for j in 12:
+				var z:=patch_z+rng.randfn(0.,2.4)
+				if absf(z+65.)<5.: continue
+				var x:float=land.river_x(z)+side*(bank_width+rng.randfn(0.,1.15))
+				var point:=Vector3(x,land.height_at(x,z),z)
+				var scale_value:=rng.randf_range(1.3,2.3)
+				sedges.append(place(point,Vector3(scale_value,scale_value*1.35,scale_value),rng.randf()*TAU))
+		scatter(tuft(false,831),meadow,sedges,0.,155.,false)
 	granite=ShaderMaterial.new()
 	granite.shader=preload("res://atlas/local_rock.gdshader")
 	for i in 3:
 		scatter(tuft(i==2,1721+i*55),meadow,plants[i],0.,70.,false)
 		scatter(Botany.new().rock(935+i),granite,rocks[i],0.,190.,true)
 
-func build(seed_value:int)->void:
+func build(seed_value:int,land=null)->void:
 	for old in get_children():
 		remove_child(old)
 		old.queue_free()
 	rng.seed=seed_value
-	vegetation()
-	meadow_and_stone()
+	settlement_bounds=land.city_bounds if land!=null else Rect2()
+	vegetation(land)
+	meadow_and_stone(land)
 	wildlife=Wildlife.new()
 	add_child(wildlife)
 	wildlife.build(seed_value+229)
@@ -278,9 +304,15 @@ func animate(elapsed:float,dt:float)->void:
 
 
 
+func set_wind(direction:Vector2) -> void:
+	for material in [canopy,willow_leaf,needles,meadow]:
+		material.set_shader_parameter("weather_wind",direction)
+
 func set_climate(season:int, weather:Dictionary)->void:
 	var seasons=[Color("#6e8c4e"),Color("#557346"),Color("#b4904c"),Color("#746f5d")]
 	var tint:Color=seasons[clampi(season,0,3)]
+	if weather.has("term_index"):
+		tint=tint.lerp(Color(preload("res://atlas/almanac.gd").GRASS[weather.term_index]),0.48)
 	var snow=clampf(weather.get("snow",0.),0.,1.)
 	var damp=clampf(weather.get("wetness",0.),0.,1.)
 	deciduous_crowns.visible=season!=3

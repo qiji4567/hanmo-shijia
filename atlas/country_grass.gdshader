@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://atlas/land_wind.gdshaderinc"
 uniform vec3 tint : source_color = vec3(.32,.39,.22);
 uniform float snow;
 uniform float damp;
@@ -7,7 +8,7 @@ uniform bool flowers = false;
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 void vertex(){
 	vec2 p=MODEL_MATRIX[3].xz;
-	VERTEX.x += sin(TIME*1.4+p.x*.28+p.y*.14+VERTEX.y)*.12*VERTEX.y*VERTEX.y;
+	VERTEX.xz += foliage_sway(p,MODEL_MATRIX,TIME,VERTEX.y)*.38*VERTEX.y*VERTEX.y;
 	NORMAL=normalize(NORMAL+vec3(0.,.8,0.));
 }
 void fragment(){

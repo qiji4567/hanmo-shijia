@@ -1,16 +1,55 @@
 extends Node3D
 
 const Places = preload("res://atlas/settlement_catalog.gd")
+const CityLayout = preload("res://atlas/city_layout.gd")
+const Jobs = preload("res://atlas/city_jobs.gd")
+const Workstations = preload("res://atlas/city_workstations.gd")
 var people:Array=[]
 var ball:=SphereMesh.new()
 var box:=BoxMesh.new()
-var coat:ArrayMesh
-var skirt:ArrayMesh
-var sleeve:ArrayMesh
+const Wardrobe = preload("res://atlas/wardrobe.gd")
+const Workwear = preload("res://atlas/resident_workwear.gd")
+var settlement_name := ""
+var settlement_rank:=Places.Rank.COUNTY
+var world_seed := 190
+var assignments:Array[Dictionary] = []
+var states:Array[Dictionary] = []
+var street_residents:Array[Dictionary] = []
+const BLOCK_METRES:=160.0
+const NEARBY_LIMIT:=14
+var city_layout:Dictionary={}
+var station_positions:Dictionary={}
+var block_homes:Dictionary={}
+var visible_homes:Dictionary={}
+var local_people:Dictionary={}
+var stream_queue:Array[int]=[]
+var observer_at:=Vector2.INF
+var observer_resident:=-1
+var household_count:=0
+var core_count:=0
+var current_time:=0.
+var current_hour:=10.
+var wardrobe_cache:=ConfigFile.new()
 var mats:Dictionary={}
-var hat:=CylinderMesh.new()
 var land
 var duty_lantern:MeshInstance3D
+var conversation_index:=-1
+var conversation_position:=Vector3.ZERO
+var conversation_until:=0.
+
+# Each row describes a resident who uses the venue as part of daily life.
+const STREET_LIFE := {
+	"market":[[66,1,"卖菜阿婆","买盐给孙女煮粥","守寡",7,15],
+		[9,1,"孩童","跟祖母赶集","幼年",7,15], [27,0,"单身木匠","收工来试几矢投壶","未娶",10,19],
+		[10,0,"孩童","在市口看人投壶","幼年",9,18],[25,1,"年轻行商","等相熟的摊主交货","未嫁",8,18],
+		[48,0,"走街货郎","逛市补齐下一程的货","已婚",8,17]],
+	"tea":[[61,0,"退居老吏","听街坊谈新开的铺子","丧偶",9,17],
+		[31,1,"织户东家","歇脚等同伴一道归家","已婚",9,18]],
+	"music":[[24,1,"乐伎","在台前候场试曲","未嫁",11,20],
+		[38,0,"听曲客","等开场听琴","已婚",12,20]],
+	"guesthouse":[[33,1,"常客","与邻座说起外地见闻","已婚",17,2],
+		[29,0,"外地过客","来歇脚歇一宿","未娶",17,2]]
+}
 
 const SHIFTS = {"摊主":[7,18],"农人":[5,18],"脚夫":[6,20],"渡工":[6,19],"书吏":[8,17]}
 
@@ -18,39 +57,36 @@ static func on_shift(role:String,hour:float)->bool:
 	var shift:Array=SHIFTS.get(role,[6,19])
 	return hour>=shift[0] and hour<shift[1]
 
-func profile(rings:Array)->ArrayMesh:
-	var tool=SurfaceTool.new()
-	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for row in range(rings.size()-1):
-		for i in 20:
-			var points=[]
-			for pair in [[row,i],[row,i+1],[row+1,i],[row+1,i+1]]:
-				var ring:Vector3=rings[pair[0]]
-				var a:float=TAU*pair[1]/20.
-				var fold=1.+.035*cos(a*7.)
-				points.append(Vector3(cos(a)*ring.x*fold,ring.y,sin(a)*ring.z*fold))
-			for j in [0,1,2,1,3,2]:tool.add_vertex(points[j])
-	tool.generate_normals()
-	return tool.commit()
-
 func piece(actor:Node3D,mesh:Mesh,material:String,p:Vector3,size3:Vector3)->MeshInstance3D:
 	var part=MeshInstance3D.new()
 	part.mesh=mesh
 	part.material_override=mats[material]
 	part.scale=size3
-	part.position=p
-	actor.add_child(part)
+	if actor.has_meta("wrist") and p.y<-.35:
+		var wrist:Node3D=actor.get_meta("wrist")
+		wrist.add_child(part)
+		part.position=p-Vector3(0,Wardrobe.ELBOW_Y+wrist.position.y,0)
+	else:
+		part.position=p
+		actor.add_child(part)
 	return part
 
-func build(place_name:String,ground,rank:int=-1)->void:
+func build(place_name:String,ground,rank:int=-1,seed_value:int=190,layout:Dictionary={})->void:
 	land=ground
+	world_seed=seed_value
 	if rank < 0: rank=Places.tier(place_name)
-	ball.radial_segments=12
-	ball.rings=8
-	hat.top_radius=.07
-	hat.bottom_radius=.37
-	hat.height=.24
-	hat.radial_segments=14
+	settlement_rank=rank
+	if layout.is_empty(): layout=CityLayout.make(rank)
+	city_layout=layout
+	household_count=layout.lots.size() if rank>=Places.Rank.COUNTY else 0
+	core_count=[8,12,17,22,28,34,42][rank]
+	for n in household_count:
+		var door:Vector2=layout.lots[n].entrance
+		var block:=Vector2i((door/BLOCK_METRES).floor())
+		if not block_homes.has(block): block_homes[block]=[]
+		block_homes[block].append(n)
+	ball.radial_segments=20
+	ball.rings=12
 	var colors={"indigo":"#3d5360","reed":"#87735c","madder":"#744d40","hemp":"#9c8c70",
 		"skin":"#ba9173","hair":"#302c28","sash":"#584a3a","shoe":"#524734"}
 	for k in colors:
@@ -59,116 +95,654 @@ func build(place_name:String,ground,rank:int=-1)->void:
 		m.cull_mode=BaseMaterial3D.CULL_DISABLED
 		m.roughness=.92
 		mats[k]=m
-	coat=profile([Vector3(.21,.79,.15),Vector3(.166,.99,.127),Vector3(.20,1.18,.14),Vector3(.215,1.34,.13),Vector3(.082,1.39,.08)])
-	skirt=profile([Vector3(.255,.49,.185),Vector3(.233,.62,.164),Vector3(.18,.94,.133),Vector3(.16,1.00,.12)])
-	sleeve=profile([Vector3(.102,-.51,.106),Vector3(.096,-.4,.093),Vector3(.085,-.17,.082),Vector3(.09,0,.083)])
-	var outfits=["indigo","reed","madder","hemp"]
-	for i in [7,9,12,14,16,18,21][rank]:
-		var actor=Node3D.new()
-		add_child(actor)
-		actor.scale=Vector3.ONE*(.97+(i%4)*.023)
-		var route=work_route(i,rank)
-		var role:String=route[0]
-		actor.name=role+str(i+1)
-		var dye:String="indigo" if role=="书吏" else outfits[i%4]
-		piece(actor,coat,dye,Vector3.ZERO,Vector3.ONE)
-		piece(actor,skirt,dye,Vector3.ZERO,Vector3.ONE)
-		piece(actor,ball,"sash",Vector3(0,.99,0),Vector3(.385,.105,.286))
-		piece(actor,ball,"skin",Vector3(0,1.52,0),Vector3(.184,.238,.174))
-		piece(actor,ball,"hair",Vector3(0,1.588,.012),Vector3(.195,.13,.179))
-		piece(actor,ball,"hair",Vector3(0,1.66,.024),Vector3(.11,.097,.11))
-		piece(actor,ball,"skin",Vector3(0,1.511,-.078),Vector3(.043,.039,.039))
-		var trim=piece(actor,box,"hemp",Vector3(.019,1.24,-.118),Vector3(.036,.306,.014))
-		trim.rotation.z=-.55
-		var legs=[]
-		var arms=[]
-		for side in [-1,1]:
-			var leg=Node3D.new()
-			actor.add_child(leg)
-			leg.position=Vector3(side*.095,.65,0)
-			piece(leg,ball,dye,Vector3(0,-.27,0),Vector3(.13,.62,.15))
-			piece(leg,ball,"shoe",Vector3(0,-.59,-.045),Vector3(.132,.109,.242))
-			legs.append(leg)
-			var arm=Node3D.new()
-			actor.add_child(arm)
-			arm.position=Vector3(side*.188,1.322,0)
-			piece(arm,sleeve,dye,Vector3.ZERO,Vector3.ONE)
-			piece(arm,ball,"skin",Vector3(0,-.502,0),Vector3(.080,.111,.079))
-			arm.rotation.z=side*.13
-			arms.append(arm)
-		if role=="农人" or role=="渡工":
-			piece(actor,hat,"hemp",Vector3(0,1.72,.01),Vector3.ONE)
-		elif role=="脚夫":
-			var pole=piece(actor,box,"reed",Vector3(-.16,1.38,0),Vector3(.042,.042,1.38))
-			for side in [-1.,1.]:
-				piece(actor,box,"sash",pole.position+Vector3(0,-.20,side*.59),Vector3(.023,.40,.023))
-				piece(actor,ball,"reed",pole.position+Vector3(0,-.48,side*.59),Vector3(.36,.32,.38))
-		elif role=="书吏":
-			piece(actor,box,"hair",Vector3(0,1.69,0),Vector3(.19,.16,.16))
-			piece(arms[1],box,"reed",Vector3(.02,-.44,-.09),Vector3(.15,.22,.055))
-		if i==4:
-			duty_lantern=piece(arms[0],box,"hemp",Vector3(0,-.62,-.08),Vector3(.16,.23,.16))
-			var glow:=StandardMaterial3D.new()
-			glow.emission_enabled=true
-			glow.emission=Color("#ffa553")
-			duty_lantern.material_override=glow
-		people.append([actor,route[1],route[2],legs,arms,role])
+	var wicker:=ShaderMaterial.new()
+	wicker.shader=preload("res://atlas/shop_goods.gdshader")
+	wicker.set_shader_parameter("pigment",Color("#b89556"))
+	wicker.set_shader_parameter("finish",2)
+	mats["wicker"]=wicker
+	settlement_name = place_name
+	if FileAccess.file_exists(Wardrobe.SAVE_PATH): wardrobe_cache.load(Wardrobe.SAVE_PATH)
+	for i in core_count:
+		var record := assign_resident(i, layout)
+		assignments.append(record)
+		states.append(snapshot(i,record))
+		people.append(dress_actor(i,record))
+		if i==4: duty_lantern=record.lantern
+	build_street_residents()
 	animate(0.)
 
-func work_route(i:int,rank:int)->Array:
-	match i:
-		0:
-			return ["脚夫",Vector3(1.5,0,40),Vector3(1.5,0,3.5)]
-		1:
-			return ["摊主",Vector3(11.,0,-.65),Vector3(11.,0,-.65)]
-		2:
-			return ["农人",Vector3(-1.8,0,53.),Vector3(-1.8,0,16.)]
-		3:
-			return ["行商",Vector3(5.2,0,4.5),Vector3(25.,0,4.5)]
-		4:
-			var role:="书吏" if rank>=Places.Rank.COUNTY else "乡人"
-			return [role,Vector3(1.1,0,-22.),Vector3(1.1,0,-2.6)]
-		5:
-			return ["农人",Vector3(-49.,0,392.),Vector3(-13.,0,392.)]
-		6:
-			var bank:float=land.river_x(-65.)-43.
-			return ["渡工",Vector3(bank,0,-65.),Vector3(bank-27.,0,-65.)]
-	var lane := (i%4)*1.16-2.
-	if i%3==0:
-		return ["脚夫",Vector3(lane,0,47.),Vector3(lane,0,-12.)]
-	if i%3==1:
-		return ["行商",Vector3(-27.,0,4.1+lane*.52),Vector3(21.,0,4.1+lane*.52)]
-	return ["乡人",Vector3(lane,0,-15.),Vector3(lane,0,27.)]
+static func snapshot(i:int,record:Dictionary)->Dictionary:
+	var job:Dictionary=record.job
+	var person:Dictionary=record.profile
+	return {"index":i,"name":person.name,"age":person.age,"sex":person.sex,"relation":person.relation,
+		"kin":record.get("kin",-1),"identity":record.identity,"role":job.role,
+		"job_id":job.id,"job_title":job.title,"duty":job.duty,"facility_id":record.site.id,
+		"workplace":record.site.name,"home":record.home,"work_position":record.work_position,
+		"home_position":record.home_position,"shift":job.shift,"product":job.product,"target":job.target}
+
+func outfit_for(i:int)->int:
+	var key:=hash([world_seed,settlement_name,i,"衣"])
+	var person:=resident_profile(i)
+	var role:String=assignments[i].job.role if i<assignments.size() else ""
+	if i>=core_count+household_count: role=street_residents[i-core_count-household_count].job.role
+	var cut:int=[0,2,2,9][key%4] if person.variant==0 else [3,7,1,8][key%4]
+	var dye:int=[0,4,5,6,9,2][key%6]
+	var edge:int=[0,1,3,6,8][key%5]
+	var belt:int=key%2
+	if person.age<15: cut=2
+	if person.age>=60: cut=1 if person.variant==0 else 7
+	if role in ["郡守","县令","州牧","京县令","乡啬夫"]:
+		cut=6
+		dye=8
+		edge=0
+		belt=8
+	elif role in ["乐伎","琴师"]:
+		cut=7 if person.variant==1 else 1
+		dye=8 if person.variant==1 else 0
+		belt=6
+	var default_outfit:=Wardrobe.encode(PackedInt32Array([cut,dye,0 if key%5 else 1,edge,belt]))
+	var old_outfit:=int(wardrobe_cache.get_value(settlement_name,str(i),default_outfit))
+	return clampi(int(wardrobe_cache.get_value(wardrobe_section(),str(i),old_outfit)),1,Wardrobe.TOTAL)
+
+func dress_actor(i:int,record:Dictionary)->Array:
+	var figure:=make_resident(i,record.job.role,outfit_for(i))
+	if record.job.role=="饼师" and record.job.stage==3:
+		piece(figure.arms[1],box,"reed",Vector3(0,-.51,-.068),Vector3(.093,.12,.015))
+	figure.actor.set_meta("resident_index",i)
+	add_child(figure.actor)
+	if record.get("fixture","")=="knead" and record.job.role=="饼师":
+		var centre:Vector2=record.site.building
+		record.board_y=land.height_at(centre.x,centre.y)+Workstations.KNEADING_BOARD_Y
+		if record.job.stage!=3:
+			record.dough=Workwear.dough(self)
+	record.lantern=figure.lantern
+	return [figure.actor,record.home_position,record.work_position,figure.legs,figure.arms,record.job.role]
+
+func resident_profile(i:int) -> Dictionary:
+	if i>=core_count+household_count and i<population_size():
+		return street_residents[i-core_count-household_count].profile
+	var family := ["陆","李","陈","张","许","石","徐","赵","桑","陶","何","沈","刘","冯","秦","宋"]
+	var given := ["宁","仲平","阿蓉","青禾","良","采蘩","元直","阿棠","安","子明","平生","小满","蕙","成","素秋","兰","孟川","景","惠","子初","若华","顺","宛","兴"]
+	var salt := hash([world_seed,settlement_name,"姓名"])
+	var key := hash([world_seed,settlement_name,i,"人物"])
+	var name_index := (salt + i*131) % (family.size()*given.size())
+	var full_name:String=family[name_index%family.size()]+given[name_index/family.size()]
+	if i>=core_count:
+		var stems:=["伯","仲","季","孟","修","怀","文","远","承","思","令","德","元","子","静","嘉"]
+		var ends:=["实","芳","衡","桢","岚","谦","舒","允","昭","秀","达","琪","逸","清","瑜","方"]
+		var code:=(salt+i*1031)%(family.size()*stems.size()*ends.size())
+		full_name=family[code%16]+stems[code/16%16]+ends[code/256%16]
+	var sex:=i%2 if i<core_count else (key/347)%2
+	var age:=20+key%49
+	if i==2: age=39+key%17
+	var relation:String=["已婚","已婚","独居","未嫁" if sex else "未娶"][key%4]
+	if age>=56 and key%4==3: relation="守寡" if sex else "丧偶"
+	return {"name":full_name,"variant":sex,"sex":"女" if sex else "男","relation":relation,
+		"age":age,"form":key%5,"hair":(key/43)%4,"tone":(key/31)%6}
+
+func build_street_residents()->void:
+	for site:Dictionary in city_layout.sites:
+		var residents:Array=STREET_LIFE.get(site.id,[])
+		if residents.is_empty(): continue
+		var origin:Vector2=site.entrance
+		var side:=Vector2(cos(site.angle),-sin(site.angle))
+		var front:=Vector2(sin(site.angle),cos(site.angle))
+		var homes:Array[int]=[]
+		if household_count>0: homes=nearby_homes(origin)
+		var first:=population_size()
+		for slot in residents.size():
+			var row:Array=residents[slot]
+			var index:=population_size()
+			var key:=hash([world_seed,settlement_name,index,"市人"])
+			var names:=["桑婶","桑小禾","陆仲木","阿满","许采蘩","沈伯安"] if site.id=="market" else ["陈和","宋春岚"]
+			if site.id=="music": names=["秦阿兰","李文谦"]
+			if site.id=="guesthouse": names=["陶素秋","张长林"]
+			var profile:={"name":names[slot],"age":row[0],"variant":row[1],"sex":"女" if row[1] else "男",
+				"relation":row[4],"form":key%5,"hair":key%4,"tone":key/7%6}
+			var house_slot:=0 if site.id=="market" and slot==1 else slot
+			var home:Vector2=origin+side*12.
+			var home_label:="%s附近住家"%site.name
+			if not homes.is_empty():
+				var home_index:int=homes[house_slot%homes.size()]
+				home=city_layout.lots[home_index].entrance
+				home_label="第%d户民居"%(home_index+1)
+			var kin:=-1
+			if site.id=="market" and slot<2: kin=first+1-slot
+			var offsets:=[Vector2(-3.7,1.35),Vector2(-2.35,1.5),Vector2(2.65,1.45),Vector2(3.85,1.55),Vector2(-5.25,.75),Vector2(5.35,.9)]
+			var offset:Vector2=offsets[slot]
+			var station:=origin+side*offset.x+front*offset.y
+			var job:={"id":0,"role":row[2],"title":row[2],"duty":"","shift":"%02d:00–%02d:00"%[row[5],row[6]],
+				"product":"","action":row[3],"target":0,"motion":"idle","stage":0,"duty_index":0,"start":row[5],"end":row[6]}
+			street_residents.append({"job":job,"profile":profile,"kin":kin,"identity":row[2],"site":site,
+				"home":home_label,"home_position":world_point(home),"work_position":world_point(station),"station":station,
+				"facing":(front*.55+side*(-.8 if slot%2 else .8)).normalized(),"phase":float(key%23),"lantern":null})
+
+func wardrobe_section() -> String:
+	# The unqualified section remains a read-only fallback for legacy saves.
+	return "%s@%d"%[settlement_name,world_seed]
+
+func assign_resident(i:int,layout:Dictionary) -> Dictionary:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=hash([world_seed,settlement_name,i,"职所"])
+	var site:Dictionary=layout.sites[posmod(i-5,layout.sites.size())]
+	var forced:=-1
+	var shift:=-1
+	if i in [0,1,4]:
+		forced=2 if i==4 else i
+		shift=6 if i==4 else (7 if i==0 else 2)
+		site=layout.sites[0]
+		for service:Dictionary in layout.sites:
+			if service.id==Jobs.TRADES[forced][1]: site=service
+	elif site.id=="guard" and i>=5:
+		# The first desk hands off at 13, the second at 20, the night watch at 5.
+		shift=1 if (i-5)/layout.sites.size()%2==0 else 4
+	if i==3:
+		for service:Dictionary in layout.sites:
+			if service.id=="guard":
+				site=service
+				forced=19
+				shift=4
+				break
+	if i==2:
+		for service:Dictionary in layout.sites:
+			if service.id=="office":
+				site=service
+				forced=17
+				shift=4
+				break
+	var hall_desk:=-1
+	if i>=core_count-4:
+		for service:Dictionary in layout.sites:
+			if service.id=="guesthouse":
+				hall_desk=i-(core_count-4)
+				site=service
+				forced=Jobs.HALL_TRADE
+				break
+	var pool:=PackedInt32Array()
+	for k in Jobs.TRADES.size():
+		if Jobs.TRADES[k][1]==site.id: pool.append(k)
+	var trade:int=forced if forced>=0 else pool[rng.randi_range(0,pool.size()-1)]
+	var job:=Jobs.assign(trade,rng,shift)
+	if site.id=="music" and not station_positions.has(site.id):
+		job=Jobs.describe(Jobs.encode(22,0,3,1,5,2))
+	if i==2 and site.id=="office":
+		job.role=["乡啬夫","乡啬夫","乡啬夫","县令","郡守","州牧","京县令"][settlement_rank]
+		job.action="查阅户籍与本地呈报"
+	if not station_positions.has(site.id): station_positions[site.id]=[]
+	var occupied:Array=station_positions[site.id]
+	# Keep the first bread and soup staff on the preparation tables while food
+	# is sold; additional staff rotate among the oven, table and serving counter.
+	if site.id=="food" and occupied.size()<3:
+		var prep:=occupied.size()
+		var cook:=11 if prep==1 else 10
+		var stage:int=[2,1,3][prep]
+		job=Jobs.describe(Jobs.encode(cook,rng.randi_range(0,4),stage,1,5 if prep==2 else 2,rng.randi_range(0,4)))
+	elif site.id=="tea" and occupied.size()<3:
+		var stage:int=[4,0,2][occupied.size()]
+		job=Jobs.describe(Jobs.encode(13,rng.randi_range(0,4),stage,1,2,rng.randi_range(0,4)))
+	if hall_desk>=0:
+		# A full service shift, a daytime cleaning shift, the late ledger and
+		# the manager's closing handover are staffed in every town with a house.
+		job=Jobs.describe(Jobs.encode(trade,hall_desk,rng.randi_range(0,4),1 if hall_desk<3 else 2,3,rng.randi_range(0,4)))
+	var home:Dictionary=layout.lots[rng.randi_range(0,layout.lots.size()-1)]
+	if household_count>0:
+		var near:=nearby_homes(site.entrance)
+		if not near.is_empty(): home=layout.lots[near[rng.randi_range(0,mini(11,near.size()-1))]]
+	var household:=int(str(home.id).trim_prefix("home_"))+1
+	var door:Vector2=home.entrance
+	var spot:=Workstations.choose(site,job,occupied)
+	var station:Vector2=spot.position
+	occupied.append(station)
+	var commute:=CityLayout.route(layout,door,site.entrance)
+	for p:Vector2 in spot.arrival:
+		if not p.is_equal_approx(commute[-1]): commute.append(p)
+	var duty:=PackedVector2Array([station])
+	if job.motion in ["carry","patrol"]:
+		var other:Dictionary=layout.sites[(layout.sites.find(site)+1+rng.randi_range(0,layout.sites.size()-2))%layout.sites.size()]
+		duty=CityLayout.route(layout,station,other.entrance)
+	var profile:=resident_profile(i)
+	var standing:String=["本地居户","迁居坊户","寄居客户"][rng.randi_range(0,2)]
+	return {"job":job,"profile":profile,"identity":"%s · %s%s"%[standing,job.role,job.duty],"site":site,"station":station,
+		"home":"第%d户民居"%household,"home_position":world_point(door),"work_position":world_point(station),
+		"commute":path_data(commute),"duty_path":path_data(duty),"facing":spot.facing,"fixture":spot.fixture,
+		"look":spot.look,"phase":rng.randf_range(0.0,7.0)}
+
+func world_point(p:Vector2) -> Vector3:
+	return Vector3(p.x,land.height_at(p.x,p.y),p.y)
+
+static func path_data(points:PackedVector2Array) -> Dictionary:
+	var lengths:=PackedFloat32Array([0.0])
+	for i in range(1,points.size()): lengths.append(lengths[-1]+points[i].distance_to(points[i-1]))
+	return {"points":points,"lengths":lengths,"length":lengths[-1]}
+
+static func along(path:Dictionary,metres:float) -> Vector2:
+	var pts:PackedVector2Array=path.points
+	if pts.size()<2: return pts[0]
+	var lengths:PackedFloat32Array=path.lengths
+	var step:=clampi(lengths.bsearch(metres),1,pts.size()-1)
+	var weight:=clampf((metres-lengths[step-1])/maxf(.001,lengths[step]-lengths[step-1]),0.,1.)
+	return pts[step-1].lerp(pts[step],weight)
+
+func resident_state(i:int) -> Dictionary:
+	if i<0 or i>=population_size(): return {}
+	if i<states.size(): return states[i].duplicate()
+	if local_people.has(i): return local_people[i].state.duplicate()
+	var record:=streamed_assignment(i)
+	var state:=snapshot(i,record)
+	evaluate_resident(record,state,[],current_time,current_hour,null)
+	return state
+
+func resident_listing(i:int)->Dictionary:
+	if i<0 or i>=population_size(): return {}
+	if i<core_count:
+		return states[i].duplicate()
+	if i>=core_count+household_count: return snapshot(i,streamed_assignment(i))
+	return household_assignment(i,true)
+
+func talk_to(i:int,listener_position:Variant=null)->Dictionary:
+	var state:=resident_state(i)
+	if state.is_empty(): return {"available":false,"name":"","status":"","text":"查无此人。"}
+	var reply:={"name":state.name,"status":state.status,"available":false,"text":""}
+	if state.status=="休息":
+		reply.text="%s已回%s歇息，下一班是%s。"%[state.name,state.home,state.shift]
+		return reply
+	if listener_position is Vector3 and listener_position.distance_to(state.position)>6.:
+		reply.text="还隔着一段路，走近%s便可交谈。"%state.name
+		return reply
+	reply.available=true
+	if listener_position is Vector3:
+		conversation_index=i
+		conversation_position=listener_position
+		conversation_until=current_time+4.5
+	if state.job_id==0:
+		var family:=""
+		if state.kin>=0:
+			var other:=resident_profile(state.kin)
+			family="我和%s一起来的。"%other.name
+		reply.text="%s我这会儿%s。"%[family,state.action]
+		if state.role=="单身木匠": reply.text="一个人过日子也得有点乐子。我收工就来投壶，今日可要比一场？"
+	elif state.status=="赴工":
+		reply.text="我正往%s赶，这一班轮我%s。"%[state.workplace,Jobs.describe(state.job_id).action]
+	elif state.status=="收工归舍":
+		reply.text="刚从%s交班，这会儿要回%s了。"%[state.workplace,state.home]
+	elif state.facility_id=="guesthouse":
+		var doors:="馆里正开门待客" if Jobs.guesthouse_open(current_hour) else "馆里已经闭门"
+		if state.role=="洒扫人": doors="傍晚才迎客，我得先把厅堂整理好"
+		reply.text="%s。我是这里的%s，眼下正忙着%s。"%[doors,state.role,state.action]
+	else:
+		reply.text="我在%s当%s，正%s。%s这班要办%d批，已经办了%d批。"%[
+			state.workplace,state.role,state.action,state.product,state.target,state.quantity]
+	return reply
+
+func population_size()->int:
+	return core_count+household_count+street_residents.size()
+
+func neighborhood_residents()->Array[Dictionary]:
+	var entries:Array[Dictionary]=[]
+	for entry:Dictionary in local_people.values(): entries.append(entry.state.duplicate())
+	return entries
+
+func nearby_homes(at:Vector2)->Array[int]:
+	var cell:=Vector2i((at/BLOCK_METRES).floor())
+	var candidates:Array[int]=[]
+	for dz in range(-2,3):
+		for dx in range(-2,3):
+			for n:int in block_homes.get(cell+Vector2i(dx,dz),[]):
+				var door:Vector2=city_layout.lots[n].entrance
+				if at.distance_squared_to(door)<300.*300.: candidates.append(n)
+	candidates.sort_custom(func(a:int,b:int):
+		return at.distance_squared_to(city_layout.lots[a].entrance)<at.distance_squared_to(city_layout.lots[b].entrance))
+	return candidates
+
+func set_observer(observer:Vector3,view_distance:float,preferred:int=-1)->void:
+	var at:=Vector2(observer.x,observer.z)
+	if view_distance>650.:
+		if visible_homes.is_empty(): return
+		observer_at=Vector2.INF
+		observer_resident=-1
+		visible_homes.clear()
+	else:
+		if observer_at.distance_squared_to(at)<32.*32. and preferred==observer_resident: return
+		observer_at=at
+		observer_resident=preferred
+		visible_homes.clear()
+		if preferred>=core_count and preferred<population_size(): visible_homes[preferred]=true
+		for i in street_residents.size():
+			var resident:Dictionary=street_residents[i]
+			if at.distance_squared_to(resident.station)<70.*70. and visible_homes.size()<NEARBY_LIMIT:
+				visible_homes[core_count+household_count+i]=true
+		var near:=nearby_homes(at)
+		for n in near:
+			if visible_homes.size()>=NEARBY_LIMIT: break
+			visible_homes[core_count+n]=true
+	stream_queue.clear()
+	for id:int in local_people.keys():
+		if not visible_homes.has(id):
+			local_people[id].figure[0].queue_free()
+			local_people.erase(id)
+	for id:int in visible_homes:
+		if not local_people.has(id): stream_queue.append(id)
+
+func streamed_assignment(id:int)->Dictionary:
+	if id>=core_count+household_count: return street_residents[id-core_count-household_count]
+	return household_assignment(id)
+
+func household_assignment(id:int,listing_only:=false)->Dictionary:
+	var n:=id-core_count
+	var home:Dictionary=city_layout.lots[n]
+	var door:Vector2=home.entrance
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=hash([world_seed,settlement_name,n,"坊民"])
+	var nearby:=nearby_homes(door)
+	nearby.erase(n)
+	var neighbor:Dictionary=home if nearby.is_empty() else city_layout.lots[nearby[rng.randi_range(0,mini(3,nearby.size()-1))]]
+	var station:Vector2=neighbor.entrance
+	var trade:int=[0,4,7,2,24,8,5,19][posmod(n+int(city_layout.sites.size()),8)]
+	var shift:int=6 if trade==2 else (1 if trade==19 else rng.randi_range(0,7))
+	var job:=Jobs.assign(trade,rng,shift)
+	var number:=int(str(neighbor.id).trim_prefix("home_"))+1
+	var workplace:="第%d户门前%s"%[number,"街道" if job.motion in ["carry","patrol"] else "家作"]
+	var person:=resident_profile(id)
+	if listing_only:
+		return {"index":id,"name":person.name,"role":job.role,"workplace":workplace,
+			"age":person.age,"sex":person.sex,"relation":person.relation}
+	var route:=CityLayout.route(city_layout,door,station)
+	var return_route:=route.duplicate()
+	return_route.reverse()
+	return {"job":job,"profile":person,"identity":"坊居人户 · "+job.role+job.duty,
+		"home":"第%d户民居"%(n+1),"home_position":world_point(door),"work_position":world_point(station),
+		"site":{"id":neighbor.id,"name":workplace},
+		"phase":rng.randf_range(0.,45.),"station":station,"facing":(station-Vector2(neighbor.building)).normalized(),
+		"commute":path_data(route),"duty_path":path_data(return_route)}
+
+func make_resident(i:int,role:String,outfit:int) -> Dictionary:
+	var person := resident_profile(i)
+	var actor := Node3D.new()
+	actor.name = role+str(i+1)
+	actor.set_meta("kitchen_sleeves",role in ["饼师","庖人"])
+	var female:bool=person.variant==1
+	var child:bool=person.age<15
+	var elder:bool=person.age>=60
+	var breadth:float = [.94,1.00,1.08,.97,1.03][person.form]
+	var stature:float = [.97,1.00,.96,1.045,.93][person.form]
+	if female:
+		breadth*=.91
+		stature*=.965
+	if child:
+		breadth*=.68
+		stature*=.69+.018*(int(person.age)-9)
+	elif elder:
+		stature*=.965
+	actor.scale = Vector3(breadth,stature,breadth)
+	actor.set_meta("elder",elder)
+	var complexion := Color(["#be9073","#c99979","#af8468","#b48a73","#cd9f82","#a5795d"][person.tone])
+	var head := Node3D.new()
+	actor.add_child(head)
+	head.name="Head"
+	actor.set_meta("head",head)
+	head.position=Vector3(0,1.523,0)
+	var face_scale:=Vector3(1.+.034*(int(person.form)-2),1.,1.)
+	if female: face_scale.x*=1.04
+	if child:
+		face_scale*=Vector3(1.18,1.16,1.15)
+		head.position.y+=.016
+	head.scale=face_scale
+	preload("res://atlas/resident_head.gd").build(head,person,complexion,ball,box)
+	Workwear.dress_worker(actor,head,role,person.form)
+	var legs := []
+	var arms := []
+	for side in [-1,1]:
+		var leg := Node3D.new()
+		actor.add_child(leg)
+		leg.position=Vector3(side*.095,.65,0)
+		piece(leg,Wardrobe.make_trousers(),"reed",Vector3.ZERO,Vector3.ONE)
+		piece(leg,ball,"shoe",Vector3(0,-.555,.008),Vector3(.113,.173,.131))
+		piece(leg,ball,"shoe",Vector3(0,-.606,-.041),Vector3(.133,.089,.253))
+		legs.append(leg)
+		var arm := Node3D.new()
+		actor.add_child(arm)
+		arm.position=Vector3(side*.175,1.318,0)
+		Workwear.attach_arm(arm,side,complexion,role=="饼师")
+		arm.rotation.z=side*.035
+		arms.append(arm)
+	Wardrobe.apply(actor,arms,outfit)
+	if role=="农人" or role=="渡工":
+		Workwear.straw_hat(head)
+	elif role=="脚夫":
+		var pole=piece(actor,box,"sash",Vector3(-.16,1.37,0),Vector3(.037,.034,1.34))
+		var hamper:=preload("res://atlas/shop_fittings.gd").hamper_mesh()
+		for side in [-1.,1.]:
+			var base:Vector3=pole.position+Vector3(0,-.56,side*.56)
+			for hook in [-1.,1.]:
+				Wardrobe.band(actor,box,mats.reed,pole.position+Vector3.DOWN*.011+Vector3.BACK*side*.56,
+					base+Vector3(hook*.15,.255,0),.013,.013)
+			piece(actor,hamper,"wicker",base,Vector3(.35,.27,.36))
+			piece(actor,ball,"hemp",base+Vector3.UP*.24,Vector3(.26,.13,.27))
+	elif role in ["书吏","乡啬夫","县令","郡守","州牧","京县令"]:
+		piece(head,ball,"hair",Vector3(0,.133,.012),Vector3(.201,.112,.191))
+		piece(head,ball,"hair",Vector3(0,.196,.046),Vector3(.143,.121,.142))
+		piece(arms[1],box,"reed",Vector3(.02,-.44,-.09),Vector3(.15,.22,.055))
+	elif role=="织工" or role=="绣工":
+		piece(arms[1],ball,"hemp",Vector3(0,-.48,-.09),Vector3(.22,.10,.14))
+	elif role=="陶工":
+		piece(arms[1],ball,"madder",Vector3(0,-.51,-.09),Vector3(.17,.18,.17))
+	elif role in ["木匠","鼓师"]:
+		piece(arms[1],box,"reed",Vector3(0,-.52,-.075),Vector3(.025,.24,.035))
+		piece(arms[1],box,"sash",Vector3(0,-.62,-.10),Vector3(.09,.07,.12))
+	elif role in ["学师","仓吏","抄书人","驿使","账房","掌柜"]:
+		piece(arms[0],box,"hemp",Vector3(0,-.43,-.095),Vector3(.16,.21,.035))
+	elif role in ["茶人","酒家"]:
+		piece(arms[1],ball,"madder",Vector3(0,-.50,-.085),Vector3(.143,.103,.132))
+		piece(arms[1],box,"madder",Vector3(0,-.50,-.161),Vector3(.04,.033,.091))
+	elif role=="药商":
+		piece(arms[0],ball,"hemp",Vector3(0,-.46,-.08),Vector3(.21,.055,.21))
+	elif role in ["更夫","巡吏"]:
+		piece(arms[1],box,"reed",Vector3(0,-.51,-.06),Vector3(.046,.28,.055))
+	elif role=="洒扫人":
+		piece(arms[1],box,"reed",Vector3(0,-.70,-.07),Vector3(.026,.66,.026))
+		piece(arms[1],ball,"hemp",Vector3(0,-1.03,-.07),Vector3(.20,.19,.06))
+	var lantern:MeshInstance3D
+	if role in ["更夫","巡吏"]:
+		lantern=piece(arms[0],box,"hemp",Vector3(0,-.62,-.08),Vector3(.16,.23,.16))
+		var glow:=StandardMaterial3D.new()
+		glow.emission_enabled=true
+		glow.emission=Color("#ffa553")
+		lantern.material_override=glow
+		lantern.hide()
+		lantern.name="值更灯"
+	return {"actor":actor,"legs":legs,"arms":arms,"lantern":lantern}
+
+func wear(i:int,outfit:int) -> Error:
+	if i<0 or i>=population_size() or outfit<1 or outfit>Wardrobe.TOTAL: return ERR_INVALID_PARAMETER
+	var config := ConfigFile.new()
+	if FileAccess.file_exists(Wardrobe.SAVE_PATH):
+		var error := config.load(Wardrobe.SAVE_PATH)
+		if error!=OK: return error
+	config.set_value(wardrobe_section(),str(i),outfit)
+	var saved := config.save(Wardrobe.SAVE_PATH)
+	if saved==OK:
+		wardrobe_cache=config
+		var person:Array=people[i] if i<people.size() else local_people.get(i,{}).get("figure",[])
+		if not person.is_empty(): Wardrobe.apply(person[0],person[4],outfit)
+	return saved
 
 func animate(t:float,hour:float=10.)->void:
+	current_time=t
+	current_hour=hour
 	var camera:=get_viewport().get_camera_3d() if is_inside_tree() else null
-	var night_watch:=hour>=20. or hour<5.
-	duty_lantern.visible=night_watch
 	for i in people.size():
-		var a=people[i]
-		if not (on_shift(a[5],hour) or (i==4 and night_watch)):
-			a[0].hide()
+		evaluate_resident(assignments[i],states[i],people[i],t,hour,camera)
+	if not visible_homes.is_empty() and not stream_queue.is_empty():
+		var id:=stream_queue[0]
+		stream_queue.remove_at(0)
+		var record:=streamed_assignment(id)
+		local_people[id]={"record":record,"state":snapshot(id,record),"figure":dress_actor(id,record)}
+	for entry:Dictionary in local_people.values():
+		evaluate_resident(entry.record,entry.state,entry.figure,t,hour,camera)
+
+func evaluate_resident(record:Dictionary,state:Dictionary,a:Array,t:float,hour:float,camera:Camera3D)->void:
+	var job:Dictionary=record.job
+	var phase:=Jobs.shift_phase(job,hour)
+	var status:String=phase.status
+	var direction:Vector2=record.facing
+	var position2:Vector2=record.station
+	var action:String=job.action
+	var walking:=false
+	var visiting:bool=job.id==0
+	if visiting: status="逛街" if status=="当值" else "休息"
+	if status=="赴工" or status=="收工归舍":
+		var path:Dictionary=record.commute
+		var distance:float=path.length*phase.fraction
+		var sign_move:=1. if status=="赴工" else -1.
+		if sign_move<0.: distance=path.length-distance
+		position2=along(path,distance)
+		direction=(along(path,distance+sign_move*.3)-along(path,distance-sign_move*.3)).normalized()
+		action="沿街赴工" if sign_move>0. else "沿街归家"
+		walking=true
+	elif status=="休息":
+		position2=Vector2(record.home_position.x,record.home_position.z)
+		action="在家安歇"
+	elif job.motion in ["carry","patrol"]:
+		var path:Dictionary=record.duty_path
+		var length:float=path.length
+		var progress:=fposmod((t+record.phase)*(.98+.075*job.duty_index),maxf(.001,(length+3.)*2.))
+		var returning:=progress>=length+3.
+		var step:=fposmod(progress,length+3.)
+		var distance:float=length-minf(step,length) if returning else minf(step,length)
+		position2=along(path,distance)
+		direction=(along(path,distance+.3)-along(path,distance-.3)).normalized()*(-1 if returning else 1)
+		walking=step<length
+		if walking: action="巡街" if job.motion=="patrol" else "沿街运送"+str(job.product)
+		else: action="驻足查验" if job.motion=="patrol" else "清点交货"
+	elif visiting:
+		var stroll:=sin((t+record.phase)*.53)
+		var tangent:=Vector2(direction.y,-direction.x)
+		position2+=tangent*stroll*.53
+		if absf(stroll)<.76 and state.age<60:
+			walking=true
+			direction=tangent*signf(cos((t+record.phase)*.53))
+	var point:=world_point(position2)
+	var motion:String=job.motion
+	var fixture:String=record.get("fixture","")
+	if status=="当值" and not walking:
+		if fixture=="knead": motion="slice" if job.stage==3 else "knead"
+		elif fixture=="basin": motion="rinse"
+		elif fixture=="tea": motion="serve" if job.stage==4 else "stir"
+		elif fixture=="zither": point.y+=.30-.49
+		elif fixture=="drum" and record.site.id=="music": point.y+=.30
+	var batch_phase:=fposmod(float(phase.fraction)*int(job.target),1.)
+	if status=="当值" and not walking:
+		if job.duty_index==3 and batch_phase>.5:
+			action="核验"+str(job.product)+"并登记"
+			motion="write"
+		elif job.duty_index==2 and batch_phase<.25:
+			action="示范"+str(job.action)+"并分派工作"
+			motion="teach"
+	if not a.is_empty():
+		var actor:Node3D=a[0]
+		actor.position=point
+		actor.visible=status!="休息" and (camera==null or point.distance_squared_to(camera.position)<450.*450.)
+		if direction.length_squared()>.01: actor.rotation.y=atan2(-direction.x,-direction.y)
+		actor.rotation.x=-.075-.035*sin(t*2.) if not walking and motion in ["knead","rinse","slice"] else 0.
+		if actor.get_meta("elder",false): actor.rotation.x-=.036
+		if record.lantern: record.lantern.visible=status=="当值" and (hour>=19. or hour<6.)
+		if actor.visible: gesture(a,job,motion,t+record.phase,walking)
+		if actor.visible and state.index==conversation_index and t<conversation_until:
+			var to_listener:=conversation_position-point
+			var desired:=atan2(-to_listener.x,-to_listener.z)
+			var glance:=wrapf(desired-actor.rotation.y,-PI,PI)
+			if visiting and not walking: actor.rotation.y=desired
+			else: (actor.get_meta("head") as Node3D).rotation.y=clampf(glance,-.68,.68)
+		if record.has("board_y"):
+			var at_board:bool=actor.visible and status=="当值" and motion in ["knead","slice"]
+			var press:=.5+.5*sin((t+float(record.phase))*(1.2+.06*job.target+.12*job.duty_index+.09*job.stage))
+			if at_board: Workwear.kneading(a,direction,record.board_y,press,motion=="slice")
+			if record.has("dough"):
+				var dough:MeshInstance3D=record.dough
+				dough.visible=at_board
+				if at_board:
+					var loaf:Vector2=record.station+direction*(.52+.037*press)
+					var thickness:=.091-.032*press
+					dough.position=Vector3(loaf.x,record.board_y+thickness*.49,loaf.y)
+					dough.rotation.y=actor.rotation.y
+					dough.scale=Vector3(.269+.034*press,thickness,.179+.045*press)
+	# During rest the ledger shows the last completed shift. Heading to work
+	# starts the next shift's counter; pausing or seeking the clock is idempotent.
+	var done:=floori(phase.fraction*job.target) if status=="当值" else (0 if status=="赴工" else int(job.target))
+	state.position=point
+	state.action=action
+	state.status=status
+	state.quantity=done
+	state.fixture=fixture
+	state.facing=direction
+	if record.site.id=="guesthouse": state.open=Jobs.guesthouse_open(hour)
+
+func gesture(person:Array,job:Dictionary,motion:String,t:float,walking:bool)->void:
+	var rate:float=1.2+.06*job.target+.12*job.duty_index+.09*job.stage
+	var wave:=sin(t*rate)
+	var head:Node3D=person[0].get_meta("head")
+	var looking_down:=not walking and motion in ["knead","slice","rinse","write","stitch","weave","play"]
+	head.rotation.x=(-.225+.039*cos(t*rate)) if looking_down else -.035+.022*sin(t*1.6)
+	head.rotation.y=.035*sin(t*.74) if looking_down else .11*sin(t*.56)
+	for j in 2:
+		var step:=sin(t*5.5+j*PI)
+		var arm:Node3D=person[4][j]
+		var elbow:Node3D=arm.get_meta("elbow")
+		var wrist:Node3D=arm.get_meta("wrist")
+		elbow.rotation=Vector3(.13,0.,0.)
+		wrist.rotation=Vector3.ZERO
+		arm.rotation.y=0.
+		arm.rotation.z=(-1. if j==0 else 1.)*(.035+.012*wave)
+		var leg:Node3D=person[3][j]
+		leg.rotation.x=step*.26 if walking else (-1.29 if motion=="play" else .012*(1-2*j))
+		leg.position.y=.65+maxf(0.,-step)*.043 if walking else .65
+		if walking:
+			arm.rotation.x=-step*.21
+			elbow.rotation.x=.25-.12*step
 			continue
-		var dist:float=a[1].distance_to(a[2])
-		var pause:=2.4+float(i%4)
-		var speed:=.70+.11*(i%3)
-		var leg_time:=dist/speed
-		var phase:=fposmod(t+i*4.1,(leg_time+pause)*2.)
-		var returning:=phase>=leg_time+pause
-		var progress:=fposmod(phase,leg_time+pause)
-		var walking:=progress<leg_time
-		var walk:=minf(progress*speed/maxf(dist,.001),1.)
-		var p:Vector3=a[1].lerp(a[2],1.-walk if returning else walk)
-		p.y=land.height_at(p.x,p.z)
-		a[0].visible=camera==null or p.distance_squared_to(camera.position)<220.*220.
-		if not a[0].visible: continue
-		a[0].position=p
-		if dist>.01:
-			var direction:Vector3=(a[2]-a[1]).normalized()*(-1 if returning else 1)
-			a[0].rotation.y=atan2(-direction.x,-direction.z)
-		else: a[0].rotation.y=PI+.12*sin(t*.75)
-		for j in 2:
-			var swing=sin(t*5.5+i+j*PI) if walking else 0.
-			a[3][j].rotation.x=swing*.31
-			a[4][j].rotation.x=-swing*.21 if a[5]!="摊主" else .52+.22*sin(t*1.6+j)
+		match motion:
+			# Hands hang along local -Y and the face looks toward -Z. A positive
+			# X pitch reaches forward onto the table; a small Z roll closes the grip.
+			"knead":
+				# Extend on the downstroke, then lift and fold the dough.
+				var press:=.5+.5*sin(t*rate+j*.16)
+				arm.rotation.x=.33+.38*press
+				elbow.rotation.x=.80-.59*press
+				wrist.rotation.x=.58+.16*press
+				arm.rotation.z=(1. if j==0 else -1.)*(.18+.045*cos(t*rate))
+			"slice":
+				arm.rotation.x=.53 if j==0 else .37+.22*wave
+				elbow.rotation.x=.47 if j==0 else .72+.38*wave
+				wrist.rotation.x=.62 if j==0 else .18-.13*wave
+				arm.rotation.z=(1. if j==0 else -1.)*.18
+			"rinse":
+				arm.rotation.x=.40+.13*sin(t*rate+j*PI)
+				elbow.rotation.x=.45+.11*cos(t*rate+j*PI)
+				wrist.rotation.x=.33
+				arm.rotation.y=.21*cos(t*rate+j*PI)
+				arm.rotation.z=(1. if j==0 else -1.)*.20
+			"serve":
+				arm.rotation.x=.36+.29*(.5+.5*wave) if j==1 else .42
+				elbow.rotation.x=.80-.26*(.5+.5*wave) if j==1 else .54
+				wrist.rotation.x=-.28+.16*wave if j==1 else .10
+				arm.rotation.y=.21*cos(t*rate) if j==1 else -.15
+			"strike": arm.rotation.x=.72+.57*wave if j==1 else .39
+			"play","weave","stitch":
+				arm.rotation.x=.27+.13*sin(t*rate+j*PI)
+				elbow.rotation.x=.65+.12*sin(t*rate+j)
+			"pour","dip","turn","stir":
+				arm.rotation.x=.28+.20*wave if j==1 else .07
+				elbow.rotation.x=.57+.20*wave if j==1 else .24
+				arm.rotation.y=.14*cos(t*rate+j)
+			"write","teach":
+				arm.rotation.x=.22+.16*wave if j==1 else .09
+				elbow.rotation.x=.62 if j==1 else .31
+			"shape","sort":
+				arm.rotation.x=.26+.14*sin(t*rate+j*1.4) if j==1 else .13
+				elbow.rotation.x=.63 if j==1 else .27
+			"sweep":
+				arm.rotation.x=.34+.16*wave
+				arm.rotation.y=.41*cos(t*rate)
+			"host": arm.rotation.x=.31+.42*maxf(wave,0.) if j==1 else .15
+			_: arm.rotation.x=.025+.025*sin(t*.91+j)
 

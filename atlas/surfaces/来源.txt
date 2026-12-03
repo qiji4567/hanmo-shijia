@@ -1,7 +1,16 @@
-本目录用于城郊近景的贴图及天空来自 Poly Haven，使用 CC0。导入后支持离线运行。
+以下五项地表、木材和天空素材来自 Poly Haven，使用 CC0。导入后支持离线运行。
 https://polyhaven.com/license
 aerial_grass_rock.jpg — https://polyhaven.com/a/aerial_grass_rock
 brown_mud.jpg — https://polyhaven.com/a/brown_mud
 brown_mud_dry.jpg — https://polyhaven.com/a/brown_mud_dry
+brown_mud_dry_height.jpg — 同一 CC0 土壤扫描的 1K Displacement 高度通道，用于街道和郊野土路表面的微地形。
 brown_planks_03.jpg — https://polyhaven.com/a/brown_planks_03
 day_sky.hdr — https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+
+moon_lroc.jpg — NASA's Scientific Visualization Studio，Ernie Wright，CGI Moon Kit。原始月面为 LRO/LROC（NASA/GSFC/Arizona State University）拼接影像。https://svs.gsfc.nasa.gov/4720/
+rammed_earth.jpg、ramie.jpg、oak_leaves.png、resident_faces.jpg — 为本项目用 ImageGen 生成的夯土、苎麻布、栎树枝叶和虚构居民面部纹理。
+resident_faces_youth_and_middle.png — 使用 ImageGen 生成的两名儿童与两名中年居民面部纹理。四张虚构人脸的眼、鼻、唇在游戏中按头模标记配准。
+han_shop_cabinets.png — 使用内置 ImageGen 生成。提示为正视、漫射光下的汉代木柜四联材质，依次陈列饼肆蒸笼粮袋、茶肆陶器、工匠器具和官署简牍。游戏把图集映射到有进深的货架网格上。
+han_shop_joinery.png — 使用内置 ImageGen 生成。提示为正视、漫射光下的汉代店铺建筑材质，四格依次为磨损灰泥和砖脚、榆木门扇、木格麻窗、横纹榆木。用于店内木构、墙面、门窗的实时三维渲染。
+shop_floor_bricks.png、shop_floor_earth.png、shop_oven_clay.png、shop_wheat_crust.png — 使用内置 ImageGen 生成的四格正投影材质，按格裁切。提示分别为磨圆灰砖、压实扫痕泥地、积烟窑泥、烤麦饼焦皮，漫射光照，无环境背景。
+mallard_views.png — 为本项目用 ImageGen 生成的雄性绿头鸭透明摄影风格观察图集，涵盖两个俯角的前、侧、后视图以及顶视图。游戏按相机方向采样，在水面实时渲染。

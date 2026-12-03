@@ -31,7 +31,8 @@ func measure(camera:Camera3D,center:Vector3,metres_per_axis:Vector2)->void:
 	length_px=metres/mpp
 	if metres>=1000.: reading="%.0f 公里" % (metres/1000.)
 	elif metres>=1.: reading="%.0f 米" % metres
-	else: reading="%.0f 厘米" % (metres*100.)
+	elif metres>=.01: reading="%.0f 厘米" % (metres*100.)
+	else: reading="%.1f 毫米" % (metres*1000.)
 	queue_redraw()
 
 func _draw()->void:

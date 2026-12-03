@@ -3,6 +3,7 @@ render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never;
 uniform sampler2D weather_map : filter_linear, repeat_disable;
 uniform float clock_hours;
 uniform float opacity=0.48;
+uniform float daylight=1.;
 varying vec2 ground;
 
 float hash(vec2 p) {
@@ -27,6 +28,7 @@ void fragment(){
 	vec2 r=abs(ground)/vec2(84.,48.);
 	float radius=pow(pow(r.x,4.)+pow(r.y,4.),.25);
 	float edge=1.-smoothstep(.72,.99,radius+warp.x*.09);
-	ALBEDO=mix(vec3(.91,.94,.93),vec3(.34,.43,.48),weather.g*.85+(1.-detail)*.19);
+	ALBEDO=mix(vec3(.91,.94,.93),vec3(.34,.43,.48),weather.g*.68+(1.-detail)*.19);
+	ALBEDO*=mix(.25,1.,daylight);
 	ALPHA=opacity*edge*cover;
 }

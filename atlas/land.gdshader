@@ -7,7 +7,6 @@ uniform float winter = 0.;
 uniform float wet = 0.;
 uniform sampler2D forest_cover : hint_default_black, filter_linear_mipmap, repeat_disable;
 uniform vec3 tint : source_color = vec3(.31,.45,.25);
-uniform sampler2D biome_texture : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D world_surface : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 horizon : source_color=vec3(.70,.77,.78);
 uniform sampler2D waterways : filter_linear_mipmap_anisotropic, repeat_disable;
@@ -31,6 +30,12 @@ float grain(vec2 p){
 	f=f*f*(3.-2.*f);
 	return mix(mix(hash2(i),hash2(i+vec2(1,0)),f.x),mix(hash2(i+vec2(0,1)),hash2(i+1.),f.x),f.y);
 }
+vec3 atlas_imagery(vec2 p){
+	float lon=103.+p.x/2.8;
+	float lat=mod(34.-p.y/2.4+90.,360.)-90.;
+	if(lat>90.){lat=180.-lat;lon+=180.;}
+	return texture(world_surface,vec2((lon+180.)/360.,clamp((90.-lat)/180.,.0005,.9995))).rgb;
+}
 vec3 regional_color(float depth,out float water){
 	vec2 uv=clamp((pos.xz+vec2(84.,48.))/vec2(168.,96.),0.,1.);
 	vec4 hydro=texture(waterways,uv);
@@ -38,15 +43,14 @@ vec3 regional_color(float depth,out float water){
 	float basin=mix(wet,max(air.g,texture(soil_map,uv).r),weather_ready);
 	float local_snow=mix(winter*.15,air.b,weather_ready);
 	float grains=grain(pos.xz*3.1)*.5+grain(pos.xz*9.4)*.32+grain(pos.xz*31.)*.18;
-	vec3 satellite=texture(biome_texture,uv).rgb;
+	vec3 satellite=atlas_imagery(pos.xz);
 	// Preserve real land cover while lightening shaded satellite forests.
 	vec3 earth=vec3(.076,.105,.059)+satellite*.82;
 	float vegetation=smoothstep(-.065,.12,satellite.g-satellite.r);
 	float dry=smoothstep(.025,.18,satellite.r-satellite.b)*(1.-vegetation*.7);
 	vec3 growth=mix(pasture,meadow,grains)*.45;
 	earth=mix(earth,growth,vegetation*.23);
-	// The satellite supplies land cover; soften it into continuous wooded
-	// slopes rather than representing kilometre-wide individual tree crowns.
+	// Woodland tint follows the seasonal forest cover while keeping the imagery visible.
 	vec2 forest=texture(forest_cover,uv).rg;
 	float woodland=forest.r*vegetation*(1.-smoothstep(.17,.34,slope));
 	vec3 forest_hue=mix(tint,vec3(.17,.27,.21),forest.g);
@@ -63,7 +67,8 @@ vec3 regional_color(float depth,out float water){
 	earth=mix(earth,vec3(.335,.30,.247)*(.78+.34*grains),rock*.46);
 	float permanent=smoothstep(8.4,10.4,pos.y+grains*.60)*(1.-smoothstep(.35,.69,slope));
 	float snow=max(permanent,local_snow*(.60+.4*grains));
-	earth=mix(earth,vec3(.84,.88,.86),snow);
+	vec3 frost=mix(vec3(.70,.78,.82),vec3(.87,.90,.90),.58+.25*grains);
+	earth=mix(earth,mix(frost,satellite,.20),snow);
 	earth*=1.-basin*.22;
 	float shallows=1.-smoothstep(.0,1.,hydro.a);
 	float wave=sin(pos.z*7.4+pos.x*1.9+TIME*.75+grain(pos.xz*.68)*7.)
@@ -83,11 +88,7 @@ vec3 regional_color(float depth,out float water){
 	return mix(ground,vec3(.58,.65,.64),air.a*.07);
 }
 vec3 world_color(out float ocean){
-	float lon=103.+pos.x/2.8;
-	float lat=mod(34.-pos.z/2.4+90.,360.)-90.;
-	if(lat>90.){lat=180.-lat;lon+=180.;}
-	vec2 globe_uv=vec2((lon+180.)/360.,clamp((90.-lat)/180.,.0005,.9995));
-	vec3 surface=texture(world_surface,globe_uv).rgb;
+	vec3 surface=atlas_imagery(pos.xz);
 	float blue=(surface.b-max(surface.r,surface.g))/(surface.b+.012);
 	ocean=smoothstep(.12,.36,blue)*(1.-smoothstep(.28,.7,surface.r));
 	vec3 earth=vec3(.076,.105,.059)+surface*.82;

@@ -1,4 +1,4 @@
-extends Node
+extends Node3D
 
 # The overview preserves regional cover at map scale. A point inspection always
 # samples the metre-scale land model, including small forest clearings and shores.
@@ -16,12 +16,14 @@ const WIDTH := 420
 const HEIGHT := 240
 
 var landscape = Land.new()
+var stations = preload("res://atlas/field_sites.gd").new()
 var texture:ImageTexture
 var current_seed:int
 var source
 
 func _init() -> void:
 	add_child(landscape)
+	add_child(stations)
 
 func sample(p:Vector2) -> String:
 	var local:Vector2 = landscape.from_map(p)

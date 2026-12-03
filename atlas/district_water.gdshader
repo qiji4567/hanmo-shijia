@@ -1,7 +1,24 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://atlas/water_optics.gdshaderinc"
+uniform float river_phase;
 varying vec2 bank;
 void vertex(){bank=VERTEX.xz;}
-void fragment(){float r=sin(bank.x*.9+bank.y*.22+TIME*1.1)*sin(bank.y*.37-TIME*.85);
-NORMAL=normalize(NORMAL+vec3(r*.07,0.,cos(bank.y*.77+TIME)*.045));
-ALBEDO=mix(vec3(.06,.16,.14),vec3(.12,.25,.23),.5+.5*r);SPECULAR=.75;ROUGHNESS=.20;}
+void fragment(){
+	float footprint=max(length(dFdx(bank)),length(dFdy(bank)));
+	float drift=sin(bank.x*.35+bank.y*.09)+1.7*cos(bank.y*.17-bank.x*.10);
+	float from_axis=abs(bank.x-(450.+70.*sin(bank.y/280.+river_phase)));
+	float shallows=smoothstep(15.,32.,from_axis+drift*.55);
+	vec3 n=water_normal(bank,footprint,drift,.74,TIME);
+	vec3 eye=normalize((INV_VIEW_MATRIX*vec4(VIEW,0.)).xyz);
+	float fresnel=.034+.89*pow(1.-clamp(dot(n,eye),0.,1.),4.);
+	NORMAL=(VIEW_MATRIX*vec4(n,0.)).xyz;
+	vec3 bed=mix(vec3(.24,.27,.19),vec3(.35,.30,.20),.5+.5*sin(drift));
+	vec3 channel=mix(vec3(.054,.15,.148),vec3(.094,.20,.17),.5+.5*sin(drift*.6));
+	vec3 river_color=mix(channel,bed,shallows*.85);
+	if (!OUTPUT_IS_SRGB) river_color=pow(river_color,vec3(2.2));
+	ALBEDO=river_color*(1.-fresnel);
+	EMISSION=sky_on_water(reflect(-eye,n),fresnel);
+	ROUGHNESS=.16+.18*water_rain;
+	SPECULAR=.36;
+}

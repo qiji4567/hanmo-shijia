@@ -1,22 +1,28 @@
 extends Node3D
 
+var street_purse:Dictionary={"coins":12}
+
 const SEASONS = ["春", "夏", "秋", "冬"]
 const SKIES = ["晴", "多云", "雨", "雾", "雪"]
-const TURF = ["#76a65d","#437f4b","#a48e50","#aab5a1"]
+const Almanac = preload("res://atlas/almanac.gd")
+const CountryEcology = preload("res://atlas/country_ecology.gd")
+const CountryLand = preload("res://atlas/country_land.gd")
 const LEAF = ["#75a85a","#386941","#ba783d","#afbdad"]
 const Places = preload("res://atlas/settlement_catalog.gd")
 const Scenario = preload("res://framework/atlas_scenario.gd")
 const HanScenario = preload("res://atlas/han_scenario.gd")
+const MapCamera = preload("res://atlas/map_camera.gd")
 
 @export var scenario: Scenario = HanScenario.new()
 @export_file("*.tscn") var campaign_scene: String
 
 var report_indices: Array[int] = []
-const SEASON_HOURS = 90.0 * 24.0
 const HOURS_PER_SECOND = 0.5
 
 var relief = preload("res://atlas/relief.gd").new()
 var climate = preload("res://atlas/regional_weather.gd").new()
+const WorldWeather = preload("res://atlas/world_weather.gd")
+var global_weather := WorldWeather.new()
 var ecology
 var terrain := MeshInstance3D.new()
 var markers := Node3D.new()
@@ -42,7 +48,7 @@ var season := 0
 var sky := -1
 var time := 0.0
 var atmosphere_time := 0.0
-var calendar := 0.0
+var calendar := 10.0
 var automatic := true
 var report_timer := 0.0
 var report_labels: Array[Label] = []
@@ -54,6 +60,8 @@ var overlay_button: Button
 var habitat_button: Button
 var habitat_key := HBoxContainer.new()
 var habitats
+var field_picker := OptionButton.new()
+var occurrence_panel
 var showing_habitats := false
 const HabitatAtlas = preload("res://atlas/habitat_atlas.gd")
 var title_font := SystemFont.new()
@@ -62,6 +70,7 @@ var country
 var country_hidden: Array[Node3D] = []
 var district_index := 0
 var atlas_ui := CanvasLayer.new()
+var atlas_chart = preload("res://atlas/constellation_view.gd").new()
 var town_button: Button
 var hidden_during_visit: Array[Node3D]=[]
 var map_scale = preload("res://atlas/scale_bar.gd").new()
@@ -74,6 +83,22 @@ var arrival_index:=0
 var travel_ui:=CanvasLayer.new()
 var travel_status:=Label.new()
 var itinerary:=MeshInstance3D.new()
+var planet
+var planet_hidden:Array[Node3D]=[]
+var previous_camera:Camera3D
+var globe_shortcut:=CanvasLayer.new()
+var globe_button:=Button.new()
+var trail_overlay=preload("res://atlas/footprint_overlay.gd").new()
+var trail_refresh:=0.
+var global_ground:=false
+var country_globe_zoom:=false
+var country_entry_pending:=false
+var planet_entry_pending:=false
+var planet_return_ground:Dictionary={}
+var footprints:Array[PackedVector2Array]=[]
+var following_feet:=false
+var foot_km:=0.0
+var last_foot:=Vector2.ZERO
 
 func _ready() -> void:
 	var problem := scenario.validation_error() if scenario != null else "未设置地图配置"
@@ -98,8 +123,7 @@ func _ready() -> void:
 	light.light_energy=1.03
 	light.shadow_enabled=true
 	light.directional_shadow_max_distance=58
-	env.background_mode=Environment.BG_COLOR
-	env.background_color=Color("#bfd1d3")
+	Almanac.install_sky(env)
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color=Color("#c6d4dc")
 	env.ambient_light_energy=.50
@@ -126,7 +150,7 @@ func _ready() -> void:
 	sheet.size=Vector2(168,96)
 	cloud_layer.mesh=sheet
 	cloud_layer.material_override=clouds
-	cloud_layer.position.y=13.5
+	cloud_layer.position.y=17.8
 	cloud_layer.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(cloud_layer)
 	var overlay=ShaderMaterial.new()
@@ -137,9 +161,31 @@ func _ready() -> void:
 	analysis_layer.visible=false
 	add_child(analysis_layer)
 	hud()
+	add_child(globe_shortcut)
+	trail_overlay.atlas=self
+	trail_overlay.font=title_font
+	globe_shortcut.add_child(trail_overlay)
+	globe_shortcut.add_child(globe_button)
+	globe_button.text="地球全景  M"
+	globe_button.add_theme_font_override("font",title_font)
+	globe_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	globe_button.offset_left=-159
+	globe_button.offset_right=-18
+	globe_button.offset_top=-103
+	globe_button.offset_bottom=-69
+	globe_button.pressed.connect(open_planet)
+	CountryEcology.prepare_assets()
 	regenerate()
 	camera_update()
 	for arg in OS.get_cmdline_user_args():
+		if arg=="--luoyang-street":
+			for i in scenario.cities.size():
+				if scenario.cities[i][0]=="洛阳":
+					visit(i)
+					district.select_view(11)
+					district.set_clean_view(true)
+					break
+			break
 		if arg.begins_with("--city="):
 			for i in scenario.cities.size():
 				if scenario.cities[i][0]==arg.trim_prefix("--city="): visit(i); break
@@ -154,9 +200,10 @@ func regenerate() -> void:
 	if showing_habitats: build_habitat_map()
 	analysis_layer.mesh=terrain.mesh
 	analysis_layer.position.y=.045
-	climate.setup(relief,number,season)
 	atmosphere_time=0.0
-	calendar=0.0
+	calendar=Almanac.term_at(calendar) * Almanac.TERM_HOURS + 10.0
+	climate.setup(relief,number,season,Almanac.term_at(calendar))
+	global_weather.fronts.seed = number
 	sky=-1
 	relief.material.set_shader_parameter("weather_map",climate.texture)
 	relief.material.set_shader_parameter("weather_ready",1.0)
@@ -213,6 +260,8 @@ func toolbar_button(bar:Container,title:String,fn:Callable) -> Button:
 func hud() -> void:
 	var layer=atlas_ui
 	add_child(layer)
+	layer.add_child(atlas_chart)
+	atlas_chart.setup(cam,title_font,func(_mode:int): camera_update(0.))
 	layer.add_child(map_scale)
 	map_scale.font=title_font
 	var theme_local=Theme.new()
@@ -254,10 +303,14 @@ func hud() -> void:
 	box.add_theme_stylebox_override("panel",style)
 	var stack=VBoxContainer.new()
 	box.add_child(stack)
-	stack.add_child(status)
+	var header:=HBoxContainer.new()
+	stack.add_child(header)
+	header.add_child(status)
+	header.add_child(atlas_chart.selector)
+	toolbar_button(header,"俯冲到地面",func(): dive_from_planet(player_location()))
 	var bar=HBoxContainer.new()
 	stack.add_child(bar)
-	toolbar_button(bar,"换季",change_season)
+	bar.add_child(Almanac.menu(set_term,change_season))
 	cycle_button=toolbar_button(bar,"暂停推演",toggle_clock)
 	overlay_button=toolbar_button(bar,"显示天气图层",toggle_overlay)
 	habitat_button=toolbar_button(bar,"生态分布",toggle_habitats)
@@ -290,6 +343,9 @@ func hud() -> void:
 		label.text=HabitatAtlas.LABELS[kind]
 		entry.add_child(label)
 		habitat_key.add_child(entry)
+	habitat_key.add_child(field_picker)
+	field_picker.item_selected.connect(enter_field_site)
+	toolbar_button(habitat_key,"物种记录",show_occurrences)
 	habitat_key.hide()
 
 	var bottom=PanelContainer.new()
@@ -318,6 +374,8 @@ func hud() -> void:
 		report_labels.append(reading)
 
 func jump(index:int) -> void:
+	country_entry_pending=false
+	planet_entry_pending=false
 	place_picker.select(index)
 	if index==0:
 		focus=Vector3.ZERO
@@ -333,7 +391,7 @@ func jump(index:int) -> void:
 
 func camera_update(weight:float=1.0) -> void:
 	view_focus=view_focus.lerp(focus,weight)
-	view_distance=lerpf(view_distance,distance,weight)
+	view_distance=MapCamera.ease_distance(view_distance,distance,weight)
 	view_yaw=lerp_angle(view_yaw,yaw,weight)
 	view_pitch=lerpf(view_pitch,pitch,weight)
 	var center:=view_focus
@@ -343,11 +401,24 @@ func camera_update(weight:float=1.0) -> void:
 	cam.look_at(center)
 	var lat=34.-center.z/2.4
 	map_scale.measure(cam,center,Vector2(111320.*cos(deg_to_rad(lat))/2.8,111320./2.4))
+	atlas_chart.aim_camera()
+	map_scale.visible=atlas_chart.mode==0
 
 func _unhandled_input(event:InputEvent) -> void:
-	if district!=null or country!=null or not trip.is_empty(): return
+	if occurrence_panel!=null and occurrence_panel.visible: return
+	if planet!=null or district!=null or country!=null or not trip.is_empty(): return
+	if atlas_chart.mode>0 and event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+		atlas_chart.choose(0)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index==MOUSE_BUTTON_LEFT and event.double_click:
+			if showing_habitats:
+				var site_index:int = habitats.stations.pick(cam,event.position)
+				if site_index >= 0:
+					enter_field_site(site_index+1)
+					get_viewport().set_input_as_handled()
+					return
 			var closest_label:=-1
 			var closest_pixels:=22.
 			for i in scenario.cities.size():
@@ -363,14 +434,25 @@ func _unhandled_input(event:InputEvent) -> void:
 				return
 			inspect_land(event.position)
 		if event.button_index==MOUSE_BUTTON_WHEEL_UP:
-			var hit = terrain_hit(event.position)
-			if hit != null and place_picker.selected<=0 and view_distance<distance*1.6:
-				focus=focus.lerp(hit,.18)
-				focus.y=relief.elevation(focus.x,focus.z)
-			distance*=.82
-			if distance<=4.4: open_country(distance)
+			planet_entry_pending=false
+			if atlas_chart.mode==0 and place_picker.selected<=0 and view_distance<distance*1.6 and event.position.distance_to(get_viewport().get_visible_rect().size*.5)>8.:
+				var hit = terrain_hit(event.position)
+				if hit!=null:
+					focus=focus.lerp(hit,.18)
+					focus.y=relief.elevation(focus.x,focus.z)
+			var threshold:=country_entry_distance(focus.z)
+			distance=minf(distance,maxf(threshold,distance*.82))
+			if distance<=threshold:
+				country_entry_pending=true
+				enter_country_if_ready()
 			get_viewport().set_input_as_handled()
-		elif event.button_index==MOUSE_BUTTON_WHEEL_DOWN: distance=minf(140,distance/.85)
+		elif event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
+			country_entry_pending=false
+			if distance>=138.:
+				planet_entry_pending=true
+				enter_planet_if_ready()
+			else: distance=minf(140,distance/.85)
+			get_viewport().set_input_as_handled()
 	if event is InputEventMouseMotion:
 		if event.button_mask&MOUSE_BUTTON_MASK_LEFT:
 			var pan=Vector3(-event.relative.x,0,-event.relative.y).rotated(Vector3.UP,yaw)*distance*.0015
@@ -379,8 +461,10 @@ func _unhandled_input(event:InputEvent) -> void:
 			focus.y=relief.elevation(focus.x,focus.z)
 			select_free_view()
 		elif event.button_mask&MOUSE_BUTTON_MASK_RIGHT:
-			yaw-=event.relative.x*.008
-			pitch=clampf(pitch+event.relative.y*.005,.42,1.45)
+			if atlas_chart.mode>0: atlas_chart.drag(event.relative)
+			else:
+				yaw-=event.relative.x*.008
+				pitch=clampf(pitch+event.relative.y*.005,.42,1.45)
 
 func inspect_land(screen_pos:Vector2) -> void:
 	var hit = terrain_hit(screen_pos)
@@ -410,30 +494,138 @@ func terrain_hit(screen_pos:Vector2) -> Variant:
 		last=p
 	return null
 
-func open_country(map_distance:float) -> void:
+static func country_entry_distance(z:float)->float:
+	return MapCamera.MAX_ALTITUDE/(111195.08/2.8*cos(deg_to_rad(34.-z/2.4)))
+
+func enter_country_if_ready()->void:
+	if country_entry_pending and view_distance<=country_entry_distance(focus.z)*1.07:
+		var start_distance:=view_distance
+		var target_distance:=distance
+		open_country(start_distance)
+		if country!=null:
+			country.radius=target_distance*country.land.scale_m.x
+			atlas_chart.copy_view_to(country.chart)
+
+func enter_planet_if_ready()->void:
+	if planet_entry_pending and view_distance>=133.:
+		var latitude:=deg_to_rad(34.-view_focus.z/2.4)
+		var reference_range:=view_distance*111195.08*cos(latitude)/2.8
+		open_planet(true,null,reference_range)
+
+func open_country(map_distance:float, world_location:Variant=null, from_globe:bool=false, radius_metres:float=0.) -> void:
 	if country!=null or district!=null or not trip.is_empty(): return
+	country_entry_pending=false
+	planet_entry_pending=false
 	for item in get_children():
 		if item is Node3D and item.visible and item!=cam:
 			country_hidden.append(item)
 			item.hide()
 	atlas_ui.hide()
-	country=preload("res://atlas/country.gd").new()
+	global_ground=world_location!=null
+	country_globe_zoom=from_globe or global_ground
+	var point:=Vector2(focus.x,focus.z) if not global_ground else map_point(world_location)
+	country=preload("res://atlas/planet_countryside.gd").new() if global_ground else preload("res://atlas/country.gd").new()
+	country.overhead_view=country_globe_zoom
 	add_child(country)
 	country.closed.connect(close_country)
+	country.crossed_atlas_border.connect(cross_ground_border.bind(country.get_instance_id()),CONNECT_DEFERRED)
+	country.rebase_requested.connect(rebase_country.bind(country.get_instance_id()),CONNECT_DEFERRED)
 	country.visit_requested.connect(visit_from_country)
 	country.advance_requested.connect(manual_advance)
 	country.season_requested.connect(change_season)
+	country.term_requested.connect(set_term)
 	country.pause_requested.connect(toggle_clock)
-	country.build(relief,Vector2(focus.x,focus.z),map_distance,yaw,pitch,int(seed_input.value),title_font,scenario.cities)
+	country.build(relief,point,map_distance,yaw,pitch,int(seed_input.value),title_font,[] if global_ground else scenario.cities,radius_metres)
+	country.road_view.setup(country.land,country.places,[] if global_ground else scenario.routes)
+	country.exit_radius=MapCamera.MAX_ALTITUDE if country_globe_zoom else MapCamera.MAX_ALTITUDE*1.09
 	atmosphere.environment=country.atmosphere
 	present_country(0.)
 
+func cross_ground_border(point:Vector2,source_id:int)->void:
+	if country==null or country.get_instance_id()!=source_id or planet!=null or district!=null: return
+	var walking:bool=country.on_foot
+	var heading:float=country.heading
+	var tilt:float=country.elevation
+	var metres:float=country.radius
+	var rendered_metres:float=country.view_radius
+	var globe_zoom:=country_globe_zoom
+	var overhead:bool=country.overhead_view
+	var sky_view=country.chart
+	var entering_world:=not global_ground
+	close_country(false)
+	var location:=coordinates(point)
+	if entering_world: open_country(0.,location,true,rendered_metres)
+	else:
+		focus=relief.lonlat(location.x,location.y)
+		open_country(0.,null,globe_zoom,rendered_metres)
+	country.radius=metres
+	if walking: country.toggle_foot()
+	country.heading=heading
+	country.elevation=tilt
+	country.overhead_view=overhead
+	sky_view.copy_view_to(country.chart)
+	country.move_camera()
+
+func rebase_country(source_id:int)->void:
+	if country==null or global_ground or country.get_instance_id()!=source_id or planet!=null or district!=null: return
+	var point:Vector2=country.land.to_map(country.target)
+	if not (absf(point.x)<83.95 and absf(point.y)<47.95): return
+	var aim_offset:Vector2=country.center-country.target
+	var radius_goal:float=country.radius
+	var current_distance:float=country.view_radius
+	var angle:float=country.heading
+	var tilt:float=country.elevation
+	var overhead:bool=country.overhead_view
+	var sky_view=country.chart
+	var previous=country
+	var globe_zoom:=country_globe_zoom
+	close_country(false)
+	focus=Vector3(point.x,relief.elevation(point.x,point.y),point.y)
+	yaw=angle
+	pitch=tilt
+	open_country(0.,null,globe_zoom,current_distance)
+	country.center=country.target+aim_offset
+	country.radius=radius_goal
+	country.overhead_view=overhead
+	country.flight_weather.drift=previous.flight_weather.drift
+	if previous.diving:
+		country.diving=true
+		country.dive_height=previous.dive_height
+		country.dive_elapsed=previous.dive_elapsed
+		country.dive_pitch=previous.dive_pitch
+		country.dive_start_pitch=previous.dive_start_pitch
+	sky_view.copy_view_to(country.chart)
+	country.move_camera()
+
+func weather_on_globe(location:Vector2,hours:float) -> Dictionary:
+	var p := map_point(location)
+	var altitude:float = relief.world_metres(p.x,p.y)
+	if absf(p.x)<83.95 and absf(p.y)<47.95:
+		var local:Dictionary = climate.sample_at(p.x,p.y)
+		var reference := global_weather.sample(location,hours,altitude,altitude<0.)
+		local["climate"] = reference.climate
+		local["marine"] = reference.marine
+		return local
+	return global_weather.sample(location,hours,altitude,altitude<0.)
+
 func present_country(dt:float) -> void:
 	var p:Vector2=country.land.to_map(country.center)
+	if global_ground:
+		var location:=coordinates(p)
+		var local_hour:=fposmod(calendar+(location.x-103.)/15.,24.)
+		var marine:bool = country.land.is_marine(country.center.x,country.center.y)
+		var w := global_weather.sample(location,calendar,relief.world_metres(p.x,p.y),marine)
+		country.present(dt,w,posmod(season+(2 if location.y<0 else 0),4),local_hour,automatic,WorldWeather.caption(w))
+		return
 	var w=climate.sample_at(p.x,p.y)
-	country.present(dt,w,season,fposmod(atmosphere_time+10.,24.),automatic,SKIES[w.kind])
+	add_almanac(w,34.0-p.y/2.4,103.0+p.x/2.8)
+	var reference := global_weather.sample(coordinates(p),calendar,relief.metres_at(p.x,p.y),country.land.is_marine(country.center.x,country.center.y))
+	w["climate"] = reference.climate
+	w["marine"] = reference.marine
+	country.present(dt,w,season,fposmod(atmosphere_time+10.,24.),automatic,WorldWeather.caption(w))
 
 func visit_from_country(index:int) -> void:
+	country.stop_dive()
 	visit(index)
 	if district!=null:
 		if country.walking_into_town:
@@ -445,14 +637,17 @@ func visit_from_country(index:int) -> void:
 			district.select_view(4)
 			if country.zooming_into_town:
 				var offset:Vector2=country.target-country.places.coordinates[index]
-				district.target=Vector3(offset.x,district.land.height_at(offset.x,offset.y)+2.,offset.y)
-				district.radius=clampf(country.radius*.74,15.,1800.)
+				district.target=Vector3(offset.x,district.land.height_at(offset.x,offset.y)+country.subject_height,offset.y)
+				district.radius=clampf(country.view_radius,15.,5500.)
 				district.elevation=country.elevation
+				district.camera.fov=country.camera.fov
 			district.heading=country.heading
 			district.refresh_camera()
+		if country.zooming_into_town or country.walking_into_town:
+			country.chart.copy_view_to(district.chart)
 
 func zoom_out_of_district() -> void:
-	continue_in_country(Vector2(district.target.x,district.target.z),false,2850.)
+	continue_in_country(Vector2(district.target.x,district.target.z),false,district.view_radius)
 
 func district_boundary(offset:Vector2,walking:bool) -> void:
 	continue_in_country(offset,walking,district.radius)
@@ -460,6 +655,7 @@ func district_boundary(offset:Vector2,walking:bool) -> void:
 func continue_in_country(offset:Vector2,walking:bool,metres:float) -> void:
 	var angle:float=district.heading
 	var tilt:float=district.elevation
+	var sky_view=district.chart
 	return_to_map()
 	if country==null:
 		var city=scenario.cities[district_index]
@@ -474,15 +670,23 @@ func continue_in_country(offset:Vector2,walking:bool,metres:float) -> void:
 	country.on_foot=false
 	country.sailing=false
 	country.boat.hide()
-	if walking: country.toggle_foot()
+	if walking: country.toggle_foot(false)
+	sky_view.copy_view_to(country.chart)
 	country.update_help()
 	present_country(0.)
 
-func close_country() -> void:
+func close_country(show_globe:bool=true) -> void:
 	if country==null: return
 	var p:Vector2=country.land.to_map(country.target)
-	focus=Vector3(p.x,relief.elevation(p.x,p.y),p.y)
-	distance=6.
+	var return_to_planet:=country_globe_zoom
+	var from_zoom:bool=country.radius>=country.exit_radius
+	var sky_view=country.chart
+	if return_to_planet and show_globe:
+		planet_return_ground={"point":coordinates(p),"radius":minf(country.radius,country.exit_radius*.95),"heading":country.heading,"tilt":country.elevation,"walking":country.on_foot,"global":global_ground}
+	global_ground=false
+	country_globe_zoom=false
+	if absf(p.x)<84. and absf(p.y)<48.: focus=Vector3(p.x,relief.elevation(p.x,p.y),p.y)
+	distance=maxf(country.view_radius/country.land.scale_m.x,country_entry_distance(p.y)) if from_zoom and not return_to_planet else 6.
 	yaw=country.heading
 	pitch=clampf(country.elevation,.42,1.45)
 	select_free_view()
@@ -496,8 +700,152 @@ func close_country() -> void:
 	atmosphere.environment=env
 	cam.current=true
 	atlas_ui.show()
+	if from_zoom and show_globe: sky_view.copy_view_to(atlas_chart)
 	camera_update()
 	update_reports()
+	if return_to_planet and show_globe:
+		open_planet(true,coordinates(p),MapCamera.MAX_ALTITUDE if from_zoom else 0.)
+
+static func coordinates(point:Vector2)->Vector2:
+	return Vector2(wrapf(103.+point.x/2.8,-180.,180.),34.-point.y/2.4)
+
+static func map_point(location:Vector2)->Vector2:
+	return Vector2((location.x-103.)*2.8,(34.-location.y)*2.4)
+
+func player_location()->Vector2:
+	if district!=null:
+		var town:Array=scenario.cities[district_index]
+		var p:Vector3=district.walker.position if district.on_foot else district.target
+		return Vector2(town[1]+p.x/(111195.*cos(deg_to_rad(town[2]))),town[2]-p.z/111195.)
+	if country!=null: return coordinates(country.land.to_map(country.target))
+	return coordinates(Vector2(focus.x,focus.z))
+
+func record_footstep()->void:
+	var walking:bool=(district.on_foot and district.inspection_height>=MapCamera.EYE_HEIGHT) if district!=null else (
+		country!=null and country.on_foot and country.inspection_height>=MapCamera.EYE_HEIGHT)
+	if not walking:
+		following_feet=false
+		return
+	var point:=player_location()
+	if not following_feet:
+		following_feet=true
+		last_foot=point
+		if footprints.size()>=128: footprints.pop_front()
+		footprints.append(PackedVector2Array([point]))
+		return
+	var delta:=Vector2(wrapf(point.x-last_foot.x,-180.,180.)*cos(deg_to_rad(point.y)),point.y-last_foot.y)
+	var km:=delta.length()*111.195
+	if km<.002: return
+	last_foot=point
+	foot_km+=km
+	var path:=footprints[-1]
+	if path.size()>=4096:
+		var reduced:=PackedVector2Array()
+		for i in range(0,path.size(),2): reduced.append(path[i])
+		path=reduced
+	path.append(point)
+	footprints[-1]=path
+
+func _input(event:InputEvent)->void:
+	if occurrence_panel!=null and occurrence_panel.visible:
+		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+			occurrence_panel.hide()
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_M,KEY_V]:
+		if get_viewport().gui_get_focus_owner() is LineEdit: return
+		if not trip.is_empty() or (district!=null and district.has_modal()): return
+		get_viewport().set_input_as_handled()
+		if event.physical_keycode==KEY_V:
+			if planet!=null: planet.chart.toggle_sky()
+			elif district!=null: district.chart.toggle_sky()
+			elif country!=null: country.chart.toggle_sky()
+			else: atlas_chart.toggle_sky()
+		elif planet!=null: close_planet()
+		else: open_planet()
+
+func open_planet(from_wheel:bool=false,location:Variant=null,altitude:float=0.)->void:
+	if planet!=null or not trip.is_empty(): return
+	if district!=null and district.has_modal(): return
+	country_entry_pending=false
+	planet_entry_pending=false
+	var start:Vector2=player_location() if location==null else location
+	previous_camera=get_viewport().get_camera_3d()
+	for item in get_children():
+		if item is Node3D and item.visible:
+			planet_hidden.append(item)
+			item.hide()
+	atlas_ui.hide()
+	if district!=null:
+		district.controls.hide()
+		district.set_physics_process(false)
+	if country!=null: country.controls.hide()
+	globe_shortcut.hide()
+	planet=preload("res://atlas/planet_view.gd").new()
+	if district!=null: planet.origin_caption="%s · 出发地"%district.town_name
+	add_child(planet)
+	planet.closed.connect(close_planet)
+	planet.land_requested.connect(land_from_planet)
+	planet.dive_requested.connect(dive_from_planet)
+	planet.forecast_at = weather_on_globe
+	planet.advance_requested.connect(func():
+		manual_advance()
+		planet.set_calendar(calendar))
+	planet.build(start,calendar,title_font,footprints,foot_km,from_wheel,altitude)
+	if from_wheel:
+		atlas_chart.copy_view_to(planet.chart)
+		planet.update_camera()
+
+func close_planet(restore_ground:bool=true)->void:
+	if planet==null: return
+	remove_child(planet)
+	planet.queue_free()
+	planet=null
+	for item in planet_hidden: item.show()
+	planet_hidden.clear()
+	if previous_camera: previous_camera.current=true
+	if district!=null:
+		district.controls.visible=not district.clean_view
+		district.set_physics_process(true)
+	elif country!=null: country.controls.show()
+	else: atlas_ui.show()
+	globe_shortcut.show()
+	if not planet_return_ground.is_empty():
+		var state:=planet_return_ground
+		planet_return_ground={}
+		if restore_ground:
+			if not state.global: focus=relief.lonlat(state.point.x,state.point.y)
+			open_country(0.,state.point if state.global else null,true,state.radius)
+			if state.walking: country.toggle_foot()
+			country.heading=state.heading
+			country.elevation=state.tilt
+			country.move_camera()
+
+func land_from_planet(location:Vector2,through_zoom:bool)->void:
+	var sky_view=planet.chart if planet!=null else null
+	close_planet(false)
+	following_feet=false
+	if district!=null: return_to_map()
+	if country!=null: close_country(false)
+	var p:=map_point(location)
+	var in_campaign:=absf(p.x)<83.95 and absf(p.y)<47.95
+	if in_campaign:
+		focus=relief.lonlat(location.x,location.y)
+		select_free_view()
+		distance=6.
+		camera_update()
+		update_reports()
+	if through_zoom:
+		yaw=0.
+		pitch=.86
+	open_country(.024,null if in_campaign else location,through_zoom,MapCamera.MAX_ALTITUDE if through_zoom else 0.)
+	if sky_view!=null and through_zoom:
+		sky_view.copy_view_to(country.chart)
+		country.select_sky(country.chart.mode)
+
+func dive_from_planet(location:Vector2)->void:
+	land_from_planet(location,true)
+	if country!=null: country.start_dive()
 
 func toggle_overlay() -> void:
 	if showing_habitats: toggle_habitats()
@@ -506,10 +854,45 @@ func toggle_overlay() -> void:
 	overlay_button.tooltip_text="蓝色为降水，浅白为积雪，灰黄为雾区。"
 	update_reports()
 
+func show_occurrences() -> void:
+	if occurrence_panel==null:
+		var layer := CanvasLayer.new()
+		layer.layer=20
+		add_child(layer)
+		occurrence_panel=preload("res://atlas/occurrence_panel.gd").new()
+		layer.add_child(occurrence_panel)
+		occurrence_panel.build(title_font)
+		occurrence_panel.closed.connect(occurrence_panel.hide)
+		occurrence_panel.locate_requested.connect(locate_occurrence)
+	occurrence_panel.show()
+
+func locate_occurrence(location:Vector2) -> void:
+	occurrence_panel.hide()
+	var point:=map_point(location)
+	if absf(point.x)>84. or absf(point.y)>48.:
+		open_planet(false,location)
+		return
+	focus=relief.lonlat(location.x,location.y)
+	distance=7.
+	select_free_view()
+	camera_update()
+	update_reports()
+
+func enter_field_site(index:int) -> void:
+	if not showing_habitats or index < 1 or index > habitats.stations.points.size(): return
+	focus = habitats.stations.points[index-1]
+	select_free_view()
+	field_picker.select(0)
+	open_country(.0015)
+
 func build_habitat_map() -> void:
 	habitats=HabitatAtlas.new()
 	add_child(habitats)
 	habitats.build(relief,int(seed_input.value))
+	habitats.stations.build(habitats,relief,title_font)
+	field_picker.clear()
+	field_picker.add_item("前往生境观察点")
+	for title in habitats.stations.titles: field_picker.add_item(title)
 	relief.material.set_shader_parameter("show_habitats",true)
 
 func toggle_habitats() -> void:
@@ -520,6 +903,7 @@ func toggle_habitats() -> void:
 	if showing_habitats and habitats==null: build_habitat_map()
 	relief.material.set_shader_parameter("show_habitats",showing_habitats)
 	habitat_key.visible=showing_habitats
+	habitats.visible=showing_habitats
 	habitat_button.text="收起生态分布" if showing_habitats else "生态分布"
 	update_reports()
 
@@ -528,17 +912,24 @@ func toggle_clock() -> void:
 	cycle_button.text="暂停推演" if automatic else "继续推演"
 
 func apply_season() -> void:
-	relief.material.set_shader_parameter("pasture",Color(TURF[season]))
-	relief.material.set_shader_parameter("meadow",Color(TURF[season]).lightened(.33))
+	var pasture := Color(Almanac.GRASS[Almanac.term_at(calendar)])
+	relief.material.set_shader_parameter("pasture",pasture)
+	relief.material.set_shader_parameter("meadow",pasture.lightened(.33))
 	relief.material.set_shader_parameter("winter",1.0 if season==3 else 0.0)
 	ecology.canopy.set_shader_parameter("tint",Color(LEAF[season]))
 	ecology.flowers.visible=season in [0,1]
 
 func change_season() -> void:
-	season=(season+1)%4
-	calendar=0
+	set_term(((season+1)%4)*6)
+
+func set_term(index:int) -> void:
+	if index < 0 or index >= Almanac.TERMS.size() or index == Almanac.term_at(calendar): return
+	var current_day := floori(calendar/24.0)
+	var days_forward := posmod(index*Almanac.TERM_DAYS-posmod(current_day,360),360)
+	calendar += days_forward*24.0
+	season=floori(float(index)/6.0)
 	apply_season()
-	climate.advance(0.,season)
+	climate.advance(0.,season,index)
 	update_reports()
 
 func manual_advance() -> void:
@@ -547,12 +938,17 @@ func manual_advance() -> void:
 
 func advance_time(dt:float) -> void:
 	atmosphere_time+=dt
+	var previous_term := Almanac.term_at(calendar)
 	calendar+=dt
-	if calendar>=SEASON_HOURS:
-		calendar-=SEASON_HOURS
-		season=(season+1)%4
+	var next_term := Almanac.term_at(calendar)
+	if previous_term != next_term:
+		season=floori(float(next_term)/6.0)
 		apply_season()
-	climate.advance(dt,season)
+	climate.advance(dt,season,next_term)
+
+func add_almanac(weather:Dictionary,latitude:float,longitude:float) -> void:
+	weather.merge(Almanac.sample(calendar,latitude,longitude),true)
+	weather["term_caption"] = Almanac.summary(calendar)
 
 func update_reports() -> void:
 	for i in scenario.cities.size():
@@ -566,6 +962,8 @@ func update_reports() -> void:
 			var p:=labels[i].position
 			name_text+=" · "+SKIES[climate.sample_at(p.x,p.z).kind]
 		labels[i].text=name_text
+		if showing_habitats and habitats.stations.overlaps_city(cam,labels[i]):
+			labels[i].hide()
 	for i in report_indices.size():
 		var p=labels[report_indices[i]].position
 		var w=climate.sample_at(p.x,p.z)
@@ -574,7 +972,7 @@ func update_reports() -> void:
 	var local=climate.sample_at(focus.x,focus.z)
 	var place="地图中心"
 	if place_picker.selected>0: place=scenario.cities[place_picker.selected-1][0]
-	status.text="山河舆图　　%s · %02d 时　／　%s　 %s　%d°C　 湿度 %d%%　 风速 %.1f m/s" % [SEASONS[season],(climate.hours+10)%24,place,SKIES[local.kind],roundi(local.temp),roundi(local.humidity*100.),local.wind.length()]
+	status.text="山河舆图　　%s · %02d 时　／　%s　 %s　%d°C　 湿度 %d%%　 风速 %.1f m/s" % [Almanac.summary(calendar),(climate.hours+10)%24,place,SKIES[local.kind],roundi(local.temp),roundi(local.humidity*100.),local.wind.length()]
 	if analysis_layer.visible: status.text+="　　 蓝 · 降水　 白 · 积雪　 黄灰 · 雾"
 	if showing_habitats:
 		var biome:String=habitats.sample(Vector2(focus.x,focus.z))
@@ -602,6 +1000,15 @@ func precipitation(local:Dictionary) -> void:
 	drop_material.set_shader_parameter("lean",slant.dot(Vector2(cam.global_basis.x.x,cam.global_basis.x.z)))
 
 func _process(dt:float) -> void:
+	if occurrence_panel!=null and occurrence_panel.visible: return
+	if planet!=null: return
+	globe_shortcut.visible=trip.is_empty() and (district==null or (not district.clean_view and not district.has_modal()))
+	record_footstep()
+	if not footprints.is_empty():
+		trail_refresh-=dt
+		if trail_refresh<=0.:
+			trail_overlay.queue_redraw()
+			trail_refresh=.12
 	time+=dt
 	if not trip.is_empty():
 		progress_journey(dt)
@@ -612,24 +1019,33 @@ func _process(dt:float) -> void:
 		var city=scenario.cities[district_index]
 		var pos=relief.lonlat(city[1],city[2])
 		var w=climate.sample_at(pos.x,pos.z)
+		add_almanac(w,city[2],city[1])
 		district.set_road_conditions(w.kind,travel_day())
-		district.present(dt,w,SEASONS[season],SKIES[w.kind],fposmod(atmosphere_time+10.,24.))
+		district.present(dt,w,SEASONS[season],WorldWeather.caption(w),fposmod(atmosphere_time+10.,24.))
 		return
 	if country!=null:
 		present_country(dt)
 		return
 	if not (view_focus.is_equal_approx(focus) and is_equal_approx(view_distance,distance) and absf(angle_difference(view_yaw,yaw))<.00001 and is_equal_approx(view_pitch,pitch)):
 		camera_update(1.-exp(-13.*dt))
+	enter_country_if_ready()
+	if country!=null: return
+	enter_planet_if_ready()
+	if planet!=null: return
 	var local=climate.sample_at(view_focus.x,view_focus.z)
 	var near_weight=1.-smoothstep(22.,78.,view_distance)
 	var veil:float=local.fog*near_weight
-	env.fog_density=lerpf(env.fog_density,.0011+veil*.055,minf(1.,dt*2.))
-	env.background_color=Color("#bfced2").lerp(Color("#899aa5"),near_weight*local.cloud*.62)
-	var solar=0.5+0.5*cos((atmosphere_time+10.0-14.0)*TAU/24.)
-	light.light_energy=.76+.30*solar-near_weight*local.cloud*.32
-	light.light_color=Color("#e0d5c2").lerp(Color("#fff2db"),solar)
+	env.fog_density=lerpf(env.fog_density,.00045+veil*.009,minf(1.,dt*3.))
+	env.fog_aerial_perspective=.18
+	var heavens := Almanac.sample(calendar,34.0-view_focus.z/2.4,103.0+view_focus.x/2.8)
+	Almanac.illuminate(env,light,heavens,local.cloud)
+	env.ambient_light_energy+=(1.-float(heavens.daylight))*.075
+	Almanac.set_sky_position(env,view_distance*30000.*sin(view_pitch))
+	atlas_chart.present(heavens)
+	atlas_chart.aim_camera()
 	clouds.set_shader_parameter("clock_hours",atmosphere_time)
-	clouds.set_shader_parameter("opacity",lerpf(.50,.13,near_weight))
+	clouds.set_shader_parameter("opacity",lerpf(.24,.065,near_weight))
+	clouds.set_shader_parameter("daylight",heavens.daylight)
 	precipitation(local)
 	ecology.animate(time,dt,local.cloud)
 	report_timer-=dt
@@ -661,6 +1077,7 @@ func visit_destination()->int:
 
 func visit(index:int,receipt:String="")->void:
 	if district!=null or index<0 or index>=scenario.cities.size(): return
+	following_feet=false
 	district_index=index
 	var city=scenario.cities[index]
 	var pos=relief.lonlat(city[1],city[2])
@@ -675,21 +1092,27 @@ func visit(index:int,receipt:String="")->void:
 	atlas_ui.hide()
 	district=preload("res://atlas/district.gd").new()
 	add_child(district)
+	district.weather_origin=CountryLand.project(Vector2(pos.x,pos.z))
+	if country!=null: district.flight_weather.drift=country.flight_weather.drift
 	district.closed.connect(return_to_map)
+	district.relocated.connect(func(): following_feet=false)
 	district.zoomed_out.connect(zoom_out_of_district)
 	district.crossed_boundary.connect(district_boundary)
 	district.depart_requested.connect(start_journey)
 	district.advance_requested.connect(manual_advance)
 	district.season_requested.connect(change_season)
+	district.term_requested.connect(set_term)
 	district.build(city[0],int(seed_input.value)+index*173,relief.metres_at(pos.x,pos.z),title_font,city[3])
+	district.leisure.purse=street_purse
 	if country!=null: district.return_button.text="返回郊野"
 	atmosphere.environment=district.atmosphere
 	var w=climate.sample_at(pos.x,pos.z)
+	add_almanac(w,city[2],city[1])
 	district.setup_roads(roads,w.kind,travel_day(),receipt)
 	district.present(0,w,SEASONS[season],SKIES[w.kind],fposmod(atmosphere_time+10.,24.))
 
 func travel_day()->int:
-	return floori((atmosphere_time+10.)/24.)
+	return floori(calendar/24.)
 
 func start_journey(destination:String)->void:
 	if district==null or not trip.is_empty(): return
@@ -700,7 +1123,7 @@ func start_journey(destination:String)->void:
 	travelled=0
 	travel_ticks=0.
 	return_to_map()
-	if country!=null: close_country()
+	if country!=null: close_country(false)
 	atlas_ui.hide()
 	travel_ui.show()
 	var start:=labels[district_index].position
@@ -763,6 +1186,8 @@ func finish_journey(arrived:bool)->void:
 
 func return_to_map()->void:
 	if district==null: return
+	var weather_drift:Vector2=district.flight_weather.drift
+	following_feet=false
 	atmosphere.environment=env
 	district.hide()
 	remove_child(district)
@@ -772,6 +1197,7 @@ func return_to_map()->void:
 	hidden_during_visit.clear()
 	if country!=null:
 		country.active=true
+		country.flight_weather.drift=weather_drift
 		country.controls.show()
 		country.camera.current=true
 		atmosphere.environment=country.atmosphere

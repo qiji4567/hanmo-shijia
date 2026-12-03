@@ -5,31 +5,54 @@ extends Node3D
 const Botany = preload("res://atlas/botany.gd")
 const Builder = preload("res://atlas/local_mesh_builder.gd")
 const Wildlife = preload("res://atlas/local_wildlife.gd")
+const FieldSpecies = preload("res://atlas/field_species.gd")
+const Populations = preload("res://atlas/field_populations.gd")
 const CountryBotany = preload("res://atlas/country_botany.gd")
 const LEAF_COLORS := [Color("#738954"), Color("#566c43"), Color("#a18150"), Color("#746e5a")]
 const HERB_COLORS := [Color("#647441"), Color("#5e693b"), Color("#91825a"), Color("#807561")]
 static var shapes := {}
+static var plant_materials:Dictionary[String,ShaderMaterial] = {}
 
 var ground
 var settlement
 var random := RandomNumberGenerator.new()
-var leaf_material := ShaderMaterial.new()
-var pine_material := ShaderMaterial.new()
-var reed_material := ShaderMaterial.new()
-var grass_material := ShaderMaterial.new()
-var flower_material := ShaderMaterial.new()
-var rock_material := ShaderMaterial.new()
-var deciduous := Node3D.new()
+var leaf_material:ShaderMaterial
+var pine_material:ShaderMaterial
+var reed_material:ShaderMaterial
+var grass_material:ShaderMaterial
+var flower_material:ShaderMaterial
+var rock_material:ShaderMaterial
+var deciduous:Node3D
 var herd: Array = []
+var specimens: Array[Dictionary] = []
 var birds: Array = []
 var fish: Array = []
 var elapsed := 0.0
 var climate_key := Vector3i(-1,-1,-1)
+var last_wind := Vector2.INF
 var world_seed := 0
 var world_cell := Vector2i.ZERO
 var grass_cells := {}
 var grass_queue: Array[Vector2i] = []
 var grass_focus := Vector2i(9999,9999)
+
+static func prepare_assets() -> void:
+	if not plant_materials.is_empty(): return
+	make_library()
+	for setup in [
+		["leaf",preload("res://atlas/country_canopy.gdshader")],
+		["reed",preload("res://atlas/local_grass.gdshader")],
+		["grass",preload("res://atlas/country_grass.gdshader")],
+		["rock",preload("res://atlas/local_rock.gdshader")],
+	]:
+		var material := ShaderMaterial.new()
+		material.shader = setup[1]
+		plant_materials[setup[0]] = material
+	var sprigs = preload("res://atlas/foliage_sprigs.png")
+	plant_materials.leaf.set_shader_parameter("sprigs",sprigs)
+	plant_materials.leaf.set_shader_parameter("broadleaf",preload("res://atlas/surfaces/oak_leaves.png"))
+	plant_materials.grass.set_shader_parameter("atlas",sprigs)
+	FieldSpecies.prepare_materials()
 
 static func make_library() -> void:
 	if not shapes.is_empty():
@@ -124,6 +147,24 @@ static func make_library() -> void:
 	shapes["contact"] = PlaneMesh.new()
 
 func build(land, cell:Vector2i, seed_value:int, town) -> void:
+	for step in build_steps(land,cell,seed_value,town): step.call()
+
+func build_steps(land,cell:Vector2i,seed_value:int,town) -> Array[Callable]:
+	var cover := {"trees":[],"pines":[],"shrubs":[],"rock":[],"reeds":[],"grass":[],"flowers":[]}
+	var grazing: Array[Vector2] = []
+	var banks: Array[Vector2] = []
+	var pools: Array[Vector2] = []
+	var stations := {}
+	var steps: Array[Callable] = [prepare_build.bind(land,cell,seed_value,town)]
+	for row in range(0,9,3):
+		steps.append(sample_cover.bind(row,cover,grazing,banks,pools,stations))
+	steps.append(publish_cover.bind(cover))
+	steps.append(place_common_wildlife.bind(cover,grazing,banks,pools))
+	steps.append(place_specimens.bind(stations))
+	steps.append(finish_build)
+	return steps
+
+func prepare_build(land,cell:Vector2i,seed_value:int,town) -> void:
 	ground = land
 	settlement = town
 	world_seed = seed_value
@@ -131,30 +172,32 @@ func build(land, cell:Vector2i, seed_value:int, town) -> void:
 	if "grid_offset" in land:
 		world_cell += Vector2i(land.grid_offset)
 	random.seed = hash([seed_value, world_cell.x, world_cell.y])
-	make_library()
+	prepare_assets()
+	deciduous = Node3D.new()
 	add_child(deciduous)
-	leaf_material.shader = preload("res://atlas/country_canopy.gdshader")
-	leaf_material.set_shader_parameter("sprigs",preload("res://atlas/foliage_sprigs.png"))
-	leaf_material.set_shader_parameter("broadleaf",preload("res://atlas/oak_bough.png"))
+	leaf_material = plant_materials.leaf.duplicate()
 	pine_material = leaf_material.duplicate()
 	pine_material.set_shader_parameter("season_tint",Color("#456b51"))
-	reed_material.shader = preload("res://atlas/local_grass.gdshader")
-	grass_material.shader = preload("res://atlas/country_grass.gdshader")
-	grass_material.set_shader_parameter("atlas",preload("res://atlas/foliage_sprigs.png"))
+	reed_material = plant_materials.reed.duplicate()
+	grass_material = plant_materials.grass.duplicate()
 	flower_material = grass_material.duplicate()
 	flower_material.set_shader_parameter("flowers",true)
-	rock_material.shader = preload("res://atlas/local_rock.gdshader")
-	var cover := {"trees":[],"pines":[],"shrubs":[],"rock":[],"reeds":[],"grass":[],"flowers":[]}
-	var grazing: Array[Vector2] = []
-	var banks: Array[Vector2] = []
-	var pools: Array[Vector2] = []
-	for row in 9:
+	rock_material = plant_materials.rock.duplicate()
+
+func sample_cover(first_row:int,cover:Dictionary,grazing:Array[Vector2],banks:Array[Vector2],pools:Array[Vector2],stations:Dictionary) -> void:
+	for row in range(first_row,first_row+3):
 		for col in 9:
 			var centre := Vector2((col + random.randf_range(0.25,0.75)) * 512.0/9.0 - 256.0,
 				(row + random.randf_range(0.25,0.75)) * 512.0/9.0 - 256.0)
 			var biome := habitat(centre)
+			if available(centre):
+				var field_kind := biome
+				if biome == "water":
+					field_kind = Populations.habitat(ground,Vector2(position.x,position.z)+centre)
+				if not stations.has(field_kind): stations[field_kind] = []
+				stations[field_kind].append(centre)
 			if biome == "water":
-				if not land.has_method("is_marine") or not land.is_marine(position.x+centre.x,position.z+centre.y):
+				if not ground.has_method("is_marine") or not ground.is_marine(position.x+centre.x,position.z+centre.y):
 					pools.append(centre)
 				continue
 			if biome == "shore":
@@ -162,6 +205,8 @@ func build(land, cell:Vector2i, seed_value:int, town) -> void:
 			elif biome in ["plain","woodland"]:
 				grazing.append(centre)
 			plant_patch(centre,biome,cover)
+
+func publish_cover(cover:Dictionary) -> void:
 	var wood: Array = cover.trees + cover.pines + cover.shrubs
 	var crowns: Array = cover.trees + cover.shrubs
 	scatter("tree_trunk",shapes.bark,crowns,self,0,530)
@@ -183,6 +228,8 @@ func build(land, cell:Vector2i, seed_value:int, town) -> void:
 	scatter("reeds",reed_material,cover.reeds,self,0,640)
 	scatter("grass",grass_material,cover.grass,self,0,440)
 	scatter("flowers",flower_material,cover.flowers,deciduous,0,440)
+
+func place_common_wildlife(cover:Dictionary,grazing:Array[Vector2],banks:Array[Vector2],pools:Array[Vector2]) -> void:
 	grazing.sort_custom(near_origin)
 	banks.sort_custom(near_origin)
 	# Flocks select banks, deer use woodland glades and the margins of fields.
@@ -193,8 +240,38 @@ func build(land, cell:Vector2i, seed_value:int, town) -> void:
 	if not pools.is_empty() and (not banks.is_empty() or random.randf() < 0.18):
 		pools.sort_custom(near_origin)
 		make_school(pools)
+
+func finish_build() -> void:
 	elapsed = random.randf_range(0.0,65.0)
 	present(0,0,10,{})
+
+func place_specimens(stations:Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([world_seed,world_cell.x,world_cell.y,"field"])
+	var lonlat := Vector2.INF
+	if ground.has_method("to_map"):
+		var map:Vector2 = ground.to_map(Vector2(position.x,position.z))
+		lonlat = Vector2(103.+map.x/2.8,34.-map.y/2.4)
+	for biome in stations:
+		var sites:Array = stations[biome]
+		sites.sort_custom(near_origin)
+		var pool:Array = FieldSpecies.POOLS[biome].duplicate()
+		if lonlat.is_finite():
+			pool = pool.filter(func(id:String): return Populations.in_range(id,lonlat))
+		var budget := mini(pool.size(),ceili(sites.size()/12.)+2)
+		for i in range(pool.size()-1,0,-1):
+			var j := rng.randi_range(0,i)
+			var id:String = pool[j]
+			pool[j] = pool[i]
+			pool[i] = id
+		var next_site := 0
+		for i in budget:
+			for attempt in mini(3,sites.size()-next_site):
+				var records := Populations.place(self,ground,pool[i],sites[next_site],biome,rng,available)
+				next_site += 1
+				if records.is_empty(): continue
+				specimens.append_array(records)
+				break
 
 func near_origin(a:Vector2,b:Vector2) -> bool:
 	return a.length_squared() < b.length_squared()
@@ -395,6 +472,12 @@ func close_grass() -> void:
 	grass_cells[tile] = patch
 
 func present(dt:float, season_index:int, hour:float, weather:Dictionary) -> void:
+	var wind:Vector2 = weather.get("surface_wind",weather.get("wind",Vector2.ZERO))
+	wind = wind.snappedf(.35)
+	if wind!=last_wind:
+		last_wind = wind
+		for mat in [leaf_material,pine_material,reed_material,grass_material,flower_material]:
+			mat.set_shader_parameter("weather_wind",wind)
 	var season := clampi(season_index,0,3)
 	var snow := clampf(weather.get("snow",0.0),0.0,1.0)
 	var damp := clampf(weather.get("wetness",0.0),0.0,1.0)
@@ -413,6 +496,8 @@ func present(dt:float, season_index:int, hour:float, weather:Dictionary) -> void
 	elapsed += dt
 	var observer := Vector2.INF
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	Populations.present(self,ground,specimens,elapsed,int(weather.get("term_index",season*6+3)),
+		hour,float(weather.get("precip",0.0)),camera,available)
 	if camera != null:
 		var eye := to_local(camera.global_position)
 		if maxf(absf(eye.x),absf(eye.z)) < 273.0 and absf(eye.y-height(Vector2(eye.x,eye.z)))<3.0:
@@ -456,6 +541,13 @@ func present(dt:float, season_index:int, hour:float, weather:Dictionary) -> void
 		var beat := fmod(elapsed + float(swimmer.phase),14.0 if season != 3 else 32.0)
 		var body:MeshInstance3D = swimmer.body
 		var ring:MeshInstance3D = swimmer.ring
+		if ring.has_meta("observation_wait"):
+			var wait := maxf(0.,float(ring.get_meta("observation_wait"))-dt)
+			beat = fposmod(12.-wait+.33,4.)
+			if wait > 0.:
+				ring.set_meta("observation_wait",wait)
+			else:
+				ring.remove_meta("observation_wait")
 		body.visible = beat < 1.0
 		ring.visible = beat < 3.0
 		if body.visible:

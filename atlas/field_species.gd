@@ -1,0 +1,471 @@
+extends RefCounted
+
+const Builder = preload("res://atlas/local_mesh_builder.gd")
+const Fauna = preload("res://atlas/field_fauna.gd")
+# Label, observation, viewing distance (m), focus height above the mesh origin (m).
+const ENTRIES = {
+	"hare": ["草兔","长耳尖呈黑褐色。蹲伏时前腿收在胸下，后腿折叠在身体两侧。",2.1,.24],
+	"pika": ["鼠兔","耳廓短圆，尾巴藏在绒毛里。留意石缝旁一动一停的小身影。",1.1,.11],
+	"boar": ["野猪","看肩背上隆起的鬃毛和朝前伸出的吻部。",4.5,.54],
+	"fox": ["沙狐","尖耳、细吻和蓬松的尾巴在低矮沙丘前很醒目。",1.9,.33],
+	"mushroom": ["层孔菌","一层层扇形菌盖沿着倒木侧面长出，边缘比中心浅。",1.2,.21],
+	"butterfly": ["菜粉蝶","白色翅面带有深色斑点。停栖时两翅合拢在背部。",.65,.01],
+	"dragonfly": ["蜻蜓","两对狭长的翅从胸部分别伸出，悬停时腹部几乎水平。",.65,.01],
+	"vetch": ["野豌豆","小叶成对排列，卷须攀住邻近的草茎，花朵聚在叶腋。",1.15,.23],
+	"alpine": ["垫状点地梅","枝叶贴着地面形成低矮的垫子，淡色小花散布在垫面。",1.15,.08],
+	"tamarisk": ["柽柳","细密的枝梢上生着鳞片般的小叶。",3.0,.68],
+	"cattail": ["香蒲","从狭长叶片间找直立的深褐色圆柱形花序。",3.,.74],
+	"duckweed": ["浮萍","水面上的绿色小片由短柄相连，根垂在叶状体下方。",.75,.01],
+	"mallard": ["绿头鸭","雄鸭颈间有窄白环，绿头和栗色前胸在水面上很容易辨认。",1.55,.15],
+	"gull": ["海鸥","看长而尖的翼梢和浅灰色背羽，盘旋时两翼平展。",4.,.06],
+	"fish": ["鲤鱼","留意浮上水面的背鳍和鱼群转身留下的波纹。",3.6,.06],
+	"deer": ["梅花鹿","侧腹的浅色斑点在树影间断续出现。靠近时，鹿会抬头警戒。",6.,.72],
+	"wader": ["涉禽","观察长脚与长喙。白天可见飞过水岸，入夜后回落岸边。",4.,.14],
+	"pheasant": ["雉鸡","留意雄鸟的红色脸颊和拖在身后的长尾。",3,0.3],
+	"muntjac": ["赤麂","体型比梅花鹿小，雄兽有短角。",4,0.45],
+	"macaque": ["猕猴","在林缘找结伴活动的猴群和卷曲的尾巴。",3.5,0.36],
+	"tit": ["大山雀","留意黑色头顶和白颊。",1.6,0.08],
+	"sparrow": ["树麻雀","栗色头顶与白颊上的黑斑是辨认线索。",1.5,0.07],
+	"quail": ["鹌鹑","缩短的尾巴和贴地活动的轮廓容易被草叶遮住。",1.6,0.11],
+	"weasel": ["黄鼬","细长的身躯和低垂的长尾掠过草地。",2.1,0.14],
+	"blue_sheep": ["岩羊","山坡上的灰褐色羊群常用弯角和深色腿纹辨认。",6,0.68],
+	"yak": ["野牦牛","宽肩和垂向腿侧的长毛让轮廓显得厚重。",8,1.1],
+	"snowcock": ["藏雪鸡","留意岩坡间缓步前行的灰褐色地栖鸟。",3,0.23],
+	"gazelle": ["鹅喉羚","浅色腹部与细长的腿在开阔地很显眼。",5,0.54],
+	"jerboa": ["三趾跳鼠","依靠细长后腿跳行，长尾帮助保持平衡。",1.2,0.1],
+	"sandgrouse": ["毛腿沙鸡","留意沙褐色的鸟群和尖长的尾羽。",2.5,0.12],
+	"egret": ["白鹭","白羽、黑脚，涉水时常伸长颈部。",4.5,0.56],
+	"teal": ["绿翅鸭","体型比绿头鸭小，留意翅上的绿色翼镜。",2.3,0.13],
+	"frog": ["黑斑侧褶蛙","湿草间的蛙背上有成列的深色斑块。",0.9,0.04],
+	"crucian": ["鲫鱼","侧身较扁而高，转向时银灰色的鳞片会反光。",2.8,0.03],
+	"grass_carp": ["草鱼","鱼身较长，背部色深，常在缓水里游动。",3.8,0.04],
+	"silver_carp": ["鲢鱼","留意银白色的鱼身和较低的眼位。",4,0.04],
+	"anchovy": ["日本鳀","狭长的银色小鱼会成群转向。",3,0.02],
+	"mackerel": ["日本鲭","背上的深色条纹在鱼群翻转时露出。",4,0.04],
+	"yellow_croaker": ["小黄鱼","浅黄的腹部和鳍缘在浅层水面下闪动。",3,0.03],
+	"tern": ["普通燕鸥","急转时能看到叉形尾和尖长的翼。",4,0.08],
+	"zebra": ["平原斑马","黑白条纹随个体而异，常成群在草原上活动。",8,1.05],
+	"wildebeest": ["蓝角马","肩部高，角向外展开，草地上常可见到一队。",8,1],
+	"meerkat": ["狐獴","族群里常有个体直起上半身警戒。",2.2,0.15],
+	"flamingo": ["大红鹳","浅粉色羽毛配长腿，低头时用弯喙滤食。",5,0.7],
+	"lemur": ["环尾狐猴","黑白相间的长尾随队伍在灌丛里穿行。",3,0.33],
+	"bison": ["美洲野牛","肩部隆起，头颈上覆有深色厚毛。",9,1.25],
+	"pronghorn": ["叉角羚","颈侧的白纹和短叉角在开阔草地上很醒目。",6,0.73],
+	"caribou": ["驯鹿","留意宽蹄和分叉的角。",7,0.9],
+	"prairie_dog": ["黑尾草原犬鼠","洞口周围常看到几只小兽前后探身。",2,0.16],
+	"capybara": ["水豚","眼鼻靠近头顶，亲近水岸，常结成小群。",5,0.49],
+	"guanaco": ["原驼","长颈与浅色腹部在安第斯山地很容易辨认。",6,0.87],
+	"macaw": ["绯红金刚鹦鹉","红色体羽与蓝黄翼羽在树冠上方很醒目。",3,0.09],
+	"roe": ["欧洲狍","林缘的个体短尾，遇惊时露出浅色臀斑。",5,0.6],
+	"chamois": ["岩羚羊","山坡上留意眼侧的深纹和向后弯的角。",5,0.62],
+	"starling": ["紫翅椋鸟","成群飞过时，翅面会随转向显出不同的光泽。",2.7,0.1],
+	"kangaroo": ["东部灰大袋鼠","长尾、粗壮后腿与较短的前臂很醒目。",5,0.7],
+	"wallaroo": ["岩大袋鼠","留意岩坡间结伴出现的深灰色身影。",4,0.47],
+	"emu": ["鸸鹋","有长颈和长腿，粗糙的灰褐色羽毛垂在体侧。",6,0.95],
+	"cockatoo": ["葵花凤头鹦鹉","白羽和黄色的竖冠醒目，常结伴飞行。",3,0.13],
+	"adelie": ["阿德利企鹅","直立的黑白身形和眼周的浅色环容易辨认。",4,0.34],
+	"herring": ["大西洋鲱","银色鱼群在近表层活动时会一起转向。",3.4,0.03],
+	"sardine": ["太平洋沙丁鱼","鱼身发银光，背侧有一列深色斑点。",3,0.03],
+	"skipjack": ["鲣鱼","纺锤形鱼身适合迅速穿梭，腹侧可见深色纵纹。",5,0.06],
+	"krill": ["南极磷虾","半透明的小虾结成群，透出淡粉色。",1.6,0.02],
+	"arctic_cod": ["北极鳕","短而分开的背鳍在浅层摆动。",3,0.03],
+	"goose": ["灰雁","灰褐色的雁群在水边停歇，颈比普通野鸭长。",3.5,0.24],
+	"chital": ["花鹿","身上的白斑和林缘成群活动的习性很醒目。",6,0.78],
+	"peafowl": ["蓝孔雀","雄鸟的蓝色颈羽和拖在身后的长尾很醒目。",4,0.47],
+	"muskox": ["麝牛","短角和垂近地面的厚毛适合从远处辨认。",7,0.89],
+	"petrel": ["南极鹱","有褐色翼背和浅色翼下，常掠过冷水。",4,0.1],
+	"crab": ["中华绒螯蟹","留意螯上的绒毛，靠近岸边时它会横向挪动。",1.3,0.07],
+}
+const POOLS = {
+	"woodland":["boar","mushroom","pheasant","muntjac","macaque","tit"],
+	"plain":["hare","vetch","butterfly","sparrow","quail","weasel"],
+	"highland":["pika","alpine","blue_sheep","yak","snowcock"],
+	"arid":["fox","tamarisk","gazelle","jerboa","sandgrouse"],
+	"shore":["dragonfly","cattail","egret","frog","crab"],
+	"fresh":["mallard","duckweed","teal","crucian","grass_carp","silver_carp"],
+	"sea":["gull","anchovy","mackerel","yellow_croaker","tern"]
+}
+static var meshes := {}
+static var material:StandardMaterial3D
+static var coat:ShaderMaterial
+static var wake:PlaneMesh
+static var plumage:QuadMesh
+
+static func prepare_materials() -> void:
+	if coat != null: return
+	coat = ShaderMaterial.new()
+	coat.shader = preload("res://atlas/field_coat.gdshader")
+	var views = preload("res://atlas/surfaces/mallard_views.png")
+	plumage = QuadMesh.new()
+	var feathers := ShaderMaterial.new()
+	feathers.shader = preload("res://atlas/mallard_plumage.gdshader")
+	feathers.set_shader_parameter("views",views)
+	plumage.material = feathers
+	wake = PlaneMesh.new()
+	wake.size = Vector2(1.65,1.38)
+	var ripple := ShaderMaterial.new()
+	ripple.shader = preload("res://atlas/waterfowl_ripples.gdshader")
+	ripple.set_shader_parameter("views",views)
+	wake.material = ripple
+
+static func part(parent:Node3D, key:String, mesh_factory:Callable) -> MeshInstance3D:
+	if not meshes.has(key):
+		meshes[key] = mesh_factory.call()
+	if material == null:
+		material = StandardMaterial3D.new()
+		material.vertex_color_use_as_albedo = true
+		material.vertex_color_is_srgb = true
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		material.roughness = .88
+	var instance := MeshInstance3D.new()
+	instance.mesh = meshes[key]
+	instance.material_override = material
+	var entry:Array = ENTRIES[key.trim_suffix("_l").trim_suffix("_r")]
+	instance.visibility_range_end = clampf(float(entry[2])*50.,28.,360.)
+	parent.add_child(instance)
+	return instance
+
+static func fox_mesh() -> ArrayMesh:
+	var b := Builder.new()
+	var fur := Color("#a18c73")
+	var throat := Color("#dfd2b8")
+	var guard := Color("#695f53")
+	var ochre := Color("#947252")
+	var nose := Color("#282520")
+	b.loft([Vector4(-.36,.319,.020,.026),Vector4(-.336,.333,.066,.056),
+		Vector4(-.296,.341,.104,.074),Vector4(-.21,.338,.107,.078),
+		Vector4(-.119,.345,.090,.075),Vector4(-.027,.346,.098,.080),
+		Vector4(.074,.355,.125,.090),Vector4(.138,.366,.130,.085),
+		Vector4(.205,.409,.111,.079),Vector4(.246,.444,.075,.066),
+		Vector4(.257,.46,.040,.045)],fur,throat,24)
+	b.loft([Vector4(.166,.459,.035,.041),Vector4(.188,.478,.066,.070),
+		Vector4(.237,.488,.077,.082),Vector4(.272,.496,.072,.084),
+		Vector4(.291,.491,.061,.076),Vector4(.315,.479,.051,.061),
+		Vector4(.341,.463,.036,.050),Vector4(.369,.448,.027,.036),
+		Vector4(.407,.445,.019,.026),Vector4(.423,.445,.013,.021)],fur,throat,24)
+	b.ellipsoid(Vector3(.416,.449,0),Vector3(.020,.016,.023),nose,14)
+	for s in [-1,1]:
+		var ear := Vector3(.225,.54,s*.047)
+		var a := ear+Vector3(.042,0,s*.022)
+		var c := ear+Vector3(-.034,0,s*.016)
+		var d := ear+Vector3(.020,0,-s*.024)
+		var tip := ear+Vector3(-.012,.092,s*.037)
+		b.tri(a,c,tip,guard)
+		b.tri(c,d,tip,fur)
+		b.tri(d,a,tip,fur)
+		b.tri(a.lerp(d,.16)+Vector3.UP*.008,a.lerp(d,.80)+Vector3.UP*.008,tip.lerp(a,.12)+Vector3.RIGHT*.003,Color("#7a624e"))
+		var eye := Vector3(.291,.50,s*.071)
+		b.ellipsoid(eye,Vector3(.017,.010,.009),guard)
+		b.ellipsoid(eye+Vector3(.003,.001,s*.004),Vector3(.010,.009,.009),Color("#6d4a2b"))
+		b.ellipsoid(eye+Vector3(.007,.001,s*.008),Vector3(.004,.007,.005),nose)
+		b.ellipsoid(eye+Vector3(.009,.004,s*.011),Vector3.ONE*.0019,throat,7)
+		b.tube(Vector3(.331,.450,s*.048),Vector3(.418,.437,s*.017),.002,.0015,guard,5)
+		for j in 5:
+			var wp := Vector3(.352+.004*j,.451+.001*j,s*(.045-.0017*j))
+			b.tube(wp,wp+Vector3(-.036-.002*j,.006-.003*j,s*.034),.0006,.0001,throat,4)
+		for hind in [true,false]:
+			var pace:float = .032*s
+			var hip := Vector3(-.237 if hind else .120,.347,s*.055)
+			var knee := hip+Vector3((.063 if hind else -.010)+pace,-.133,s*.004)
+			var hock := knee+Vector3(-.077 if hind else -.009,-.115,0)
+			var foot := hock+Vector3(.028 if hind else .012,-.081,0)
+			b.ellipsoid(hip+Vector3.DOWN*.031,Vector3(.067 if hind else .043,.104,.049),fur)
+			b.tube(hip,knee,.060 if hind else .043,.030,fur,12)
+			b.ellipsoid(knee,Vector3(.033,.031,.029),ochre)
+			b.tube(knee,hock,.031,.016,ochre,12)
+			b.ellipsoid(hock,Vector3(.019,.019,.017),ochre)
+			b.tube(hock,foot,.019,.014,ochre,10)
+			b.ellipsoid(foot+Vector3(.012,-.003,0),Vector3(.035,.017,.024),ochre)
+			for j in 3:
+				b.ellipsoid(foot+Vector3(.029,-.008,(j-1)*.012),Vector3(.015,.009,.007),guard)
+	b.loft([Vector4(-.729,.098,.006,.007),Vector4(-.691,.111,.024,.026),
+		Vector4(-.624,.135,.043,.047),Vector4(-.557,.165,.054,.056),
+		Vector4(-.496,.201,.056,.054),Vector4(-.446,.241,.053,.051),
+		Vector4(-.389,.292,.041,.040),Vector4(-.33,.333,.030,.032)],fur,throat,20)
+	b.loft([Vector4(-.764,.091,.002,.002),Vector4(-.738,.098,.014,.014),Vector4(-.694,.113,.024,.024)],guard,fur,16)
+	return b.finish()
+
+static func mammal(kind:String) -> ArrayMesh:
+	var b := Builder.new()
+	var boar := kind == "boar"
+	var pika := kind == "pika"
+	var fur := Color("#68544a") if boar else Color("#917e66")
+	var light := fur.lightened(.22)
+	var dark := fur.darkened(.32)
+	# The quadrupeds share a topology, with separate trunk profiles, feet, tails and ears.
+	if boar:
+		var top := .69
+		b.loft([Vector4(-.62,top*.8,.05,.08),Vector4(-.46,top*.86,top*.31,.16),
+			Vector4(-.1,top,top*.41,.21),Vector4(.28,top*1.03,top*.43,.2),
+			Vector4(.51,top*.94,top*.35,.16),Vector4(.64,top*.89,top*.27,.14),
+			Vector4(.84,top*.76,top*.14,.084),Vector4(.91,top*.77,.05,.065)],fur,light,16)
+		for side in [-1,1]:
+			for rear in [true,false]:
+				var x := -.39 if rear else .31
+				var hip := Vector3(x,top*.84,side*.126)
+				var knee := Vector3(x+(.074 if rear else -.038),top*.43,side*.14)
+				var heel := Vector3(x-(.072 if rear else -.004),.08,side*.15)
+				b.tube(hip,knee,.117,.067,fur)
+				b.tube(knee,heel,.063,.031,dark)
+				b.ellipsoid(heel+Vector3(.024,-.047,0),Vector3(.072,.035,.036),dark)
+			var ear := Vector3(.52,top*1.12,side*.11)
+			b.tube(ear,ear+Vector3(-.05,.16,side*.046),.08,.007,fur)
+			b.ellipsoid(Vector3(.66,top*.99,side*.126),Vector3(.018,.021,.011),Color("#201d1b"))
+		b.ellipsoid(Vector3(.90,top*.76,0),Vector3(.033,.049,.063),dark)
+		b.tube(Vector3(-.57,.64,0),Vector3(-.67,.4,.04),.019,.01,dark)
+		for i in 28:
+			var x := -.38 + i*.026
+			var p := Vector3(x,.79+.20*sin((i+2.)/35.*PI),0)
+			b.tube(p,p+Vector3(-.065,.07,0),.018,.002,dark,4)
+	else:
+		var s := .55 if pika else 1.
+		b.ellipsoid(Vector3(-.038,.16,0)*s,Vector3(.238,.153,.13)*s,fur,16)
+		b.ellipsoid(Vector3(.145,.274,0)*s,Vector3(.122,.112,.10)*s,light,14)
+		b.ellipsoid(Vector3(.246,.25,0)*s,Vector3(.047,.043,.054)*s,fur)
+		for side in [-1,1]:
+			var ear := Vector3(.091,.393,side*.052)*s
+			var ear_size := Vector3(.037,.052 if pika else .128,.023)*s
+			b.ellipsoid(ear,ear_size,fur)
+			b.ellipsoid(ear+Vector3(.017,0,0)*s,ear_size*.71,dark)
+			b.ellipsoid(Vector3(.203,.296,side*.081)*s,Vector3(.016,.019,.014)*s,Color("#201e18"))
+			b.ellipsoid(Vector3(-.12,.111,side*.092)*s,Vector3(.109,.097,.056)*s,fur)
+			b.ellipsoid(Vector3(-.059,.032,side*.106)*s,Vector3(.108,.030,.039)*s,light)
+			b.ellipsoid(Vector3(.132,.052,side*.062)*s,Vector3(.063,.050,.028)*s,light)
+		if not pika: b.ellipsoid(Vector3(-.259,.151,0),Vector3(.056,.048,.043),light)
+	return b.finish()
+
+static func leaf(b, foot:Vector3, tip:Vector3, width:float, tint:Color) -> void:
+	var mid := foot.lerp(tip,.52)
+	var axis := (tip-foot).normalized()
+	var across := axis.cross(Vector3.UP)
+	if across.length_squared()<.001: across = Vector3.RIGHT
+	across = across.normalized()*width
+	var ridge := mid+Vector3.UP*width*.24
+	b.tri(foot,mid-across,ridge,tint)
+	b.tri(mid-across,tip,ridge,tint)
+	b.tri(foot,ridge,mid+across,tint.lightened(.07))
+	b.tri(mid+across,ridge,tip,tint.lightened(.07))
+
+static func flora(kind:String) -> ArrayMesh:
+	var b := Builder.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = kind.hash()
+	var green := Color("#708052")
+	if kind == "mushroom":
+		b.tube(Vector3(-.38,.09,-.022),Vector3(.38,.11,.008),.117,.093,Color("#665745"),12)
+		for i in 9:
+			var p := Vector3(rng.randf_range(-.27,.26),rng.randf_range(.095,.19),rng.randf_range(.04,.09))
+			var r := rng.randf_range(.045,.094)
+			b.ellipsoid(p,Vector3(r,.021,r*.8),Color("#e1c79b"))
+			b.ellipsoid(p+Vector3.UP*.009,Vector3(r*.91,.02,r*.7),Color("#9a7356"))
+	elif kind == "duckweed":
+		for i in 105:
+			var p := Vector3(rng.randfn(0,.07),.009+rng.randf()*.003,rng.randfn(0,.065))
+			for j in 3:
+				b.ellipsoid(p+Vector3(.005*j,0,.001*j),Vector3(.004,.001,.003),green.lightened(rng.randf()*.22),6)
+	elif kind == "cattail":
+		for i in 15:
+			var p := Vector3(rng.randfn(0,.20),0,rng.randfn(0,.16))
+			var tip := p+Vector3(rng.randfn(0,.12),rng.randf_range(.84,1.65),rng.randfn(0,.08))
+			b.tube(p,tip,.011,.006,green,6)
+			b.tube(tip,tip+Vector3.UP*.19,.023,.019,Color("#604932"),8)
+			for j in 4:
+				var offset := Vector3(rng.randfn(0,.22),rng.randf_range(.53,1.31),rng.randfn(0,.20))
+				leaf(b,p,p+offset,.014,green)
+	elif kind == "tamarisk":
+		for i in 12:
+			var p := Vector3(rng.randfn(0,.17),0,rng.randfn(0,.14))
+			var tip := p+Vector3(rng.randfn(0,.38),rng.randf_range(.68,1.32),rng.randfn(0,.36))
+			b.tube(p,tip,.023,.007,Color("#765641"))
+			for j in 12:
+				var foot := p.lerp(tip,rng.randf_range(.25,1.))
+				var end := foot+Vector3(rng.randfn(0,.18),rng.randf_range(.05,.31),rng.randfn(0,.18))
+				b.tube(foot,end,.009,.002,green,5)
+				for k in 6:
+					var base := foot.lerp(end,k/6.)
+					leaf(b,base,base+Vector3(.03,.045,0).rotated(Vector3.UP,float(k)*2.),.007,green)
+	elif kind == "alpine":
+		for i in 88:
+			var p := Vector3(rng.randfn(0,.081),0,rng.randfn(0,.081))
+			p.y = .026+maxf(0.,.09-p.length()*.31)
+			b.ellipsoid(p,Vector3(.027,.026,.027),green.darkened(rng.randf()*.22),7)
+			if i%3 == 0:
+				b.ellipsoid(p+Vector3.UP*.03,Vector3(.009,.006,.009),Color("#ead6ce"),7)
+	else:
+		for i in 10:
+			var p := Vector3(rng.randfn(0,.048),0,rng.randfn(0,.048))
+			var tip := p+Vector3(rng.randfn(0,.075),rng.randf_range(.22,.4),rng.randfn(0,.075))
+			b.tube(p,tip,.003,.001,green,5)
+			for j in 7:
+				var foot := p.lerp(tip,(j+1.)/8.)
+				for side in [-1,1]:
+					leaf(b,foot,foot+Vector3(.045*side,.017,.03),.009,green)
+			for j in 4:
+				b.ellipsoid(tip+Vector3(.007*j,-.011*j,0),Vector3(.013,.014,.009),Color("#9472aa"))
+	return b.finish()
+
+static func mallard() -> ArrayMesh:
+	var b := Builder.new()
+	b.loft([Vector4(-.27,.092,.016,.008),Vector4(-.17,.073,.084,.087),
+		Vector4(-.02,.088,.101,.105),Vector4(.103,.102,.103,.091),
+		Vector4(.177,.125,.063,.049)],Color("#807e72"),Color("#bcb5a1"),16)
+	b.ellipsoid(Vector3(.105,.127,0),Vector3(.099,.103,.092),Color("#654434"),14)
+	b.tube(Vector3(.133,.16,0),Vector3(.139,.224,0),.052,.047,Color("#3f4932"),12)
+	b.tube(Vector3(.139,.202,0),Vector3(.141,.216,0),.051,.048,Color("#e1dbbc"),12)
+	b.ellipsoid(Vector3(.149,.249,0),Vector3(.074,.063,.061),Color("#355f4d"),16)
+	b.ellipsoid(Vector3(.229,.241,0),Vector3(.058,.016,.032),Color("#c0a34a"),12)
+	for side in [-1,1]:
+		b.ellipsoid(Vector3(.178,.264,.052*side),Vector3(.007,.008,.005),Color("#28271f"))
+		b.ellipsoid(Vector3(-.045,.128,.056*side),Vector3(.148,.057,.047),Color("#736e61"),14)
+		b.ellipsoid(Vector3(-.096,.128,.089*side),Vector3(.073,.020,.011),Color("#d9d6be"))
+		b.ellipsoid(Vector3(-.096,.129,.093*side),Vector3(.059,.017,.010),Color("#4d5679"))
+	return b.finish()
+
+static func flier(kind:String, wing:int) -> ArrayMesh:
+	var b := Builder.new()
+	var gull := kind == "gull"
+	var dragon := kind == "dragonfly"
+	var dark := Color("#393b34")
+	if wing == 0:
+		if gull:
+			b.ellipsoid(Vector3.ZERO,Vector3(.22,.10,.094),Color("#bfc4c6"),16)
+			b.ellipsoid(Vector3(.172,.072,0),Vector3(.095,.075,.074),Color("#dddeda"))
+			b.tube(Vector3(.24,.065,0),Vector3(.327,.054,0),.024,.004,Color("#cfac59"))
+			for s in [-1,1]:
+				b.ellipsoid(Vector3(.217,.091,s*.056),Vector3(.009,.009,.004),dark)
+			leaf(b,Vector3(-.17,0,0),Vector3(-.39,.026,0),.075,Color("#b5b9b8"))
+		else:
+			b.tube(Vector3(-.036,0,0),Vector3(.012,0,0),.0018,.0034,dark,8)
+			b.ellipsoid(Vector3(.014,0,0),Vector3(.006,.005,.006),Color("#4f6656"))
+			if not dragon:
+				for s in [-1,1]:
+					b.tube(Vector3(.014,.002,0),Vector3(.023,.011,s*.006),.00065,.0004,dark,4)
+	elif gull:
+		var tip := Vector3(-.14,.022,.58*wing)
+		var elbow := Vector3(.011,.068,.26*wing)
+		b.tri(Vector3(.076,0,0),elbow,Vector3(-.15,0,0),Color("#bdc3c7"))
+		b.tri(elbow,Vector3(-.18,.027,.31*wing),Vector3(-.15,0,0),Color("#afb6bd"))
+		b.tri(elbow,tip,Vector3(-.18,.027,.31*wing),Color("#6c7581"))
+		for j in 5:
+			leaf(b,elbow.lerp(tip,.12*j),tip+Vector3(-.022*j,.002,-.035*wing*j),.021,Color("#4f555b"))
+	elif dragon:
+		for j in 2:
+			var foot := Vector3(-.007*j,0,0)
+			var tip := Vector3(-.018*j,0,wing*.046)
+			leaf(b,foot,tip,.0045,Color("#a8b8aa"))
+			b.tube(foot,tip,.0008,.0003,Color("#7a8279"),4)
+	else:
+		for j in 2:
+			var foot := Vector3(-.009*j,0,0)
+			var tip := Vector3(.024-.043*j,.003,wing*(.033-.007*j))
+			leaf(b,foot,tip,.013,Color("#e7e2bc"))
+			leaf(b,foot.lerp(tip,.73),tip,.004,dark)
+	return b.finish()
+
+static func spawn(parent:Node3D, kind:String, at:Vector3, phase:float) -> Dictionary:
+	var body := Node3D.new()
+	parent.add_child(body)
+	body.position = at
+	body.rotation.y = phase
+	var animal := {"id":kind,"body":body,"home":at,"phase":phase}
+	if kind in ["gull","butterfly","dragonfly"]:
+		part(body,kind,flier.bind(kind,0))
+		animal.left = part(body,kind+"_l",flier.bind(kind,-1))
+		animal.right = part(body,kind+"_r",flier.bind(kind,1))
+	elif kind in ["hare","pika","boar","fox"]:
+		prepare_materials()
+		part(body,kind,fox_mesh if kind == "fox" else mammal.bind(kind)).material_override = coat
+	elif kind == "mallard":
+		prepare_materials()
+		var hull := part(body,kind,mallard)
+		hull.visibility_range_begin = 36.
+		var shadow := MeshInstance3D.new()
+		shadow.mesh = hull.mesh
+		shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		shadow.visibility_range_end = 36.
+		body.add_child(shadow)
+		var bird := MeshInstance3D.new()
+		bird.mesh = plumage
+		bird.visibility_range_end = 36.
+		bird.extra_cull_margin = .48
+		bird.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		body.add_child(bird)
+		var rings := MeshInstance3D.new()
+		rings.mesh = wake
+		rings.position = Vector3(-.08,.028,0.)
+		rings.visibility_range_end = 42.
+		rings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		body.add_child(rings)
+	elif Fauna.ANIMALS.has(kind):
+		var profile:Dictionary = Fauna.ANIMALS[kind]
+		body.scale *= float(profile.scale)
+		part(body,kind,Fauna.mesh.bind(kind))
+		if profile.form == "bird":
+			animal.left = part(body,kind+"_l",Fauna.mesh.bind(kind,-1))
+			animal.right = part(body,kind+"_r",Fauna.mesh.bind(kind,1))
+	else:
+		part(body,kind,flora.bind(kind))
+	return animal
+
+static func in_season(id:String,term:int) -> bool:
+	match id:
+		"butterfly": return term>=2 and term<=16
+		"vetch","duckweed": return term>=2 and term<=17
+		"dragonfly": return term>=6 and term<=16
+		"alpine": return term>=5 and term<=17
+		"frog": return term>=3 and term<=17
+	return true
+
+static func animate(record:Dictionary, time:float, term:int, hour:float, rain:float) -> void:
+	var k:String = record.id
+	var body:Node3D = record.body
+	var home:Vector3 = record.home
+	var t:float = time+record.phase
+	var individual:float = record.get("member_phase",0.)
+	body.visible = in_season(k,term)
+	if not body.visible: return
+	if record.has("left"):
+		var gull := k == "gull"
+		var bird := k not in ["butterfly","dragonfly"]
+		var over_sea:bool = record.get("biome","")=="sea"
+		var active := gull or over_sea or (hour>=6. and hour<19. and rain<.55)
+		var orbit := (2.4 if bird else .17) if active else 0.
+		var lift := .13 if bird else .012
+		if active: lift = 2.6 if bird else .52
+		var turn := t*(.54 if bird else 1.)
+		body.position = home+Vector3(cos(turn)*orbit,lift+sin(t*2.+individual)*orbit*.14,sin(turn)*orbit)
+		if active: body.rotation.y = -turn-PI*.5
+		var flap := (.19+.32*sin(t*5.+individual) if bird else .63+.57*sin(t*16.+individual)) if active else (.06 if k=="dragonfly" else 1.15)
+		record.left.rotation.x = flap
+		record.right.rotation.x = -flap
+	elif k in ["hare","pika"]:
+		body.position.y = home.y+maxf(0.,sin(t*3.4+individual))*.052 if fmod(t+individual,8.)<1.7 else home.y
+	elif k == "boar" or k == "fox":
+		body.rotation.z = -.055 + .037*sin(t*.77+individual)
+		body.position = home+Vector3(cos(record.phase),0,-sin(record.phase))*sin(t*.25)*.70
+	elif k in ["mallard","teal","goose"]:
+		var phase:float = record.phase
+		var orbit := .19*t
+		var span:float = record.get("swim_radius",0.)
+		var offset := Vector3(.86*sin(orbit),0,.40*cos(orbit)).rotated(Vector3.UP,phase)
+		body.position = home + offset*span + Vector3.UP*sin(t*1.5+individual)*.006
+		body.rotation.y = phase+atan2(.40*sin(orbit),.86*cos(orbit)) if span>0. else phase+sin(t*.35)*.20
+	elif Fauna.ANIMALS.has(k):
+		var form:String = Fauna.ANIMALS[k].form
+		if form in ["fish","shrimp"]:
+			var turn := t*.48
+			# The opaque water surface hides the shoal between brief passes at the surface.
+			var rise := sin(t*.93+individual*.25)*.065
+			var orbit := .32 if form == "shrimp" else 1.2
+			body.position = home+Vector3(cos(turn)*orbit,rise*.45+.018,sin(turn)*orbit*.7)
+			body.rotation.y = -atan2(cos(turn)*.7,-sin(turn))+sin(t*8.+individual)*.12
+		else:
+			var active := hour>=6. and hour<19. if k not in ["weasel","jerboa","frog"] else hour<8. or hour>=17.
+			var step := sin(t*.39) if active else 0.
+			var pace := .20 if form in ["frog","crab","hopper"] else .72
+			var heading := float(record.phase)
+			if form=="crab": heading += PI*.5
+			body.position = home+Vector3(cos(heading),0,-sin(heading))*step*pace
+			if active and form=="hopper":
+				body.position.y += pow(maxf(0.,sin(t*2.8+individual)),2.)*.085*body.scale.y
+			body.rotation.z = sin(t*3.+individual)*.048*step

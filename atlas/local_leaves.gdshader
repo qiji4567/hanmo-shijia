@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://atlas/land_wind.gdshaderinc"
 uniform sampler2D sprigs : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform bool willow=false;
 uniform sampler2D broadleaf : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -8,8 +9,7 @@ uniform float damp=0.;
 uniform vec3 season_tint : source_color = vec3(.31,.46,.235);
 void vertex(){
 	vec3 world = MODEL_MATRIX[3].xyz;
-	float phase = world.x*.09+world.z*.12+TIME*1.12;
-	VERTEX.x += sin(phase+VERTEX.y*1.8)*.009*max(VERTEX.y,0.);
+	VERTEX.xz += foliage_sway(world.xz,MODEL_MATRIX,TIME,VERTEX.y)*.045*max(VERTEX.y,0.);
 }
 void fragment(){
 	vec4 texel=texture(sprigs,willow ? clamp(UV*2.,.001,.999) : UV);

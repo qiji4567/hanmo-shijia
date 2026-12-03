@@ -13,5 +13,6 @@ void fragment(){
 		vec3 young_shoot=vec3(.48,.36,.185);
 		ALBEDO=mix(silver_bark*(1.-cracks),young_shoot,COLOR.r);
 	}
+	if (!OUTPUT_IS_SRGB) ALBEDO=pow(ALBEDO,vec3(2.2));
 	ROUGHNESS=.96;SPECULAR=.12;
 }

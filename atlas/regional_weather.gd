@@ -8,12 +8,18 @@ const SPAN := Vector2(168.0, 96.0)
 const CELL := Vector2(SPAN.x / WIDTH, SPAN.y / HEIGHT)
 const OCEAN := 0
 const SEASON_TEMP := [0.0, 9.0, 1.0, -11.0]
+# Regional baseline temperature anomalies in °C, ordered from 立春 to 大寒.
+const TERM_TEMP := [
+	-5.0,-3.3,-1.5,0.4,2.8,4.6, 6.2,7.2,8.1,9.0,9.8,10.3,
+	9.3,7.8,5.0,2.2,-0.5,-3.0, -5.7,-8.2,-9.7,-11.0,-11.8,-9.3
+]
 const MONSOON := [0.16, 0.49, 0.0, -0.27]
 
 var texture: ImageTexture
 var soil_texture: ImageTexture
 var hours := 0
 var season := 0
+var term_index := -1
 var _fraction := 0.0
 var _noise := FastNoiseLite.new()
 var _relief
@@ -72,9 +78,10 @@ var _state := WeatherGrid.new()
 var _forecast := WeatherGrid.new()
 var _forecast_rows := 0
 
-func setup(relief, map_seed: int, initial_season: int) -> void:
+func setup(relief, map_seed: int, initial_season: int, initial_term:int = -1) -> void:
 	_relief = relief
 	season = clampi(initial_season, 0, 3)
+	term_index = clampi(initial_term,-1,23)
 	hours = 0
 	_fraction = 0.0
 	_noise.seed = map_seed
@@ -100,11 +107,13 @@ func setup(relief, map_seed: int, initial_season: int) -> void:
 	_publish()
 	_upload()
 
-func advance(dt: float, requested_season: int) -> void:
+func advance(dt: float, requested_season: int, requested_term:int = -1) -> void:
 	var new_season := clampi(requested_season, 0, 3)
-	var changed := new_season != season
+	var new_term := clampi(requested_term,-1,23)
+	var changed := new_season != season or new_term != term_index
 	if changed:
 		season = new_season
+		term_index = new_term
 		_evolve_rows(false, false, hours, 0, HEIGHT)
 		_publish()
 	_fraction += maxf(dt, 0.0)
@@ -136,7 +145,7 @@ func _interpolate(field: PackedFloat32Array, gx: float, gy: float) -> float:
 	return lerpf(upper, lower, y - y0)
 
 func _evolve_rows(initial: bool, tick: bool, at_hour: int, first_row: int, end_row: int) -> void:
-	var seasonal: float = SEASON_TEMP[season]
+	var seasonal: float = TERM_TEMP[term_index] if term_index >= 0 else SEASON_TEMP[season]
 	var monsoon: float = MONSOON[season]
 	var t := float(at_hour)
 	var sun_by_column := PackedFloat64Array()

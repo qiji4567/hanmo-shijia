@@ -1,12 +1,14 @@
 extends Node3D
 
 const Catalog = preload("res://atlas/settlement_catalog.gd")
+const Layout = preload("res://atlas/city_layout.gd")
 const Farm = preload("res://atlas/country_settlement.gd")
 const AtlasTowns = preload("res://atlas/settlements.gd")
 
 var ground
 var sites:Array
 var coordinates := PackedVector2Array()
+var footprints: Array[Rect2] = []
 var active:Dictionary = {}
 var typeface:Font
 var paint := StandardMaterial3D.new()
@@ -22,21 +24,26 @@ func build(land,relief,font:Font,cities:Array=Catalog.CITIES) -> void:
 	for city in sites:
 		var point:Vector3 = relief.lonlat(city[1],city[2])
 		coordinates.append(land.from_map(Vector2(point.x,point.z)))
+		var local := Layout.footprint(city[3])
+		footprints.append(Rect2(coordinates[-1]+local.position,local.size))
 
 func nearest(target:Vector2) -> int:
 	var best := -1
-	var squared := INF
+	var best_distance := INF
 	for i in coordinates.size():
-		var d := coordinates[i].distance_squared_to(target)
-		if d < squared:
+		var d := distance_to_place(target,i)
+		if d < best_distance:
 			best = i
-			squared = d
+			best_distance = d
 	return best
 
 func distance_to_place(target:Vector2,index:int) -> float:
-	return target.distance_to(coordinates[index]) if index>=0 and index<coordinates.size() else INF
+	if index < 0 or index >= footprints.size():
+		return INF
+	var bounds := footprints[index]
+	return target.distance_to(target.clamp(bounds.position,bounds.end))
 
-func update_view(target:Vector2,radius:float) -> void:
+func update_view(target:Vector2,radius:float,show_labels:bool=true) -> void:
 	# Keep faraway places as coordinate pairs; nearby meshes are freed with a margin at the boundary.
 	var reach := maxf(2700.,radius*2.2)
 	for i in coordinates.size():
@@ -49,6 +56,7 @@ func update_view(target:Vector2,radius:float) -> void:
 		if range_m > reach and not active.has(i): continue
 		if not active.has(i): _mark_place(i)
 		var entry:Dictionary = active[i]
+		entry.root.position.y=ground.height_at(coordinates[i].x,coordinates[i].y)-ground.curve_drop(coordinates[i],target)
 		var rank:int = sites[i][3]
 		var show_buildings := range_m < 19000. and radius < 34000.
 		if show_buildings and not entry.has("buildings"):
@@ -59,7 +67,7 @@ func update_view(target:Vector2,radius:float) -> void:
 			entry.root.add_child(mesh_node)
 			entry.buildings = mesh_node
 		if entry.has("buildings"): entry.buildings.visible = show_buildings
-		entry.label.visible = range_m < reach and (radius < 32000. or rank>=Catalog.Rank.COUNTY)
+		entry.label.visible = show_labels and range_m < reach and (radius < 32000. or rank>=Catalog.Rank.COUNTY)
 		entry.label.position.y = 8.+clampf(radius*.004,0.,130.)
 
 func _mark_place(index:int) -> void:
@@ -108,34 +116,32 @@ func _place_mesh(index:int) -> ArrayMesh:
 	var base:float = ground.height_at(origin.x,origin.y)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(sites[index][0])
-	# Match the local district's inner enclosure, gate, administrative hall and street openings.
-	if rank >= Catalog.Rank.COUNTY:
-		for x in [-64.,64.]:
-			for j in 6:
-				var wall := _spot(origin,base,x,-37.5+15.*j)
-				b.box(wall+Vector3.UP*2.,Vector3(3.8,6.,15.1),AtlasTowns.RAMPART,1.)
-		for x in [-32.,32.]:
-			b.box(_spot(origin,base,x,-45.)+Vector3.UP*2.,Vector3(64.,6.,3.8),AtlasTowns.RAMPART,1.)
-			b.box(_spot(origin,base,x+signf(x)*2.,45.)+Vector3.UP*2.,Vector3(59.5,6.,3.8),AtlasTowns.RAMPART,1.)
-		_hall(b,_spot(origin,base,0.,45.)+Vector3.UP*4.9,13.2,5.2,3.8,AtlasTowns.TILE)
-		for x in [-63.,63.]:
-			for z in [-44.,44.]:
-				_hall(b,_spot(origin,base,x,z)+Vector3.UP*4.8,5.4,4.4,3.1,AtlasTowns.TILE)
+	var plan := Layout.landmarks(rank)
+	for wall in plan.walls:
+		_strip(b,origin,base,wall.a,wall.b,4.2,5.3,AtlasTowns.RAMPART)
+	for road in plan.roads:
+		_strip(b,origin,base,road.a,road.b,road.width,.15,AtlasTowns.STREET)
+	if plan.walled:
+		for gate in plan.gates.values():
+			_hall(b,_spot(origin,base,gate.x,gate.y)+Vector3.UP*4.9,12.,6.,3.8,AtlasTowns.TILE)
 		for x in [-51.,-24.,24.,51.]:
 			for z in [-32.,-12.,16.,35.]:
-				_hall(b,_spot(origin,base,x,z),rng.randf_range(7.,9.),5.,2.8,AtlasTowns.TILE)
-				_hall(b,_spot(origin,base,x+signf(x)*6.8,z+2.4),4.,4.5,2.2,AtlasTowns.TILE.darkened(.06))
+				_hall(b,_spot(origin,base,x,z),8.,5.,2.8,AtlasTowns.TILE)
 	else:
 		for j in 4+2*rank:
-			_hall(b,_spot(origin,base,(-1. if j%2==0 else 1.)*20.,-22.+floorf(j*.5)*16.),
-				rng.randf_range(6.,8.),4.4,2.7,Farm.THATCH if rank<2 else Farm.TILE)
+			_hall(b,_spot(origin,base,(-1. if j%2==0 else 1.)*20.,-22.+floorf(j*.5)*16.),7.,4.4,2.7,Farm.THATCH)
+	for lot in plan.lots:
+		_hall(b,_spot(origin,base,lot.building.x,lot.building.y),lot.size.x,lot.size.y,3.,AtlasTowns.TILE)
+	for site in plan.sites:
+		_hall(b,_spot(origin,base,site.building.x,site.building.y),site.size.x,site.size.y,4.,AtlasTowns.TILE)
 	_hall(b,_spot(origin,base,0.,-32.),8.+rank*2.3,6.+rank*.35,2.8+rank*.58,AtlasTowns.TILE)
 	# Outlying farm courts and strip fields express the town's larger agricultural footprint.
-	var width:float = AtlasTowns.WIDTH_METRES[rank]
+	var width:float = plan.bounds.size.x
 	for j in 8+rank*5:
 		var angle := TAU*j/(8.+rank*5.)+rng.randf_range(-.045,.045)
 		var range_m := rng.randf_range(maxf(115.,width*.12),maxf(180.,width*.59))
 		var court := Vector2(cos(angle),sin(angle)*.83)*range_m
+		if plan.bounds.grow(85.).has_point(court): continue
 		var world := origin+court
 		if ground.habitat_at(world.x,world.y) in ["water","highland"]: continue
 		var home := _spot(origin,base,court.x,court.y)
@@ -145,6 +151,25 @@ func _place_mesh(index:int) -> ArrayMesh:
 			var field := court+Vector2(-32.-i*17.,0)
 			_field(b,origin,base,field,Vector2(14.,rng.randf_range(28.,48.)),rng)
 	return b.finish()
+
+# Sample both sides on the underlying terrain. Long walls follow the slope,
+# while the gateway still lines up with the metre-scale district.
+func _strip(b,origin:Vector2,base:float,a:Vector2,c:Vector2,width:float,height:float,tint:Color) -> void:
+	var perp := (c-a).normalized().orthogonal()*width*.5
+	var slices := maxi(1,ceili(a.distance_to(c)/70.))
+	var left := _spot(origin,base,a.x+perp.x,a.y+perp.y)
+	var right := _spot(origin,base,a.x-perp.x,a.y-perp.y)
+	var h := Vector3.UP*height
+	for i in range(1,slices+1):
+		var p := a.lerp(c,float(i)/slices)
+		var next_left := _spot(origin,base,p.x+perp.x,p.y+perp.y)
+		var next_right := _spot(origin,base,p.x-perp.x,p.y-perp.y)
+		b.quad(left+h,right+h,next_right+h,next_left+h,tint,1.)
+		if height>1.:
+			b.quad(left,next_left,next_left+h,left+h,tint,1.)
+			b.quad(right,right+h,next_right+h,next_right,tint,1.)
+		left = next_left
+		right = next_right
 
 func _spot(origin:Vector2,base:float,x:float,z:float) -> Vector3:
 	return Vector3(x,ground.height_at(x+origin.x,z+origin.y)-base,z)

@@ -8,8 +8,11 @@ window/size/viewport_height=760
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
 [rendering]
-anti_aliasing/quality/msaa_3d=1
-renderer/rendering_method="gl_compatibility"
+anti_aliasing/quality/msaa_3d=2
+anti_aliasing/quality/use_debanding=true
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.06,0.1,0.09,1)
 
 

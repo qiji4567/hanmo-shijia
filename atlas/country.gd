@@ -1,31 +1,49 @@
 extends Node3D
 
 signal closed
+signal crossed_atlas_border(map_location:Vector2)
+signal rebase_requested
 signal visit_requested(index:int)
 signal advance_requested
 signal season_requested
+signal term_requested(index:int)
+const Almanac = preload("res://atlas/almanac.gd")
 signal pause_requested
 
 const Land = preload("res://atlas/country_land.gd")
 const Settlements = preload("res://atlas/country_settlement.gd")
 const Ecology = preload("res://atlas/country_ecology.gd")
+const FieldSpecies = preload("res://atlas/field_species.gd")
+const WorldWeather = preload("res://atlas/world_weather.gd")
+const Constellations = preload("res://atlas/constellation_view.gd")
 const Life = preload("res://atlas/country_life.gd")
 const Places = preload("res://atlas/country_places.gd")
+const MapCamera = preload("res://atlas/map_camera.gd")
+const RoadView = preload("res://atlas/country_routes.gd")
+const FlightWeather = preload("res://atlas/flight_weather.gd")
 const HABITATS = {"plain":"平原田野","woodland":"林地","highland":"高山","arid":"旱地","shore":"水岸","water":"水面"}
 const CELL := 512.
+const UNLOADED_TILE := Vector2i(20000000,20000000)
+const TILE_BUILD_BUDGET_USEC := 4200
+const DIVE_FINISH_HEIGHT := 2.08
 var land = Land.new()
 var places = Places.new()
+var road_view = RoadView.new()
 var camera := Camera3D.new()
 var atmosphere := Environment.new()
 var sun := DirectionalLight3D.new()
 var controls := CanvasLayer.new()
 var scale_bar = preload("res://atlas/scale_bar.gd").new()
 var status := Label.new()
+var weather_details := Label.new()
+var chart := Constellations.new()
+var weather_elapsed := 0.
 var help := Label.new()
 var enter_button := Button.new()
 var village_button := Button.new()
 var wildlife_button := Button.new()
 var foot_button := Button.new()
+var dive_button := Button.new()
 var pause_button := Button.new()
 var target := Vector2.ZERO
 var center := Vector2.ZERO
@@ -38,8 +56,13 @@ var on_foot := false
 var seed_value := 190
 var tiles := {}
 var pending:Array[Vector2i] = []
-var last_cell := Vector2i(20000000,20000000)
+var last_cell := UNLOADED_TILE
+var building_cell := UNLOADED_TILE
+var building_settlement: Settlements
+var building_ecology: Ecology
+var tile_steps:Array[Callable] = []
 var detail_active := false
+var first_tile_update := true
 var city_list:Array = []
 var nearby := -1
 var last_season := 0
@@ -50,13 +73,31 @@ var boat := MeshInstance3D.new()
 var sailing := false
 var walking_into_town := false
 var zooming_into_town := false
-var rain := CPUParticles3D.new()
-var drop_material := ShaderMaterial.new()
-var last_sky := -1
+var effects = preload("res://atlas/ground_weather.gd").new()
+var flight_weather := FlightWeather.new()
+var rain:CPUParticles3D = effects.rain
 var observed:WeakRef
+var observed_kind := ""
+var observed_population := 0
 var subject_height := .3
+var inspection_height := MapCamera.EYE_HEIGHT
+var view_inspection_height := MapCamera.EYE_HEIGHT
+var flight_elevation := .55
+var camera_from := Transform3D.IDENTITY
+var camera_blend := 0.
+var overhead_view := false
+var exit_pending := false
+var town_entry_pending := false
+var foot_entry_pending := false
+var queued_close_height := MapCamera.EYE_HEIGHT
+var rebase_pending := false
+var diving := false
+var dive_height := 0.
+var dive_elapsed := 0.
+var dive_pitch := .54
+var dive_start_pitch := .54
 
-func build(relief, map_point:Vector2, map_distance:float, yaw:float, pitch:float, seed_number:int, font:Font, cities:Array) -> void:
+func build(relief, map_point:Vector2, map_distance:float, yaw:float, pitch:float, seed_number:int, font:Font, cities:Array, radius_metres:float=0.) -> void:
 	seed_value = seed_number
 	city_list = cities
 	add_child(land)
@@ -65,17 +106,16 @@ func build(relief, map_point:Vector2, map_distance:float, yaw:float, pitch:float
 	center = target
 	heading = yaw
 	elevation = pitch
-	radius = maxf(4.,map_distance*land.scale_m.x)
+	radius = radius_metres if radius_metres>0. else maxf(4.,map_distance*land.scale_m.x)
 	exit_radius = 5.4*land.scale_m.x
 	view_radius = radius
 	add_child(places)
 	places.build(land,relief,font,cities)
-	var sky := Sky.new()
-	var panorama := PanoramaSkyMaterial.new()
-	panorama.panorama = preload("res://atlas/surfaces/day_sky.hdr")
-	sky.sky_material = panorama
-	atmosphere.sky = sky
-	atmosphere.background_mode = Environment.BG_SKY
+	add_child(road_view)
+	Almanac.install_sky(atmosphere,true)
+	atmosphere.sky.sky_material.set_shader_parameter("layered_clouds",true)
+	if RenderingServer.get_current_rendering_method()=="forward_plus":
+		sun.light_angular_distance=.52
 	atmosphere.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	atmosphere.ambient_light_color = Color("#d8e0e5")
 	atmosphere.fog_enabled = true
@@ -88,14 +128,18 @@ func build(relief, map_point:Vector2, map_distance:float, yaw:float, pitch:float
 	camera.current = true
 	boat.hide()
 	add_child(boat)
-	build_weather()
+	effects.rng.seed = seed_number+311
+	add_child(effects)
+	add_child(flight_weather)
 	build_ui(font)
 	move_camera()
 	land.refresh(center,view_radius)
-	places.update_view(center,view_radius)
+	places.update_view(center,view_radius,not diving)
 
 func build_ui(font:Font) -> void:
 	add_child(controls)
+	controls.add_child(chart)
+	chart.setup(camera,font,select_sky)
 	controls.add_child(scale_bar)
 	scale_bar.font = font
 	var panel := PanelContainer.new()
@@ -111,19 +155,32 @@ func build_ui(font:Font) -> void:
 	var rows := VBoxContainer.new()
 	panel.add_child(rows)
 	rows.add_child(status)
+	var weather_row := HBoxContainer.new()
+	rows.add_child(weather_row)
+	weather_row.add_child(weather_details)
+	var weather_audio := CheckButton.new()
+	effects.connect_toggle(weather_audio)
+	weather_row.add_child(weather_audio)
+	weather_details.add_theme_font_size_override("font_size",13)
+	weather_details.modulate = Color("#d2e2dc")
 	var bar := HBoxContainer.new()
 	rows.add_child(bar)
 	add_button(bar,foot_button,"走到地面",toggle_foot)
+	add_button(bar,dive_button,"俯冲",toggle_dive)
+	dive_button.tooltip_text="沿镜头当前瞄准的地表下降，依次经过实际云层和降水区"
 	add_button(bar,village_button,"到村口",find_household)
-	add_button(bar,wildlife_button,"观察野物",watch_wildlife)
+	add_button(bar,wildlife_button,"观察生物",watch_wildlife)
 	add_button(bar,enter_button,"进入聚落",enter_place)
 	add_button(bar,pause_button,"暂停推演",pause_requested.emit)
 	add_button(bar,Button.new(),"推演 8 小时",advance_requested.emit)
-	add_button(bar,Button.new(),"换季",season_requested.emit)
+	bar.add_child(chart.selector)
+	bar.add_child(Almanac.menu(term_requested.emit,season_requested.emit))
 	add_button(bar,Button.new(),"返回舆图",closed.emit)
 	rows.add_child(help)
 	help.modulate = Color("#c2d4c5")
 	help.add_theme_font_size_override("font_size",13)
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	help.custom_minimum_size.x = 470.
 	update_help()
 
 func add_button(bar:Container,button:Button,title:String,action:Callable) -> void:
@@ -132,22 +189,50 @@ func add_button(bar:Container,button:Button,title:String,action:Callable) -> voi
 	bar.add_child(button)
 
 func update_help() -> void:
-	help.text = "WASD %s · Shift 加快 · 右键环视 · 滚轮后退俯瞰" % ("行舟" if sailing else "行走") if on_foot else "滚轮缩放 · 双击地表定位 · 左键平移 · 右键环视 · WASD 移动"
-	foot_button.text = "回到俯瞰" if on_foot else ("登舟观水" if land.habitat_at(target.x,target.y)=="water" else "走到地面")
-	scale_bar.visible = not on_foot
+	help.text = "滚轮近看地表 · 左键平移 · WASD 移动 · 右键转向" if inspection_height<MapCamera.EYE_HEIGHT else (
+		"WASD %s · Shift 加快 · 右键环视 · 滚轮向前近看、向后升空" % ("行舟" if sailing else "行走") if on_foot else
+		"滚轮缩放 · 双击地表定位 · 左键平移 · 右键环视 · WASD 移动")
+	foot_button.text = "回到俯瞰" if on_foot else ("登舟观水" if land.habitat_at(target.x,target.y)=="water" and not is_finite(bridge_height(target)) else "走到地面")
+	scale_bar.visible = chart.mode==0 and (not on_foot or inspection_height<MapCamera.EYE_HEIGHT)
+	if observed != null:
+		var entry:Array = FieldSpecies.ENTRIES[observed_kind]
+		var population := ""
+		if observed_population>0:
+			var fish:bool = observed_kind=="fish" or FieldSpecies.Fauna.ANIMALS.get(observed_kind,{}).get("form")=="fish"
+			population = "　·　%s %d %s" % ["眼前族群" if observed_population>1 else "独行",observed_population,"尾" if fish else "只"]
+		help.text = "%s%s\n%s" % [entry[0],population,entry[1]]
+	wildlife_button.text = "观察下一种" if observed != null else "观察生物"
+	dive_button.visible=diving or (not on_foot and view_radius>15.)
+	dive_button.text="停止俯冲" if diving else "俯冲"
+	if diving: help.text="俯冲中 · %s · 滚轮或 Esc 接管"%flight_weather.phase(camera.position.y)
+	if chart.mode>0: help.text = chart.caption()
 
-func toggle_foot() -> void:
+func select_sky(mode:int) -> void:
+	if mode>0: stop_dive()
+	move_camera()
+	update_help()
+
+func toggle_foot(allow_town_entry:bool=true,through_wheel:bool=false) -> void:
+	stop_dive()
+	var previous := camera.transform
+	if not through_wheel: chart.set_mode(0)
 	observed=null
 	subject_height=.3
+	inspection_height=MapCamera.EYE_HEIGHT
+	view_inspection_height=inspection_height
+	town_entry_pending=false
+	foot_entry_pending=false
+	queued_close_height=MapCamera.EYE_HEIGHT
+	exit_pending=false
 	if on_foot:
 		on_foot = false
 		sailing = false
 		boat.hide()
-		elevation = .55
-		radius = 48.
+		elevation = flight_elevation if through_wheel else .55
+		radius = 4. if through_wheel else 48.
 	else:
 		var place_index:int = places.nearest(target)
-		if places.distance_to_place(target,place_index)<160.:
+		if allow_town_entry and places.distance_to_place(target,place_index)<=22.:
 			walking_into_town = true
 			visit_requested.emit(place_index)
 			walking_into_town = false
@@ -159,13 +244,16 @@ func toggle_foot() -> void:
 			if road.is_finite(): target=Vector2(road.x,road.z)
 		center = target
 		on_foot = true
-		sailing = land.habitat_at(target.x,target.y)=="water"
+		sailing = land.habitat_at(target.x,target.y)=="water" and not is_finite(bridge_height(target))
 		if sailing:
 			if not boat.mesh: build_boat()
 			boat.show()
+		flight_elevation=elevation
 		elevation = -.07
 		radius = 2.
 		view_radius = radius
+	camera_from=previous
+	camera_blend=1. if through_wheel else 0.
 	move_camera()
 	update_help()
 
@@ -189,28 +277,79 @@ func find_household() -> void:
 	look_at_site(closest,30.,-.85,.23)
 
 func watch_wildlife() -> void:
-	var best := INF
-	var subject:Node3D
-	var distance := 10.
-	for tile in tiles.values():
-		var eco = tile[1]
-		for group in [eco.herd,eco.birds,eco.fish]:
-			if group.is_empty(): continue
-			var animal_node:Node3D = group[0].get("ring",group[0].body)
-			var animal:Vector3 = animal_node.global_position
-			var spot := Vector2(animal.x,animal.z)
-			var d := target.distance_squared_to(spot)
+	var candidates := {}
+	collect_wildlife(candidates)
+	if candidates.is_empty(): return
+	var kinds := candidates.keys()
+	kinds.sort()
+	if observed != null and observed_kind in kinds:
+		observed_kind = kinds[(kinds.find(observed_kind)+1)%kinds.size()]
+	else:
+		var best := INF
+		for kind in kinds:
+			var d:float = candidates[kind][1]
 			if d < best:
 				best = d
-				subject = animal_node
-				distance = 7. if group[0].has("ring") else 10.
-	if subject:
-		var p:=subject.global_position
-		look_at_site(Vector2(p.x,p.z),distance,-.65,.22)
-		observed=weakref(subject)
+				observed_kind = kind
+	var entry:Array = FieldSpecies.ENTRIES[observed_kind]
+	var subject:Node3D = candidates[observed_kind][0]
+	observed_population = candidates[observed_kind][2]
+	var spread:float = candidates[observed_kind][3]
+	if observed_kind == "fish":
+		for swimmer in candidates[observed_kind][4]:
+			swimmer.ring.set_meta("observation_wait",12.)
+	var p := subject.global_position
+	look_at_site(Vector2(p.x,p.z),maxf(entry[2],spread*2.6),subject.rotation.y+.32,.27)
+	observed = weakref(subject)
+	subject_height = p.y-land.height_at(p.x,p.z)+float(entry[3])
+	view_radius = radius
+	move_camera()
+	update_help()
+
+func collect_wildlife(candidates:Dictionary) -> void:
+	for tile in tiles.values():
+		var eco = tile[1]
+		add_specimens(candidates,eco.specimens)
+		for kind in ["deer","wader","fish"]:
+			var group:Array = eco.herd if kind=="deer" else (eco.birds if kind=="wader" else eco.fish)
+			if group.is_empty(): continue
+			var subject:Node3D = group[0].get("ring",group[0].body)
+			var spread := 0.
+			for member in group:
+				var node:Node3D = member.get("ring",member.body)
+				spread = maxf(spread,node.position.distance_to(subject.position)*.5)
+			add_candidate(candidates,kind,subject,group.size(),spread,group if kind=="fish" else [])
+
+func add_specimens(candidates:Dictionary,specimens:Array[Dictionary]) -> void:
+	for specimen in specimens:
+		if specimen.body.visible:
+			add_candidate(candidates,specimen.id,specimen.body,specimen.population,specimen.spread)
+
+func add_candidate(candidates:Dictionary,kind:String,subject:Node3D,population:int,spread:float,school:Array=[]) -> void:
+	var p := subject.global_position
+	var d := target.distance_squared_to(Vector2(p.x,p.z))
+	if not candidates.has(kind) or d < candidates[kind][1]:
+		candidates[kind] = [subject,d,population,spread,school]
+
+func has_wildlife() -> bool:
+	for tile in tiles.values():
+		var eco = tile[1]
+		if not eco.herd.is_empty() or not eco.birds.is_empty() or not eco.fish.is_empty(): return true
+		for specimen in eco.specimens:
+			if specimen.body.visible: return true
+	return false
 
 func look_at_site(spot:Vector2,range_m:float,yaw:float,pitch:float) -> void:
+	stop_dive()
+	chart.set_mode(0)
 	observed=null
+	inspection_height=MapCamera.EYE_HEIGHT
+	view_inspection_height=MapCamera.EYE_HEIGHT
+	camera_blend=0.
+	exit_pending=false
+	town_entry_pending=false
+	foot_entry_pending=false
+	queued_close_height=MapCamera.EYE_HEIGHT
 	subject_height=1.3
 	target = spot
 	center = target
@@ -253,165 +392,306 @@ func build_boat() -> void:
 	wood.cull_mode = BaseMaterial3D.CULL_DISABLED
 	boat.material_override = wood
 
-func build_weather() -> void:
-	drop_material.shader = preload("res://atlas/precipitation.gdshader")
-	var drop := QuadMesh.new()
-	drop.material = drop_material
-	rain.mesh = drop
-	rain.amount = 480
-	rain.lifetime = 2.
-	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	rain.emission_box_extents = Vector3(8,2,8)
-	rain.local_coords = false
-	rain.emitting = false
-	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(rain)
-
-func update_rain(local:Dictionary) -> void:
-	var snowy:bool = local.kind==4
-	if last_sky!=local.kind:
-		last_sky = local.kind
-		rain.mesh.size = Vector2(.034,.034) if snowy else Vector2(.018,.24)
-		rain.gravity = Vector3(0,-1.5 if snowy else -12.,0)
-		rain.initial_velocity_min = .8 if snowy else 6.
-		rain.initial_velocity_max = 1.6 if snowy else 9.
-		drop_material.set_shader_parameter("snow",snowy)
-		rain.restart()
-	rain.emitting = (snowy or local.kind==2) and view_radius<180.
-	if rain.emitting:
-		rain.position = camera.position-camera.global_basis.z*4.+Vector3.UP*5.
-		rain.direction = Vector3(local.wind.x*.055,-1.,local.wind.y*.055).normalized()
-		drop_material.set_shader_parameter("opacity",clampf(.23+local.precip*.5,.23,.7))
-
 func tile_at(point:Vector2) -> Vector2i:
 	return Vector2i((point/CELL).round())
 
+func clear_tiles() -> void:
+	for key:Vector2i in tiles.keys(): remove_tile(key)
+	discard_tile_build()
+	pending.clear()
+	last_cell = UNLOADED_TILE
+	detail_active = false
+
+func remove_tile(key:Vector2i) -> void:
+	for layer:Node3D in tiles[key]:
+		layer.hide()
+		layer.queue_free()
+	tiles.erase(key)
+
+func discard_tile_build() -> void:
+	if building_settlement != null:
+		building_settlement.queue_free()
+		building_settlement = null
+	if building_ecology != null:
+		building_ecology.queue_free()
+		building_ecology = null
+	tile_steps.clear()
+	building_cell = UNLOADED_TILE
+
+func tile_in_range(key:Vector2i,cell:Vector2i) -> bool:
+	var offset := (key-cell).abs()
+	return offset.x<=2 and offset.y<=2
+
+func advance_tile_build(deadline:int,immediate:bool) -> bool:
+	while not tile_steps.is_empty():
+		if not immediate and Time.get_ticks_usec()>=deadline: return false
+		var step:Callable = tile_steps.pop_front()
+		step.call()
+	return true
+
 func update_tiles() -> void:
-	var show_detail := view_radius < 3800.
+	var deadline := Time.get_ticks_usec()+TILE_BUILD_BUDGET_USEC
+	var show_detail := view_radius < (5600. if detail_active else 4600.)
 	var cell := tile_at(center)
+	# Observation sites open at close range and let the player inspect a specimen immediately.
+	var direct_landing := first_tile_update and view_radius < 100.
+	first_tile_update = false
 	if cell != last_cell or detail_active != show_detail:
 		last_cell = cell
 		detail_active = show_detail
 		pending.clear()
 		for key:Vector2i in tiles.keys():
-			if not show_detail or (key-cell).abs().x>2 or (key-cell).abs().y>2:
-				for layer in tiles[key]: layer.queue_free()
-				tiles.erase(key)
+			if not show_detail or not tile_in_range(key,cell): remove_tile(key)
+		if not show_detail or not tile_in_range(building_cell,cell): discard_tile_build()
 		if show_detail:
 			for dz in range(-2,3):
 				for dx in range(-2,3):
 					var next := cell+Vector2i(dx,dz)
-					if not tiles.has(next): pending.append(next)
-			pending.sort_custom(func(a:Vector2i,b:Vector2i): return a.distance_squared_to(cell)<b.distance_squared_to(cell))
-	if pending.is_empty(): return
-	var key := pending.pop_front() as Vector2i
-	var settlement = Settlements.new()
-	var ecology = Ecology.new()
+					if next != building_cell and not tiles.has(next): pending.append(next)
+			pending.sort_custom(func(a:Vector2i,b:Vector2i): return (Vector2(a)*CELL).distance_squared_to(center)<(Vector2(b)*CELL).distance_squared_to(center))
+	if building_settlement == null:
+		if pending.is_empty(): return
+		building_cell = pending.pop_front()
+		building_settlement = Settlements.new()
+		building_settlement.position = Vector3(building_cell.x*CELL,0,building_cell.y*CELL)
+		building_settlement.hide()
+		add_child(building_settlement)
+		var place_index:int = places.nearest(Vector2(building_cell)*CELL)
+		var place_position = places.footprints[place_index].grow(12.) if place_index>=0 else null
+		tile_steps = building_settlement.build_steps(land,building_cell,seed_value,place_position)
+	var key := building_cell
+	var settlement := building_settlement
+	if building_ecology == null:
+		if not advance_tile_build(deadline,direct_landing): return
+		building_ecology = Ecology.new()
+		building_ecology.position = settlement.position
+		building_ecology.hide()
+		add_child(building_ecology)
+		tile_steps = building_ecology.build_steps(land,key,seed_value,settlement)
+	if not advance_tile_build(deadline,direct_landing): return
+	var ecology := building_ecology
 	var life = Life.new()
-	for layer in [settlement,ecology,life]:
-		layer.position = Vector3(key.x*CELL,0,key.y*CELL)
-		add_child(layer)
-	var tile_center := Vector2(key)*CELL
-	var place_index:int = places.nearest(tile_center)
-	var place_position = places.coordinates[place_index] if place_index>=0 else null
-	settlement.build(land,key,seed_value,place_position)
-	ecology.build(land,key,seed_value,settlement)
+	life.position = settlement.position
 	life.build(land,key,seed_value,settlement)
-	tiles[key] = [settlement,ecology,life]
 	if not weather.is_empty():
 		settlement.set_conditions(last_season,weather.wetness,weather.snow)
+	add_child(life)
+	settlement.show()
+	ecology.show()
+	tiles[key] = [settlement,ecology,life]
+	building_settlement = null
+	building_ecology = null
+	building_cell = UNLOADED_TILE
 
 func move_target(dest:Vector2) -> void:
+	stop_dive()
 	observed=null
 	subject_height=.3
 	var geo:Vector2 = land.to_map(dest)
 	var bounded := geo.clamp(Vector2(-83.95,-47.95),Vector2(83.95,47.95))
-	if bounded != geo: dest=land.from_map(bounded)
+	if bounded != geo:
+		crossed_atlas_border.emit(geo)
+		return
 	if on_foot:
 		var tile = tiles.get(tile_at(dest))
 		if tile != null and tile[0].blocks_walker(dest.x,dest.y): return
-		if (land.habitat_at(dest.x,dest.y) == "water") != sailing: return
+		var water:bool=land.habitat_at(dest.x,dest.y)=="water"
+		if sailing and not water: return
+		if not sailing and water and not is_finite(bridge_height(dest)): return
 	target = dest
 	if on_foot and not sailing:
 		var index:int = places.nearest(dest)
-		if places.distance_to_place(dest,index)<115. and places.distance_to_place(center,index)>=115.:
+		if places.distance_to_place(dest,index)<=22. and places.distance_to_place(center,index)>22.:
 			walking_into_town = true
 			visit_requested.emit(index)
 			walking_into_town = false
 
+func bridge_height(point:Vector2,include_roads:bool=false)->float:
+	var deck:float=road_view.surface_height(point) if include_roads else road_view.deck_height(point)
+	var key:=tile_at(point)
+	for dz in range(-1,2):
+		for dx in range(-1,2):
+			var tile=tiles.get(key+Vector2i(dx,dz))
+			if tile!=null:
+				var local_height:float=tile[0].surface_height(point.x,point.y) if include_roads else tile[0].deck_height(point.x,point.y)
+				deck=maxf(deck,local_height)
+	return deck
+
+func orbit_pitch()->float:
+	if diving: return dive_pitch
+	return lerpf(elevation,1.57075,smoothstep(85000.,MapCamera.MAX_ALTITUDE,view_radius)) if overhead_view else elevation
+
+func toggle_dive()->void:
+	if diving: stop_dive()
+	else: start_dive()
+
+func start_dive()->void:
+	if on_foot or diving or view_radius<=15.: return
+	chart.set_mode(0)
+	observed=null
+	subject_height=.3
+	exit_pending=false
+	town_entry_pending=false
+	foot_entry_pending=false
+	dive_start_pitch=orbit_pitch()
+	dive_pitch=dive_start_pitch
+	dive_height=maxf(DIVE_FINISH_HEIGHT,view_radius*sin(dive_pitch))
+	dive_elapsed=0.
+	diving=true
+	update_help()
+
+func stop_dive()->void:
+	if not diving: return
+	diving=false
+	overhead_view=false
+	elevation=dive_pitch
+	radius=view_radius
+	update_help()
+
+func descend(dt:float)->void:
+	# A delayed frame must still arrive at the cloud boundary in visible steps.
+	var elapsed:=clampf(dt,0.,.065)
+	dive_elapsed+=elapsed
+	var eye_y:float=land.height_at(center.x,center.y)+dive_height
+	var distance_to_layer:=maxf(flight_weather.layer_base-eye_y,eye_y-flight_weather.layer_top)
+	var in_weather:=1.-smoothstep(0.,1800.,distance_to_layer) if flight_weather.cloud_cover>.085 else 0.
+	var pace:=lerpf(1.76,.83,in_weather)
+	dive_height=maxf(DIVE_FINISH_HEIGHT,dive_height*exp(-pace*elapsed))
+	var flight_angle:=lerpf(.54,1.57075,smoothstep(log(12.),log(32000.),log(dive_height)))
+	dive_pitch=lerpf(dive_start_pitch,flight_angle,smoothstep(0.,.46,dive_elapsed))
+	radius=dive_height/sin(dive_pitch)
+	view_radius=radius
+	if dive_height<=DIVE_FINISH_HEIGHT and can_land_from_zoom():
+		stop_dive()
+		toggle_foot(false,true)
+
+func camera_altitude()->float:
+	if on_foot: return view_inspection_height
+	var below:=Vector2(camera.position.x,camera.position.z)
+	return maxf(MapCamera.MIN_ALTITUDE,camera.position.y-land.height_at(below.x,below.y)+Land.curve_drop(below,center))
+
 func move_camera() -> void:
-	var aim := Vector3(center.x,land.height_at(center.x,center.y)+subject_height,center.y)
+	var inspecting:=on_foot and view_inspection_height<MapCamera.EYE_HEIGHT
+	var ground_height:float = land.drawn_height_at(center.x,center.y) if inspecting else land.height_at(center.x,center.y)
+	if on_foot and not sailing: ground_height=maxf(ground_height,bridge_height(center,true))
+	var aim := Vector3(center.x,ground_height+subject_height,center.y)
 	var back := Vector3(sin(heading),0,cos(heading))
 	camera.near = clampf(view_radius*.00006,.07,75.)
 	camera.far = maxf(12000.,view_radius*9.)
 	if on_foot:
-		camera.position = aim+Vector3.UP*1.38
-		camera.look_at(camera.position-back*cos(elevation)+Vector3.UP*sin(elevation))
+		camera.near = clampf(view_inspection_height*.12,.001,.07)
+		camera.position = Vector3(center.x,ground_height+view_inspection_height,center.y)
+		var tilt := MapCamera.inspection_pitch(view_inspection_height,elevation)
+		camera.look_at(camera.position+MapCamera.aim_direction(heading,tilt))
+		if view_inspection_height<MapCamera.EYE_HEIGHT:
+			scale_bar.measure(camera,Vector3(center.x,ground_height,center.y),Vector2.ONE)
 		if sailing:
-			boat.position = aim-Vector3.UP*.3
-			boat.rotation.y = heading
+			var wind:Vector2 = weather.get("wind",Vector2.ZERO)
+			var swell := .018+.13*smoothstep(6.,22.,wind.length())
+			boat.position = aim+Vector3.UP*(-.3+swell*sin(weather_elapsed*1.65))
+			boat.rotation = Vector3(swell*sin(weather_elapsed*1.76),heading,swell*.73*sin(weather_elapsed*2.22))
+			boat.visible=view_inspection_height>=1.2
 	else:
-		camera.position = aim+(back*cos(elevation)+Vector3.UP*sin(elevation))*view_radius
-		camera.position.y = maxf(camera.position.y,land.height_at(camera.position.x,camera.position.z)+1.68)
+		var tilt:=orbit_pitch()
+		camera.position = aim+(back*cos(tilt)+Vector3.UP*sin(tilt))*view_radius
+		var clearance := .12 if observed != null else 1.68
+		camera.position.y = maxf(camera.position.y,land.height_at(camera.position.x,camera.position.z)+clearance)
 		camera.look_at(aim)
 		scale_bar.measure(camera,aim,Vector2.ONE)
+	if camera_blend>0.:
+		camera.transform=camera.transform.interpolate_with(camera_from,smoothstep(0.,1.,camera_blend))
+		camera.position.y=maxf(camera.position.y,land.height_at(camera.position.x,camera.position.z)+MapCamera.MIN_ALTITUDE)
+	chart.aim_camera()
 
 func surface_hit(pixel:Vector2) -> Variant:
 	var origin := camera.project_ray_origin(pixel)
 	var ray := camera.project_ray_normal(pixel)
-	var dist := 1.
+	var dist := camera.near
 	var previous := 0.
 	while dist < camera.far:
 		var p := origin+ray*dist
-		if p.y <= land.height_at(p.x,p.z):
+		if p.y <= land.height_at(p.x,p.z)-Land.curve_drop(Vector2(p.x,p.z),center):
 			for step in 12:
 				var mid := (previous+dist)*.5
 				p = origin+ray*mid
-				if p.y > land.height_at(p.x,p.z): previous=mid
+				if p.y > land.height_at(p.x,p.z)-Land.curve_drop(Vector2(p.x,p.z),center): previous=mid
 				else: dist=mid
 			p = origin+ray*dist
 			return Vector2(p.x,p.z)
 		previous = dist
-		dist = dist*1.45+1.
+		dist = dist*1.45+camera.near
 	return null
 
-func zoom(inward:bool, pixel:Vector2) -> void:
+func zoom(inward:bool, pixel:Vector2,through_input:bool=false) -> void:
+	stop_dive()
 	if on_foot:
-		if not inward: toggle_foot()
+		if inward or inspection_height<MapCamera.EYE_HEIGHT:
+			inspection_height=MapCamera.step_height(inspection_height,inward)
+			update_help()
+		else: toggle_foot(true,true)
 		return
+	if foot_entry_pending:
+		if inward or queued_close_height<MapCamera.EYE_HEIGHT:
+			queued_close_height=MapCamera.step_height(queued_close_height,inward)
+			return
+		foot_entry_pending=false
 	if inward:
+		exit_pending=false
 		if radius < 1200.:
 			var index:int = places.nearest(target)
-			if index>=0 and places.distance_to_place(target,index)<300.:
-				zooming_into_town = true
-				visit_requested.emit(index)
-				zooming_into_town = false
+			if index>=0 and places.distance_to_place(target,index)<=140.:
+				town_entry_pending=through_input and view_radius>1400.
+				if not town_entry_pending: enter_town_during_zoom(index)
 				return
 		if radius <= 4.1:
-			toggle_foot()
+			foot_entry_pending=through_input and not can_land_from_zoom()
+			if not foot_entry_pending: toggle_foot(true,true)
 			return
-		if pixel.distance_to(get_viewport().get_visible_rect().size*.5)>8.:
+		if chart.mode==0 and pixel.distance_to(get_viewport().get_visible_rect().size*.5)>8.:
 			var hit = surface_hit(pixel)
 			if hit != null and center.distance_to(hit)<view_radius*2.: move_target(target.lerp(hit,.23))
-		radius = maxf(4.,radius*.74)
+		radius = maxf(4.,radius*MapCamera.STEP)
 	else:
-		radius /= .74
-		if radius >= exit_radius: closed.emit()
+		town_entry_pending=false
+		radius /= MapCamera.STEP
+		if radius >= exit_radius:
+			radius=exit_radius
+			if through_input and view_radius<exit_radius*.95: exit_pending=true
+			else: closed.emit()
+
+func enter_town_during_zoom(index:int)->void:
+	town_entry_pending=false
+	zooming_into_town=true
+	visit_requested.emit(index)
+	zooming_into_town=false
+
+func can_land_from_zoom()->bool:
+	return view_radius<=5.3 and (city_list.is_empty() or tiles.has(tile_at(target)))
 
 func _unhandled_input(event:InputEvent) -> void:
 	if not active or not is_visible_in_tree(): return
 	if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
-		if on_foot: toggle_foot()
+		if diving: stop_dive()
+		elif chart.mode>0: chart.choose(0)
+		elif on_foot: toggle_foot()
 		else: closed.emit()
 	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-		heading -= event.relative.x*.005
-		elevation = clampf(elevation+event.relative.y*(-.004 if on_foot else .004),-1.25 if on_foot else .12,1.48)
-	elif event is InputEventMouseMotion and not on_foot and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-		move_target(target+Vector2(-event.relative.x,-event.relative.y).rotated(-heading)*view_radius*.0014)
+		stop_dive()
+		if chart.mode>0: chart.drag(event.relative)
+		else:
+			heading -= event.relative.x*.005
+			if not on_foot:
+				elevation=orbit_pitch()
+				overhead_view=false
+			elevation = clampf(elevation+event.relative.y*(-.004 if on_foot else .004),-1.25 if on_foot else .12,1.568)
+	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT and (not on_foot or inspection_height<MapCamera.EYE_HEIGHT):
+		var span:=view_inspection_height if on_foot else view_radius
+		move_target(target+Vector2(-event.relative.x,-event.relative.y).rotated(-heading)*span*.0014)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-			zoom(event.button_index==MOUSE_BUTTON_WHEEL_UP,event.position)
+			zoom(event.button_index==MOUSE_BUTTON_WHEEL_UP,event.position,true)
 		elif event.button_index==MOUSE_BUTTON_LEFT and event.double_click and not on_foot:
+			stop_dive()
 			var picked:int = places.pick(camera,event.position)
 			if picked>=0: visit_requested.emit(picked)
 			else:
@@ -423,59 +703,98 @@ func _unhandled_input(event:InputEvent) -> void:
 
 func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, sky_name:String) -> void:
 	weather = local
+	weather_elapsed += dt
 	last_season = season
 	var motion := Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	motion += Vector2(int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A)),
 		int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W)))
 	if motion.length_squared()>.01:
-		var speed := (4.2 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.65) if on_foot else maxf(5.,radius*.65)
+		var speed := (4.2 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.65) if on_foot else maxf(5.,view_radius*.65)
+		if on_foot: speed *= view_inspection_height/MapCamera.EYE_HEIGHT
 		move_target(target+motion.normalized().rotated(-heading)*dt*speed)
 	var weight := 1.-exp(-12.*dt)
 	if observed:
 		var animal=observed.get_ref()
-		if is_instance_valid(animal) and animal.is_inside_tree():
+		if is_instance_valid(animal) and animal.is_inside_tree() and (animal.visible or observed_kind=="fish"):
 			var pos:Vector3=animal.global_position
 			target=Vector2(pos.x,pos.z)
-			subject_height=maxf(.3,pos.y-land.height_at(pos.x,pos.z)+.55)
+			subject_height=pos.y-land.height_at(pos.x,pos.z)+float(FieldSpecies.ENTRIES[observed_kind][3])
 		else:
 			observed=null
 			subject_height=.3
 	center = target if on_foot else center.lerp(target,weight)
-	view_radius = lerpf(view_radius,radius,weight)
+	var map_center:Vector2=land.to_map(center)
+	flight_weather.set_column(dt,local,maxf(0.,land.base_height(map_center)))
+	if diving: descend(dt)
+	else: view_radius = MapCamera.ease_distance(view_radius,radius,weight)
+	view_inspection_height=MapCamera.ease_distance(view_inspection_height,inspection_height,weight)
+	if absf(view_inspection_height-inspection_height)<.00005: view_inspection_height=inspection_height
+	camera_blend=maxf(0.,camera_blend-dt*5.)
+	if exit_pending and view_radius>=exit_radius*.95:
+		exit_pending=false
+		closed.emit()
+		return
+	if town_entry_pending and view_radius<=1400.:
+		var index:int=places.nearest(target)
+		if index>=0 and places.distance_to_place(target,index)<=140.:
+			enter_town_during_zoom(index)
+			return
+		town_entry_pending=false
+	if foot_entry_pending and can_land_from_zoom():
+		var close_height:=queued_close_height
+		toggle_foot(true,true)
+		if on_foot: inspection_height=close_height
+	if not city_list.is_empty() and not on_foot and view_radius<1200. and target.length_squared()>32768.*32768. and not rebase_pending:
+		rebase_pending=true
+		rebase_requested.emit()
+	var heavens := local if local.has("sun_dir") else Almanac.sample(season*6*Almanac.TERM_HOURS+hour,34.0,103.0)
+	chart.present(heavens)
+	land.refresh(center,minf(view_radius,view_inspection_height) if on_foot else view_radius)
 	move_camera()
-	land.refresh(center,view_radius)
+	var altitude:=camera_altitude()
+	effects.present(dt,local,camera,0. if on_foot else altitude)
+	flight_weather.present(dt,camera,altitude,land.projected_origin,center,heavens,effects.wind,effects.flash)
+	local["surface_wind"] = effects.wind
+	road_view.update_view(center,view_radius)
 	land.set_conditions(season,local)
-	update_rain(local)
 	update_tiles()
-	places.update_view(center,view_radius)
+	places.update_view(center,view_radius,not diving)
 	for tile in tiles.values():
 		tile[1].present(dt,season,hour,local)
 		tile[2].present(dt,season,hour,local)
-	var daylight := smoothstep(-.18,.28,cos((hour-12.)*TAU/24.))
 	sun.shadow_enabled = view_radius < 450.
-	sun.light_energy = lerpf(.11,1.04-local.cloud*.32,daylight)
-	sun.light_color = Color("#9db1d0").lerp(Color("#fff0d4"),daylight)
-	sun.rotation_degrees = Vector3(-maxf(11.,54.*sin(clampf((hour-6.)/12.,0.,1.)*PI)),30.-(hour-6.)*12.,0.)
-	atmosphere.background_energy_multiplier = lerpf(.09,.87,daylight)
-	atmosphere.ambient_light_energy = lerpf(.27,.65,daylight)
-	atmosphere.fog_light_color = Color("#344659").lerp(Color("#c3cdcb"),daylight)
-	atmosphere.fog_density = (.000013+.0003*local.fog)/maxf(1.,view_radius/1800.)
+	Almanac.illuminate(atmosphere,sun,heavens,local.cloud,effects.flash,effects.bolt_azimuth)
+	Almanac.set_sky_position(atmosphere,altitude)
+	var above_weather:=smoothstep(600.,12500.,altitude)
+	var ground_haze:float = (.000035+.000052*local.humidity)*(1.-above_weather)
+	var local_extinction:float = .000008+.00019*local.fog+.00010*local.precip+ground_haze
+	var aerial_extinction:float = (.018+.074*local.fog+.035*local.precip)/maxf(altitude,1.)
+	atmosphere.fog_density=lerpf(local_extinction,aerial_extinction,above_weather)
+	atmosphere.fog_aerial_perspective=lerpf(.32,.08,above_weather)
+	atmosphere.fog_sky_affect=lerpf(.12,.015,above_weather)
+	atmosphere.ambient_light_energy+=(1.-float(heavens.daylight))*.065*above_weather
 	hud_timer -= dt
 	if hud_timer<=0.:
-		hud_timer = .25
+		hud_timer = .10 if diving else .25
 		var geo:Vector2 = land.to_map(center)
-		var biome:String = land.habitat_at(center.x,center.y)
-		status.text = "%s　　东经 %.3f°　北纬 %.3f°　　%s · %02d 时 · %s　%d°C" % [HABITATS[biome],103.+geo.x/2.8,34.-geo.y/2.4,["春","夏","秋","冬"][season],floori(hour),sky_name,roundi(local.temp)]
-		if on_foot: status.text += "　·　视高 1.68 米"
+		status.text = "%s　　东经 %.3f°　北纬 %.3f°　　%s · %02d 时 · %s　%d°C" % [surface_caption(local),103.+geo.x/2.8,34.-geo.y/2.4,local.get("term_caption",Almanac.TERMS[season*6]),floori(hour),sky_name,roundi(local.temp)]
+		status.text += "　·　视高 "+MapCamera.altitude_text(altitude)
 		update_help()
+		var speed:float = effects.wind.length()
+		weather_details.text = "%s　·　%s %.1f m/s　·　湿度 %d%%" % [local.get("climate","当地气候"),WorldWeather.wind_caption(speed),speed,roundi(local.humidity*100.)]
+		if local.snow>.06: weather_details.text += "　·　地面有积雪"
 		nearby = places.nearest(center)
 		enter_button.visible = nearby>=0 and places.distance_to_place(center,nearby)<=5000.
 		if enter_button.visible: enter_button.text = "进入"+str(city_list[nearby][0])
 		village_button.visible = false
-		wildlife_button.visible = false
+		wildlife_button.visible = has_wildlife()
 		for tile in tiles.values():
 			tile[0].set_conditions(season,local.wetness,local.snow)
 			if not tile[0].anchors.is_empty(): village_button.visible = true
-			var eco = tile[1]
-			if not eco.herd.is_empty() or not eco.birds.is_empty() or not eco.fish.is_empty(): wildlife_button.visible = true
 		pause_button.text = "暂停推演" if running else "继续推演"
+
+func surface_caption(local:Dictionary) -> String:
+	var biome:String = land.habitat_at(center.x,center.y)
+	if on_foot and not sailing and is_finite(bridge_height(center)): return "桥面"
+	if biome=="water" and local.get("marine",false): return "海洋"
+	return HABITATS[biome]

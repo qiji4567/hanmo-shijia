@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://atlas/land_wind.gdshaderinc"
 uniform sampler2D sprigs : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D broadleaf : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec3 season_tint : source_color;
@@ -8,7 +9,7 @@ uniform float damp;
 varying float crown_light;
 void vertex(){
 	vec2 p = MODEL_MATRIX[3].xz;
-	VERTEX.x += (.006*sin(TIME*1.23 + p.x*.15+p.y*.21+VERTEX.y*4.0)) * VERTEX.y;
+	VERTEX.xz += foliage_sway(p,MODEL_MATRIX,TIME,VERTEX.y)*.045*max(VERTEX.y,0.);
 	vec3 dome = normalize((VERTEX - vec3(0.,.88,0.)) * vec3(1.,.7,1.) + vec3(0.,.5,0.));
 	NORMAL = normalize(mix(NORMAL,dome,.73));
 	crown_light = COLOR.r * (.82 + .18*fract(sin(dot(p,vec2(.081,.094)))*4813.48));

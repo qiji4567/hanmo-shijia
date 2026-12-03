@@ -2,28 +2,36 @@ extends RefCounted
 
 # Coordinates, building spans and passages use metres.
 const Places = preload("res://atlas/settlement_catalog.gd")
+const CityLayout=preload("res://atlas/city_layout.gd")
+const Fittings=preload("res://atlas/shop_fittings.gd")
 const SURFACE = preload("res://atlas/city_surfaces.gdshader")
 const PALETTES = {
 	"earth":["#9d8665",2], "stone":["#77746c",4], "lime":["#c8bba0",0],
 	"timber":["#614733",3], "vermillion":["#87483b",3], "tile":["#534f48",1],
 	"dark_tile":["#464947",1], "ridge":["#57554d",0], "road":["#b49e79",5],
-	"paving":["#92897a",4], "reed":["#b09a65",0], "linen":["#b49b77",0],
+	"paving":["#92897a",4], "reed":["#b09a65",0], "linen":["#b49b77",6],
 	"madder":["#9b5340",6], "indigo":["#566971",6], "clay":["#916c54",0],
-	"grain":["#c1a46c",0], "leaf":["#73774c",0]
+	"grain":["#c1a46c",0], "leaf":["#73774c",0],
+	"bronze":["#92774c",8], "iron":["#383331",0],
+	"blue_bolt":["#455b6a",7], "red_bolt":["#944941",7], "flax_bolt":["#ad9673",7]
 }
 
 var _batches: Dictionary = {}
 var _shapes: Dictionary = {}
 var _materials: Dictionary = {}
-var _roof_tools: Dictionary = {}
+var _surface_tools: Dictionary = {}
 var _solid: StaticBody3D
 var _rng := RandomNumberGenerator.new()
+var _fittings:=Fittings.new()
+var _shop_detail_group:="market_stalls"
+var _land
 
-func build(parent:Node3D, seed_value:int, town_name:="",land=null,rank:int=-1)->void:
+func build(parent:Node3D, seed_value:int, town_name:="",land=null,rank:int=-1,layout:Dictionary={})->void:
 	_rng.seed=seed_value
+	_land=land
 	_batches.clear()
 	_materials.clear()
-	_roof_tools.clear()
+	_surface_tools.clear()
 	_solid=StaticBody3D.new()
 	_solid.name="WallsAndBuildings"
 	_solid.collision_layer=1
@@ -56,29 +64,41 @@ func build(parent:Node3D, seed_value:int, town_name:="",land=null,rank:int=-1)->
 		material.set_shader_parameter("base_color",Color(PALETTES[key][0]))
 		material.set_shader_parameter("wood_scan",wood_texture)
 		material.set_shader_parameter("earth_scan",earthen_texture)
+		material.set_shader_parameter("clay_wall",preload("res://atlas/surfaces/rammed_earth.jpg"))
+		material.set_shader_parameter("linen_weave",preload("res://atlas/surfaces/ramie.jpg"))
 		material.set_shader_parameter("surface_kind",PALETTES[key][1])
 		_materials[key]=material
-	for key in ["tile","dark_tile"]:
-		var builder=SurfaceTool.new()
-		builder.begin(Mesh.PRIMITIVE_TRIANGLES)
-		_roof_tools[key]=builder
+	if land!=null:
+		_materials.road.set_shader_parameter("road_height",preload("res://atlas/surfaces/brown_mud_dry_height.jpg"))
+		for key in ["road","tile","dark_tile"]: land.exposed_surfaces.append(_materials[key])
+	_fittings.prepare(self)
 	if rank < 0: rank=Places.tier(town_name)
+	if layout.is_empty(): layout=CityLayout.make(rank)
 	if rank >= Places.Rank.COUNTY:
 		_streets()
-		_fortifications()
-		_inscription(parent,Vector3(0,5.22,47.95),town_name)
+		_fortifications(parent,layout,town_name)
 		_yamen(rank)
 		_neighbourhoods()
 	else:
 		_rural_centre(parent,rank,town_name)
+	_new_streets(layout,land)
+	for site in layout.sites:
+		_shop_detail_group=site.id
+		_service(parent,site,land)
+	_shop_detail_group="market_stalls"
+	var housing:=preload("res://atlas/city_housing.gd").new()
+	parent.add_child(housing)
+	housing.build(layout,land,seed_value)
 	var plaque_height:float=[2.40,2.84,3.05,3.54,4.16,4.72,5.26][rank]
 	_inscription(parent,Vector3(0,plaque_height,-28.85),Places.LANDMARKS[rank])
 	_workshops(rank)
 	_market([1,2,5,4,5,6,6][rank])
+	_loom(_frame(8.1,0,-.30,.12))
 	if land!=null:
 		land.ground_material.set_shader_parameter("walled",rank >= Places.Rank.COUNTY)
 		land.ground_material.set_shader_parameter("market_lane_length",27.+rank*10.)
-		_outer_villages(land,rank)
+		_outer_villages(land,rank,layout)
+		_river_bridge(_frame(land.river_x(-65.),0.,-65.))
 	_cart(_frame(-7.6,0,20.5,-.32))
 	if rank >= Places.Rank.TOWN:
 		_cart(_frame(12.7,0,-2.8,1.15))
@@ -94,16 +114,26 @@ func build(parent:Node3D, seed_value:int, town_name:="",land=null,rank:int=-1)->
 		var group=MultiMeshInstance3D.new()
 		group.multimesh=mm
 		group.material_override=_materials[parts[0]]
+		if parts[0]=="road": group.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if parts.size()>2:
+			group.visibility_range_end=155.
+			group.visibility_range_end_margin=12.
 		parent.add_child(group)
-	for key in _roof_tools:
-		if key=="dark_tile" and rank<Places.Rank.COUNTY: continue
-		var roof=MeshInstance3D.new()
-		roof.mesh=_roof_tools[key].commit()
-		roof.material_override=_materials[key]
-		parent.add_child(roof)
+	for key in _surface_tools:
+		var surface:=MeshInstance3D.new()
+		surface.mesh=_surface_tools[key].commit()
+		surface.material_override=_materials[key]
+		parent.add_child(surface)
 
-func _inscription(parent:Node3D,position:Vector3,title:String)->void:
-	var plaque=Transform3D(Basis.IDENTITY,position)
+func _surface_for(key:String)->SurfaceTool:
+	if not _surface_tools.has(key):
+		var builder:=SurfaceTool.new()
+		builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_surface_tools[key]=builder
+	return _surface_tools[key]
+
+func _inscription(parent:Node3D,position:Vector3,title:String,angle:=0.)->void:
+	var plaque:=Transform3D(Basis(Vector3.UP,angle),position)
 	_box("timber",plaque,Vector3.ZERO,Vector3(2.50,.67,.12))
 	_box("grain",plaque,Vector3(0,.28,.071),Vector3(2.35,.022,.02))
 	_box("grain",plaque,Vector3(0,-.28,.071),Vector3(2.35,.022,.02))
@@ -116,19 +146,22 @@ func _inscription(parent:Node3D,position:Vector3,title:String)->void:
 	text.text=title
 	text.outline_size=0
 	text.modulate=Color("#d1b479")
-	text.position=position+Vector3(0,0,.092)
 	parent.add_child(text)
+	text.transform=plaque.translated_local(Vector3(0,0,.092))
 
 func _frame(x:float,y:float,z:float,angle:=0.)->Transform3D:
 	return Transform3D(Basis(Vector3.UP,angle),Vector3(x,y,z))
 
 func _part(kind:String,shape:String,frame:Transform3D,p:Vector3,dimensions:Vector3)->void:
 	var key=kind+"/"+shape
+	if _materials[kind].has_meta("shop_detail"): key+="/"+_shop_detail_group
 	if not _batches.has(key): _batches[key]=[]
 	_batches[key].append(frame * Transform3D(Basis.from_scale(dimensions),p))
 
 func _box(kind:String,f:Transform3D,p:Vector3,size:Vector3,blocks:=false)->void:
 	_part(kind,"box",f,p,size)
+	if _land!=null and (kind=="road" or kind=="paving"):
+		_land.street_surfaces.append(f*Transform3D(Basis.from_scale(size),p))
 	if blocks: _collision(f,p,size)
 
 func _collision(f:Transform3D,p:Vector3,size:Vector3)->void:
@@ -145,6 +178,26 @@ func _beam(kind:String,f:Transform3D,a:Vector3,b:Vector3,breadth:float,height:fl
 	var up=Vector3.RIGHT if absf(delta.normalized().y)>.98 else Vector3.UP
 	var basis=Basis.looking_at(delta.normalized(),up)
 	_box(kind,f*Transform3D(basis,(a+b)*.5),Vector3.ZERO,Vector3(breadth,height,delta.length()))
+
+func _river_bridge(f:Transform3D)->void:
+	# The planks meet the road at the existing walk plane, 8 cm above the datum.
+	for i in 195:
+		_box("timber",f,Vector3(-38.8+i*.4,-.005,0),Vector3(.394,.17,5.38))
+	for side in [-1.,1.]:
+		var z:float=side*2.57
+		_box("timber",f,Vector3(0,-.31,z*.86),Vector3(78,.49,.31))
+		_box("timber",f,Vector3(0,1.01,z),Vector3(77.4,.14,.14))
+		_box("timber",f,Vector3(0,.54,z),Vector3(77.4,.09,.10))
+		_collision(f,Vector3(0,.56,z),Vector3(77.4,.98,.14))
+		for i in range(-8,9):
+			_box("timber",f,Vector3(i*4.8,.60,z),Vector3(.18,1.20,.18))
+		for i in range(-3,4):
+			var x:float=i*9.6
+			_part("timber","pole",f,Vector3(x,-2.45,z*.84),Vector3(.45,4.25,.45))
+			_beam("timber",f,Vector3(x,-1.64,z*.84),Vector3(x+2.,-.43,z*.84),.22,.22)
+			_beam("timber",f,Vector3(x,-1.64,z*.84),Vector3(x-2.,-.43,z*.84),.22,.22)
+	for i in range(-3,4):
+		_box("timber",f,Vector3(i*9.6,-.64,0),Vector3(.42,.31,5.40))
 
 func _roof_vertex(f:Transform3D,width:float,depth:float,rise:float,edge:int,u:float,t:float)->Vector3:
 	var half_x=width*.5
@@ -179,7 +232,7 @@ func _tri(tool:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,ua:Vector2,ub:Vector2,u
 		tool.add_vertex(v[0])
 
 func _hip_roof(f:Transform3D,width:float,depth:float,rise:float,kind:String)->void:
-	var tool:SurfaceTool=_roof_tools[kind]
+	var tool:=_surface_for(kind)
 	var ridge=maxf(.26,width*.5-depth*.35)
 	for edge in 4:
 		var span=width if edge<2 else depth
@@ -266,6 +319,187 @@ func _streets()->void:
 		for side in [-1.,1.]:
 			_box("stone",f,Vector3(side*5.0,.075,z),Vector3(.29,.13,.53))
 
+func _new_streets(layout:Dictionary,land)->void:
+	for road in layout.roads:
+		var a:Vector2=road.a
+		var b:Vector2=road.b
+		var horizontal:=is_equal_approx(a.y,b.y)
+		# Keep the existing market paving from the cloth stall to the city well.
+		if layout.walled and horizontal and is_equal_approx(a.y,5.):
+			if a.x>=-62. and b.x<=62.: continue
+			if a.x< -62. and b.x> -62.: b.x=-62.
+			elif a.x<62. and b.x>62.: a.x=62.
+		if layout.walled and a==Vector2(0,5) and b==layout.gates.south: continue
+		var mid:Vector2=(a+b)*.5
+		var y:float=land.height_at(mid.x,mid.y) if land!=null else 0.
+		var span:=a.distance_to(b)
+		var f:=_frame(mid.x,y,mid.y,0. if horizontal else PI*.5)
+		var top:=.035 if horizontal else .025
+		_box("road",f,Vector3(0,top-.04,0),Vector3(span+road.width,.08,road.width))
+
+func _service(parent:Node3D,site:Dictionary,land)->void:
+	var mid:Vector2=site.building
+	var y:float=land.height_at(mid.x,mid.y) if land!=null else 0.
+	var f:=_frame(mid.x,y,mid.y,site.angle)
+	var w:float=site.size.x
+	var d:float=site.size.y
+	var formal:bool=site.id in ["office","school","guard"]
+	var h:=3.85 if formal else 3.
+	if site.id=="guesthouse": h=5.15
+	if site.id=="market": h=3.55
+	if site.id=="music": h=4.15
+	var face:=d*.5
+	var plaster:="lime" if formal else "earth"
+	_box("paving" if formal else "road",f,Vector3(0,.016,0),Vector3(w+.7,.04,d+.9))
+	_box(plaster,f,Vector3(0,h*.5,-face+.13),Vector3(w,h,.26),true)
+	for side:float in [-1.,1.]:
+		_box(plaster,f,Vector3(side*(w*.5-.11),h*.45,-.45),Vector3(.22,h*.9,d-.9),true)
+		_column(f,side*(w*.5-.24),face-.3,0.,h,.17,formal,true)
+		_column(f,side*w*.20,face-.3,0.,h,.13,formal,true)
+	_box("timber",f,Vector3(0,h-.12,face-.27),Vector3(w+.2,.26,.26))
+	_hip_roof(f.translated_local(Vector3.UP*h),w+1.13,d+1.48,1.65,"dark_tile" if formal else "tile")
+	if site.id in ["market","tea","workshop","music","guesthouse"]:
+		_dress_frontage(f,site,h)
+	var board:=f.translated_local(Vector3(0,h-.47,face-.12))
+	var board_width:=maxf(2.9,str(site.name).length()*.44+.35)
+	_box("timber",board,Vector3.ZERO,Vector3(board_width,.65,.12))
+	var text:=Label3D.new()
+	text.text=site.name
+	text.font_size=70
+	text.pixel_size=.0061
+	text.modulate=Color("#edce91")
+	text.outline_size=0
+	text.double_sided=false
+	text.visibility_range_end=110.
+	var font:=SystemFont.new()
+	font.font_names=PackedStringArray(["KaiTi","Microsoft YaHei","SimHei"])
+	text.font=font
+	parent.add_child(text)
+	text.transform=board.translated_local(Vector3(0,0,.08))
+	var fixtures:=preload("res://atlas/city_workstations.gd").fixtures(site)
+	match site.id:
+		"food":
+			_counter(f,Vector3(fixtures.counter.x,0,fixtures.counter.y),2.85)
+			var knead:=f.translated_local(Vector3(fixtures.knead.x,0.,fixtures.knead.y))
+			_counter(knead,Vector3.ZERO,2.6)
+			var board_y:float=preload("res://atlas/city_workstations.gd").KNEADING_BOARD_Y
+			_box("timber",knead,Vector3(-.22,board_y-.044,0.),Vector3(1.70,.088,.70))
+			_part("linen","jar",knead,Vector3(-.51,1.00,0.),Vector3(.66,.15,.46))
+			_part("timber","pole",knead*_frame(.35,.99,.04).rotated_local(Vector3.BACK,PI*.5),Vector3.ZERO,Vector3(.085,.7,.085))
+			var basin:=f.translated_local(Vector3(fixtures.basin.x,0.,fixtures.basin.y))
+			_counter(basin,Vector3.ZERO,1.56)
+			_part("clay","jar",basin,Vector3(0.,.99,0.),Vector3(.84,.32,.65))
+			_part("indigo","pole",basin,Vector3(0.,1.13,0.),Vector3(.65,.018,.49))
+			for j in 3: _pottery(f,Vector3(-w*.40+j*.65,0.,-face+.66),.61+j*.07)
+		"tea":
+			for key in ["left_table","right_table"]:
+				var p:=Vector3(fixtures[key].x,0.,fixtures[key].y)
+				_counter(f,p,2.4)
+				_box("timber",f,p+Vector3(0,.35,1.0),Vector3(2.2,.15,.43),true)
+			_pottery(f,Vector3(fixtures.jar.x,0.,fixtures.jar.y),1.15)
+			var shelf:=f.translated_local(Vector3(-w*.30,0.,-face+.43))
+			for shelf_y in [1.25,1.89]:
+				_box("timber",shelf,Vector3(0,shelf_y,0.),Vector3(2.55,.09,.50))
+				for j in 4: _part("clay","jar",shelf,Vector3(-.87+j*.56,shelf_y+.26,0.),Vector3(.37,.43,.33))
+		"school":
+			for row in 2:
+				for side:float in [-1.,1.]:
+					var p:=Vector3(side*w*.24,0.,row*1.7-1.25)
+					_box("timber",f,p+Vector3.UP*.38,Vector3(2.36,.76,.76),true)
+					for j in 8: _box("grain",f,p+Vector3(-.38+j*.12,.78,0.),Vector3(.10,.035,.41))
+			_box("indigo",f,Vector3(0,2.16,-face+.29),Vector3(2.2,1.72,.055))
+		"office":
+			_counter(f,Vector3(0,0,-face+1.52),4.18)
+			for j in 4:
+				_box("reed",f,Vector3(-1.+j*.65,.98,-face+1.45),Vector3(.48,.17,.39))
+			for side:float in [-1.,1.]:
+				_box("madder",f,Vector3(side*w*.36,2.14,-face+.31),Vector3(.88,1.94,.049))
+		"guard":
+			var p:=Vector3(-w*.31,0,-.4)
+			_part("madder","pole",f,p+Vector3.UP*1.13,Vector3(1.36,1.04,1.36))
+			_part("linen","pole",f,p+Vector3.UP*1.67,Vector3(1.42,.07,1.42))
+			_box("timber",f,p+Vector3.UP*.34,Vector3(1.36,.68,1.36),true)
+			for j in 4: _part("timber","pole",f,Vector3(w*.25+j*.24,1.21,-.4),Vector3(.075,2.42,.075))
+		"music":
+			_box("timber",f,Vector3(0,.15,-face*.28),Vector3(w*.66,.30,d*.43))
+			_box("vermillion",f,Vector3(0,.26,face*.15),Vector3(w*.69,.16,.22))
+			for side:float in [-1.,1.]:
+				_box("madder",f,Vector3(side*w*.28,1.83,-face+.31),Vector3(w*.21,2.50,.065))
+			var zither:=f.translated_local(Vector3(-.5,.53,-face*.33))
+			_box("ridge",zither,Vector3.ZERO,Vector3(2.14,.17,.51))
+			for j in 7: _box("linen",zither,Vector3(0,.099,-.17+j*.055),Vector3(1.96,.012,.013))
+			_part("madder","pole",f,Vector3(w*.21,.76,-face*.34),Vector3(.72,.72,.72))
+		"guesthouse":
+			# Public reception and accounts below, a screened guest gallery above.
+			_box("timber",f,Vector3(0,2.72,-.4),Vector3(w-.16,.24,d-.98))
+			_box("lime",f,Vector3(0,3.86,-1.65),Vector3(w-.53,2.12,d*.38))
+			for side:float in [-1.,1.]:
+				_lattice(f,side*w*.25,-1.62+d*.19,3.92,w*.30,.93)
+				_box("madder",f,Vector3(side*(w*.5-.67),1.75,face-.28),Vector3(.50,1.52,.06))
+				_part("clay","jar",f,Vector3(side*(w*.5-.86),2.22,face+.27),Vector3(.36,.46,.36))
+			for rail_y in [3.10,3.49]:
+				_box("timber",f,Vector3(0,rail_y,face-.98),Vector3(w-.60,.10,.11))
+			for j in 13:
+				_box("timber",f,Vector3((j/12.-.5)*(w-.8),3.13,face-.98),Vector3(.09,.8,.09))
+			var desk:=Vector3(w*.24,0,-.88)
+			_counter(f,desk,3.1)
+			for j in 3: _box("reed",f,desk+Vector3(-.76+j*.62,.966,0),Vector3(.47,.075,.35))
+			for j in 2: _box("timber",f,Vector3(-w*.29,.30,-.8+j*1.75),Vector3(2.65,.60,.51),true)
+		"workshop":
+			_counter(f,Vector3(-w*.22,0,-.60),3.65)
+			for j in 4: _box("timber",f,Vector3(w*.30,.15+j*.22,-.65),Vector3(1.03,.20,d*.55))
+			_part("timber","wheel",f.rotated_local(Vector3.FORWARD,.5*PI),Vector3(.61,-w*.29,1.),Vector3(1.20,.55,1.20))
+		"market":
+			for side:float in [-1.,1.]:
+				_counter(f,Vector3(side*w*.28,0,.6),3.1)
+			_pitch_pot(f,site)
+	_fittings.dress(parent,f,site,h,fixtures)
+
+func _dress_frontage(f:Transform3D,site:Dictionary,height:float)->void:
+	var face:float=site.size.y*.5
+	var width:float=site.size.x
+	var cloth:String={"market":"madder","tea":"indigo","workshop":"linen","music":"madder","guesthouse":"indigo"}[site.id]
+	for side:float in [-1.,1.]:
+		var at:=Vector3(side*width*.33,0.,face+.06)
+		if site.id in ["music","guesthouse"]:
+			_box("timber",f,at+Vector3(0,height-.74,.18),Vector3(2.34,.073,.09))
+			_box(cloth,f,at+Vector3(side*.57,height-1.66,.22),Vector3(.92,1.82,.04))
+		var edge:=Vector3(side*(width*.5-.52),0.,face+.32)
+		_pottery(f,edge,.73 if side<0. else .58)
+		if site.id in ["market","workshop"]:
+			_box("timber",f,edge+Vector3(-side*.70,.22,-.29),Vector3(.64,.45,.64))
+			_box("reed",f,edge+Vector3(-side*.70,.47,-.29),Vector3(.58,.066,.58))
+		var light_x:=side*(width*.5-.87)
+		_box("timber",f,Vector3(light_x,2.03,face+.19),Vector3(.24,.075,.40))
+		_beam("timber",f,Vector3(light_x,1.81,face+.015),Vector3(light_x,2.03,face+.36),.04,.04)
+	for i in 8:
+		var step:=Vector3((i-3.5)*.77,.009+float(i%3)*.004,face+.51+float(i%2)*.10)
+		_box("paving",f,step,Vector3(.73,.032,.65))
+
+func _pitch_pot(f:Transform3D,site:Dictionary)->void:
+	var at:=preload("res://atlas/city_leisure.gd").target_local(site)
+	var p:=Vector3(at.x,0.,at.y)
+	_box("paving",f,p+Vector3.UP*.07,Vector3(.89,.14,.82))
+	_shapes["pitch_pot"]=Fittings._turned([Vector2(.29,0.),Vector2(.29,.043),Vector2(.24,.08),
+		Vector2(.35,.14),Vector2(.45,.25),Vector2(.49,.37),Vector2(.47,.48),Vector2(.35,.58),
+		Vector2(.245,.65),Vector2(.215,.73),Vector2(.219,.93),Vector2(.267,.97),Vector2(.27,1.),
+		Vector2(.224,1.),Vector2(.192,.94),Vector2(.18,.73),Vector2(.14,.57),Vector2(.0,.43)])
+	_part("bronze","pitch_pot",f,p+Vector3.UP*.13,Vector3(.46,.67,.46))
+	_part("iron","pole",f,p+Vector3.UP*.471,Vector3(.13,.014,.13))
+	for side:float in [-1.,1.]:
+		var loop:=f.translated_local(p+Vector3(side*.163,.59,0)).rotated_local(Vector3.RIGHT,PI*.5)
+		_part("bronze","wheel",loop,Vector3.ZERO,Vector3(.138,.12,.171))
+
+func _counter(f:Transform3D,p:Vector3,width:float)->void:
+	_box("timber",f,p+Vector3.UP*.84,Vector3(width,.15,.90),true)
+	for side:float in [-1.,1.]:
+		var x:=side*(width*.5-.17)
+		for depth:float in [-.31,.31]:
+			_box("timber",f,p+Vector3(x,.39,depth),Vector3(.143,.78,.15))
+		_box("timber",f,p+Vector3(x,.27,0.),Vector3(.094,.101,.68))
+		_box("timber",f,p+Vector3(0,.693,side*.32),Vector3(width-.26,.16,.10))
+	_box("timber",f,p+Vector3(0,.252,-.30),Vector3(width-.15,.068,.088))
+
 func _wall(f:Transform3D,length_m:float)->void:
 	var stages=6
 	for i in stages:
@@ -274,22 +508,45 @@ func _wall(f:Transform3D,length_m:float)->void:
 	_collision(f,Vector3(0,2.52,0),Vector3(length_m,5.04,3.6))
 	_box("stone",f,Vector3(0,.35,0),Vector3(length_m+.05,.70,4.45))
 	_box("earth",f,Vector3(0,5.23,1.18),Vector3(length_m,.48,.54))
+	_box("earth",f,Vector3(0,5.12,-1.19),Vector3(length_m,.30,.49))
+	_box("ridge",f,Vector3(0,5.30,-1.19),Vector3(length_m,.10,.55))
 	var count=maxi(1,floori(length_m/2.15))
 	for i in count:
 		var x=(float(i)+.5)*length_m/count-length_m*.5
 		_box("earth",f,Vector3(x,5.74,1.18),Vector3(1.18,.63,.57))
+	var platforms:=floori(length_m/380.)
+	for i in platforms:
+		var x:=(float(i+1)/float(platforms+1)-.5)*length_m
+		var tower:=f.translated_local(Vector3(x,0.,1.35))
+		_box("earth",tower,Vector3(0,2.81,0),Vector3(6.05,5.62,3.85),true)
+		_box("stone",tower,Vector3(0,.33,0),Vector3(6.31,.66,4.10))
+		_hall(tower.translated_local(Vector3.UP*5.60),4.8,3.0,2.08,false,false)
 
-func _fortifications()->void:
-	for side in [-1.,1.]:
-		_wall(_frame(side*33.95,0,45),60.7)
-		_wall(_frame(side*64.2,0,0,-side*PI*.5),90.)
-	_wall(_frame(0,0,-45,PI),128.)
-	for x in [-63.,63.]:
-		for z in [-44.,44.]:
+func _fortifications(parent:Node3D,layout:Dictionary,town_name:String)->void:
+	var bounds:Rect2=layout.bounds
+	var low:=bounds.position
+	var high:=bounds.end
+	for edge in ["south","north","west","east"]:
+		var doorway:Vector2=layout.gates[edge]
+		var horizontal:bool=edge=="south" or edge=="north"
+		var along:=Vector2.RIGHT if horizontal else Vector2.DOWN
+		var start:=low.x if horizontal else low.y
+		var finish:=high.x if horizontal else high.y
+		var centre:=doorway.dot(along)
+		var facing:float={"south":0.,"north":PI,"west":-PI*.5,"east":PI*.5}[edge]
+		for limits in [Vector2(start,centre-3.66),Vector2(centre+3.66,finish)]:
+			var midpoint:Vector2=doorway+along*((limits.x+limits.y)*.5-centre)
+			_wall(_frame(midpoint.x,0.,midpoint.y,facing),limits.y-limits.x)
+		var gate:=_frame(doorway.x,0.,doorway.y,facing)
+		_gatehouse(gate,edge=="south")
+		var name:String={"south":town_name,"north":"北门","west":"西门","east":"东门"}[edge]
+		_inscription(parent,gate*Vector3(0,5.26,2.96),name,facing)
+	for x in [low.x,high.x]:
+		for z in [low.y,high.y]:
 			var f=_frame(x,0,z)
 			_box("earth",f,Vector3(0,3.17,0),Vector3(6.5,6.34,6.5),true)
 			_hall(f.translated_local(Vector3(0,6.32,0)),4.5,3.7,2.55,true,false)
-	var gate=_frame(0,0,45)
+func _gatehouse(gate:Transform3D,ceremonial:bool)->void:
 	for side in [-1.,1.]:
 		_box("stone",gate,Vector3(side*4.78,2.52,0),Vector3(2.26,5.04,5.64),true)
 		_box("timber",gate,Vector3(side*3.72,2.30,.15),Vector3(.30,4.60,4.20))
@@ -297,6 +554,8 @@ func _fortifications()->void:
 		for stud_z in [-2.1,-1.4,-.7]:
 			for stud_y in [.85,2.2,3.55]:
 				_part("grain","jar",gate,Vector3(side*3.77,stud_y,stud_z),Vector3(.1,.13,.13))
+		_box("timber",gate,Vector3(side*5.3,5.91,2.91),Vector3(1.18,.078,.10))
+		_box("madder",gate,Vector3(side*5.3,5.14,2.96),Vector3(.72,1.49,.044))
 	# Overhead crossbeams leave a clear 7 m opening at street level.
 	_box("timber",gate,Vector3(0,4.93,0),Vector3(13.7,.52,5.45),true)
 	# Two overlapping eave levels shelter the bridge and the sentries above.
@@ -315,6 +574,7 @@ func _fortifications()->void:
 		_box("vermillion",f,Vector3(0,5.66,.31),Vector3(.57,.19,.62))
 		_box("timber",f,Vector3(0,5.84,.49),Vector3(.75,.18,.75))
 	_box("timber",gate,Vector3(0,5.15,2.80),Vector3(14.4,.21,.32))
+	if not ceremonial: return
 	for side in [-1.,1.]:
 		var que=gate.translated_local(Vector3(side*9.35,0,4.9))
 		_box("stone",que,Vector3(0,.32,0),Vector3(3.05,.64,2.85),true)
@@ -426,8 +686,7 @@ func _market(stalls_per_side:int)->void:
 			for col in [-1.,1.]:
 				_box("timber",f,Vector3(col*1.75,1.28,-.8),Vector3(.13,2.56,.13),true)
 				_box("timber",f,Vector3(col*1.75,1.14,1.0),Vector3(.13,2.28,.13),true)
-			_beam(fabric,f,Vector3(0,2.56,-1.12),Vector3(0,2.25,1.26),4.15,.06)
-			_box(fabric,f,Vector3(0,2.15,1.23),Vector3(4.15,.21,.05))
+			_cloth_span(f,fabric,Vector3.ZERO,4.15,true)
 			_box("timber",f,Vector3(0,.75,.38),Vector3(3.32,.16,1.06),true)
 			for col in [-1.,1.]:
 				_box("timber",f,Vector3(col*1.32,.36,.40),Vector3(.18,.72,.68))
@@ -435,12 +694,78 @@ func _market(stalls_per_side:int)->void:
 			_box("timber",post,Vector3(0,1.64,0),Vector3(.08,3.28,.08))
 			_box("timber",post,Vector3(.36,3.18,0),Vector3(.83,.07,.07))
 			_box(fabric,post,Vector3(.42,2.71,0),Vector3(.55,.88,.035))
+			if side>0. and i==0:
+				# A bolt lies across the counter with its loose end down the front.
+				for j in 4:
+					var dye:String=["blue_bolt","red_bolt","flax_bolt","blue_bolt"][j]
+					var roll:=f.translated_local(Vector3(-1.14+j*.74,.94,.36))
+					roll=roll.rotated_local(Vector3.BACK,.5*PI)
+					_part(dye,"pole",roll,Vector3.ZERO,Vector3(.24,.64,.24))
+					_part("timber","pole",roll,Vector3.ZERO,Vector3(.053,.69,.053))
+					_cloth_span(f,dye,Vector3(-1.14+j*.74,0,0),.625,false)
+				continue
 			for j in 4:
 				var p=Vector3(-1.14+j*.74,.84,.42)
-				if i%3==0: _pottery(f,p,.48+float(j%2)*.12)
+				_fittings.street_wares(self,f,p,i%3)
+
+func _cloth_span(frame:Transform3D,dye:String,offset:Vector3,width:float,canopy:bool)->void:
+	var tool:=_surface_for(dye)
+	# A continuous sheet rests on the board before curving over its edge.
+	var profile:PackedVector2Array=PackedVector2Array([Vector2(.846,.35),Vector2(.850,.58),
+		Vector2(.851,.82),Vector2(.847,.905),Vector2(.83,.925),Vector2(.79,.931),Vector2(.66,.942),Vector2(.45,.957)])
+	if canopy:
+		profile=PackedVector2Array([Vector2(2.58,-1.12),Vector2(2.47,-.66),Vector2(2.39,-.18),
+			Vector2(2.34,.30),Vector2(2.30,.78),Vector2(2.28,1.18),Vector2(2.26,1.25),Vector2(2.08,1.26)])
+	var steps:=20
+	for row in range(profile.size()-1):
+		for col in steps:
+			var points:PackedVector3Array=[]
+			var uvs:PackedVector2Array=[]
+			for corner in [Vector2i(0,0),Vector2i(1,0),Vector2i(0,1),Vector2i(1,1)]:
+				var r:int=row+corner.y
+				var u:float=float(col+corner.x)/steps
+				var v:float=float(r)/(profile.size()-1)
+				var pleat:=cos(24.*u+v*1.8)+.53*sin(41.*u-v)
+				var y:=profile[r].x
+				var z:=profile[r].y
+				if canopy:
+					y-=.22*sin(PI*u)*(.63+.37*sin(v*PI))
+					y+=.035*pleat
+					z+=.024*pleat*v
 				else:
-					_part("reed","pole",f,p+Vector3.UP*.09,Vector3(.60,.18,.53))
-					_part("grain" if i%3==1 else "leaf","jar",f,p+Vector3.UP*.23,Vector3(.54,.24,.48))
+					z+=.011*pleat*smoothstep(.5,1.,v)
+					y+=.005*pleat+.024*sin(4.2*u+offset.x)*v*v
+				points.append(frame*(offset+Vector3((u-.5)*width,y,z)))
+				uvs.append(Vector2(u,v))
+			_tri(tool,points[0],points[1],points[2],uvs[0],uvs[1],uvs[2])
+			_tri(tool,points[1],points[3],points[2],uvs[1],uvs[3],uvs[2])
+
+func _loom(f:Transform3D)->void:
+	# The warp descends from the rear beam to the growing cloth at the seat.
+	for side in [-1.,1.]:
+		var x:float=side*.61
+		_beam("timber",f,Vector3(x,.12,-.83),Vector3(x,1.40,-.90),.074,.091)
+		_beam("timber",f,Vector3(x,.09,.82),Vector3(x,.77,.82),.084,.092)
+		_beam("timber",f,Vector3(x,.23,-.84),Vector3(x,.23,.84),.088,.082)
+		_beam("timber",f,Vector3(x,1.21,-.86),Vector3(x,.72,.84),.082,.070)
+		_box("timber",f,Vector3(x, .42,1.21),Vector3(.095,.84,.11))
+	for axis in [Vector3(0,1.37,-.86),Vector3(0,.76,.82)]:
+		var beam:=f.translated_local(axis)
+		beam=beam.rotated_local(Vector3.BACK,PI*.5)
+		_part("timber","pole",beam,Vector3.ZERO,Vector3(.11,1.46,.11))
+		_part("linen","pole",beam,Vector3.ZERO,Vector3(.15,.91,.15))
+	for thread in 42:
+		var x:=lerpf(-.45,.45,thread/41.)
+		_beam("linen" if thread%9>1 else "indigo",f,Vector3(x,1.43,-.86),Vector3(x,.94,.41),.006,.006)
+	_beam("linen",f,Vector3(0,.94,.41),Vector3(0,.828,.82),.92,.018)
+	for z in [-.20,-.10]:
+		_box("timber",f,Vector3(0,1.22,z),Vector3(1.09,.037,.037))
+		_box("timber",f,Vector3(0,1.00,z),Vector3(1.09,.032,.032))
+		for i in 16:
+			_box("reed",f,Vector3(-.45+i*.06,1.11,z),Vector3(.006,.22,.006))
+	_beam("timber",f,Vector3(-.20,.965,.44),Vector3(.16,.964,.52),.038,.033)
+	_box("timber",f,Vector3(0,.45,1.21),Vector3(1.35,.080,.34),true)
+	_collision(f,Vector3(0,.56,0),Vector3(1.32,1.12,1.72))
 
 
 
@@ -466,12 +791,13 @@ func _cart(f:Transform3D)->void:
 
 
 
-func _outer_villages(land,rank:int)->void:
+func _outer_villages(land,rank:int,layout:Dictionary)->void:
 	# Ferry landing, south-road farms, and outlying settlements share the
 	# county's timber construction, but follow the relief of their own site.
 	var sites=[Vector2(land.river_x(-65.)-88.,-65.),Vector2(-31.,392.),
 		Vector2(30.,780.),Vector2(-620.,330.),Vector2(920.,-290.),Vector2(-960.,-430.),Vector2(45.,-1350.)]
 	for site in sites:
+		if layout.walled and layout.bounds.grow(65.).has_point(site): continue
 		var count=_rng.randi_range(2,3) + floori(rank*.4)
 		for row in 2:
 			for col in count:
