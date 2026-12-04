@@ -203,6 +203,10 @@ static func present(parent:Node3D, ground, records:Array[Dictionary], elapsed:fl
 	var eye := Vector2.INF
 	if camera != null: eye = Vector2(camera.position.x,camera.position.z)
 	for record in records:
+		if record.get("dead", false):
+			if record.get("body", null):
+				record.body.visible = false
+			continue
 		var home:Vector3 = record.home
 		var home_xz := Vector2(home.x,home.z)
 		if camera != null and eye.distance_squared_to(origin+home_xz)>320.*320.:

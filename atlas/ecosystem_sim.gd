@@ -46,7 +46,7 @@ var habitat := {"grass": 1.0, "browse": 1.0, "cover": 0.45, "water": 1.0, "ice":
 var ledger := {} # id -> {begin, births, deaths, immigrated, emigrated, end}
 var carcasses: Array[Dictionary] = []
 var hunt := {}
-var last_hour := -1.0
+var last_hour_slot := -1
 var last_term := -1
 var rng := RandomNumberGenerator.new()
 var wind_favors_prey := false
@@ -58,7 +58,7 @@ func reset(site: Dictionary, seed_value: int) -> void:
 	ledger.clear()
 	carcasses.clear()
 	hunt.clear()
-	last_hour = -1.0
+	last_hour_slot = -1
 	last_term = -1
 	wind_favors_prey = false
 
@@ -73,6 +73,8 @@ func ensure_ledger(id: String, count: int) -> void:
 func sync_from_records(records: Array) -> void:
 	var counts := {}
 	for record in records:
+		if record.get("dead", false):
+			continue
 		if not record.get("body", null) or not record.body.visible:
 			continue
 		var id: String = record.id
@@ -95,13 +97,16 @@ func tick(records: Array, hour: float, term: int, dt: float) -> void:
 	sync_from_records(records)
 	_update_habitat(term, dt)
 	_forage(records, dt)
-	if hour != last_hour:
-		_hourly(records, hour, term)
-		last_hour = hour
+	# Advance hunt/forage events once per clock hour, not every float tick.
+	var hour_slot := int(floor(hour)) % 24
+	if hour_slot != last_hour_slot:
+		_hourly(records, float(hour_slot), term)
+		last_hour_slot = hour_slot
 	if term != last_term:
 		_seasonal(records, term)
 		last_term = term
 	_decompose(dt)
+	feed_scavengers(records, dt)
 	_balance_ledger()
 
 func _update_habitat(term: int, dt: float) -> void:
@@ -115,6 +120,8 @@ func _update_habitat(term: int, dt: float) -> void:
 
 func _forage(records: Array, dt: float) -> void:
 	for record in records:
+		if record.get("dead", false):
+			continue
 		if not record.get("body", null) or not record.body.visible:
 			continue
 		var id: String = record.id
@@ -154,6 +161,8 @@ func _try_start_hunt(records: Array, hour: float) -> void:
 	var predators: Array = []
 	var prey: Array = []
 	for record in records:
+		if record.get("dead", false):
+			continue
 		if not record.get("body", null) or not record.body.visible:
 			continue
 		if PREDATION.has(record.id):
@@ -247,13 +256,16 @@ func _register_kill(records: Array) -> void:
 	for record in records:
 		if removed:
 			break
+		if record.get("dead", false):
+			continue
 		if record.id != prey_id or not record.get("body", null):
 			continue
 		var prey_ref: WeakRef = hunt.get("prey_ref", null)
 		if prey_ref != null and prey_ref.get_ref() != null and record.body != prey_ref.get_ref():
 			continue
-		record.body.visible = false
+		record.dead = true
 		record.condition = 0.0
+		record.body.visible = false
 		removed = true
 		ensure_ledger(prey_id, 1)
 		ledger[prey_id].deaths += 1
@@ -300,18 +312,20 @@ func _decompose(dt: float) -> void:
 			kept.append(carcass)
 	carcasses = kept
 
-func feed_scavengers(records: Array) -> void:
+func feed_scavengers(records: Array, dt: float = 1.0) -> void:
 	if carcasses.is_empty():
 		return
 	for carcass in carcasses:
 		for record in records:
 			if float(carcass.edible) <= 0.0:
 				break
+			if record.get("dead", false):
+				continue
 			if not SCAVENGERS.has(record.id):
 				continue
 			if not record.get("body", null) or not record.body.visible:
 				continue
-			var take: float = 0.08 * float(SCAVENGERS[record.id])
+			var take: float = 0.04 * float(SCAVENGERS[record.id]) * dt
 			carcass.edible = maxf(0.0, float(carcass.edible) - take)
 			if not carcass.eaten_by.has(record.id):
 				carcass.eaten_by.append(record.id)

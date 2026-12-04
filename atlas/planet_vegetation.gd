@@ -171,7 +171,6 @@ func _tick_ecology(land, term:int, hour:float, dt:float) -> void:
 		ecology_site_id = site_id
 		ecology.reset(site, hash(site_id))
 	ecology.tick(records, hour, term, dt)
-	ecology.feed_scavengers(records)
 
 func observation_extra(kind: String) -> String:
 	if ecology_site_id == "" or ecology.chapter.is_empty():

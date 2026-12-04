@@ -96,6 +96,22 @@ func check_ecology_sim() -> void:
 	sim.ledger.buffalo.emigrated = 1
 	sim._balance_ledger()
 	check(int(sim.ledger.buffalo.end) == 10, "Ledger end equals begin+births-deaths-emigrated")
+	# Hour slots must be discrete: many fractional hours in the same clock hour advance once.
+	sim.reset({"id":"serengeti","species":["buffalo","lion","hyena"]}, 9)
+	sim.habitat.cover = 0.55
+	var body := Node3D.new()
+	var records: Array = [{"id":"lion","body":body,"condition":1.0,"energy":1.0,"age_stage":"adult"},
+		{"id":"buffalo","body":body,"condition":0.5,"energy":1.0,"age_stage":"juvenile","dead":false}]
+	sim.tick(records, 18.1, 10, 0.016)
+	var stage_after_first = str(sim.hunt.get("stage", ""))
+	sim.tick(records, 18.7, 10, 0.016)
+	check(str(sim.hunt.get("stage", "")) == stage_after_first,
+		"Fractional hours inside the same clock hour must not advance hunt stages")
+	sim.tick(records, 19.0, 10, 0.016)
+	if stage_after_first != "":
+		check(str(sim.hunt.get("stage", "")) != stage_after_first,
+			"Crossing into the next clock hour should advance the hunt")
+	body.free()
 
 func check_chapter_pool_rotation() -> void:
 	var saguaro := Chapters.site_by_place("萨瓜罗仙人掌林")

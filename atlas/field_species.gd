@@ -530,6 +530,10 @@ static func in_season(id:String,term:int) -> bool:
 	return true
 
 static func animate(record:Dictionary, time:float, term:int, hour:float, rain:float) -> void:
+	if record.get("dead", false):
+		if record.get("body", null):
+			record.body.visible = false
+		return
 	var k:String = record.id
 	var body:Node3D = record.body
 	var home:Vector3 = record.home
