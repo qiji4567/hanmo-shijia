@@ -170,11 +170,11 @@ static func kneading(person:Array,direction:Vector2,board_y:float,press:float,sl
 static func skin_section(st:SurfaceTool,start:Vector3,direction:Vector3,reach:float,radii:Array)->void:
 	var x_axis:=Vector3(-direction.y,direction.x,0.).normalized()
 	for row in range(radii.size()-1):
-		for j in 16:
+		for j in 28:
 			for k:int in [0,2,1,1,2,3]:
 				var index:=row+(k>>1)
 				var ring:Vector3=radii[index]
-				var a:float=TAU*(j+k%2)/16.
+				var a:float=TAU*(j+k%2)/28.
 				var center:=start+direction*reach*ring.y
 				st.add_vertex(center+x_axis*cos(a)*ring.x+Vector3.BACK*sin(a)*ring.z)
 
