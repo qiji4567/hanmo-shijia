@@ -14,6 +14,7 @@ const Land = preload("res://atlas/country_land.gd")
 const Settlements = preload("res://atlas/country_settlement.gd")
 const Ecology = preload("res://atlas/country_ecology.gd")
 const FieldSpecies = preload("res://atlas/field_species.gd")
+const Ecosystem = preload("res://atlas/ecosystem_chapters.gd")
 const WorldWeather = preload("res://atlas/world_weather.gd")
 const Constellations = preload("res://atlas/constellation_view.gd")
 const Life = preload("res://atlas/country_life.gd")
@@ -201,9 +202,16 @@ func update_help() -> void:
 		var entry:Array = FieldSpecies.ENTRIES[observed_kind]
 		var population := ""
 		if observed_population>0:
-			var fish:bool = observed_kind=="fish" or FieldSpecies.Fauna.ANIMALS.get(observed_kind,{}).get("form")=="fish"
+			var fish:bool = observed_kind=="fish" or FieldSpecies.Fauna.ANIMALS.get(observed_kind,{}).get("form") in ["fish","shrimp"]
 			population = "　·　%s %d %s" % ["眼前族群" if observed_population>1 else "独行",observed_population,"尾" if fish else "只"]
+		var term := int(weather.get("term_index", last_season*6+3))
+		var map:Vector2 = land.to_map(target)
+		var lonlat := Vector2(wrapf(103.+map.x/2.8,-180.,180.),34.-map.y/2.4)
+		var site:Dictionary = Ecosystem.site_near(lonlat, 3.0)
+		var note := Ecosystem.observation_lines(observed_kind, term, site)
 		help.text = "%s%s\n%s" % [entry[0],population,entry[1]]
+		if note != "":
+			help.text += "\n"+note
 	wildlife_button.text = "观察下一种" if observed != null else "观察生物"
 	dive_button.visible=diving or (not on_foot and view_radius>15.)
 	dive_button.text="停止俯冲" if diving else "俯冲"
@@ -316,8 +324,13 @@ func collect_wildlife(candidates:Dictionary) -> void:
 
 func add_specimens(candidates:Dictionary,specimens:Array[Dictionary]) -> void:
 	for specimen in specimens:
-		if specimen.body.visible:
-			add_candidate(candidates,specimen.id,specimen.body,specimen.population,specimen.spread)
+		if specimen.get("dead", false) or not specimen.body.visible:
+			continue
+		var living := 0
+		for peer in specimens:
+			if peer.id == specimen.id and not peer.get("dead", false) and peer.body.visible:
+				living += 1
+		add_candidate(candidates,specimen.id,specimen.body,living if living>0 else specimen.population,specimen.spread)
 
 func add_candidate(candidates:Dictionary,kind:String,subject:Node3D,population:int,spread:float,school:Array=[]) -> void:
 	var p := subject.global_position

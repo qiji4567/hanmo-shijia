@@ -7,6 +7,7 @@ const REGIONS := [
 	["秦岭山林",108.3,33.8,"woodland"], ["淮北田野",116.4,33.6,"plain"],
 	["洞庭水岸",112.8,29.3,"shore"], ["太湖水面",120.1,31.2,"fresh"],
 	["黄海海域",123.8,35.6,"sea"],
+	["东北虎豹林区",131.15,43.55,"woodland"],
 ]
 var points:Array[Vector3] = []
 var titles:Array[String] = []

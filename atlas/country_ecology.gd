@@ -252,18 +252,32 @@ func place_specimens(stations:Dictionary) -> void:
 	if ground.has_method("to_map"):
 		var map:Vector2 = ground.to_map(Vector2(position.x,position.z))
 		lonlat = Vector2(103.+map.x/2.8,34.-map.y/2.4)
+	var chapter := {}
+	if lonlat.is_finite():
+		chapter = preload("res://atlas/ecosystem_chapters.gd").site_near(lonlat, 2.5)
 	for biome in stations:
 		var sites:Array = stations[biome]
 		sites.sort_custom(near_origin)
 		var pool:Array = FieldSpecies.POOLS[biome].duplicate()
 		if lonlat.is_finite():
 			pool = pool.filter(func(id:String): return Populations.in_range(id,lonlat))
+		# Named ecosystem chapters keep their food-web species near the front of the budget.
+		if not chapter.is_empty():
+			var preferred: Array = []
+			var rest: Array = []
+			for id in pool:
+				if id in chapter.species:
+					preferred.append(id)
+				else:
+					rest.append(id)
+			pool = preferred + rest
 		var budget := mini(pool.size(),ceili(sites.size()/12.)+2)
-		for i in range(pool.size()-1,0,-1):
-			var j := rng.randi_range(0,i)
-			var id:String = pool[j]
-			pool[j] = pool[i]
-			pool[i] = id
+		if chapter.is_empty() or preferred_count(pool, chapter) == 0:
+			for i in range(pool.size()-1,0,-1):
+				var j := rng.randi_range(0,i)
+				var id:String = pool[j]
+				pool[j] = pool[i]
+				pool[i] = id
 		var next_site := 0
 		for i in budget:
 			for attempt in mini(3,sites.size()-next_site):
@@ -272,6 +286,13 @@ func place_specimens(stations:Dictionary) -> void:
 				if records.is_empty(): continue
 				specimens.append_array(records)
 				break
+
+func preferred_count(pool:Array, chapter:Dictionary) -> int:
+	var n := 0
+	for id in pool:
+		if id in chapter.species:
+			n += 1
+	return n
 
 func near_origin(a:Vector2,b:Vector2) -> bool:
 	return a.length_squared() < b.length_squared()

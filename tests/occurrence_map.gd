@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Sites = preload("res://atlas/field_sites.gd")
 var failed := false
 func check(ok:bool,message:String):
 	if not ok:
@@ -62,6 +63,6 @@ func run() -> void:
 	escape.pressed=true
 	escape.keycode=KEY_ESCAPE
 	a._input(escape)
-	check(not panel.visible and a.showing_habitats and a.field_picker.item_count==8,"Closing modern records should restore seven playable sites")
+	check(not panel.visible and a.showing_habitats and a.field_picker.item_count==Sites.REGIONS.size()+1,"Closing modern records should restore playable habitat sites")
 	if not failed: print("PASS offline GBIF map, filtering, aggregation, provenance, pagination and atlas location")
 	quit(int(failed))

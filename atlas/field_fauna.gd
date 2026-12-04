@@ -64,6 +64,67 @@ const ANIMALS := {
 	"muskox": {"form":"bovid","size":Vector2i(4,8),"spacing":2.5,"scale":0.95,"tint":Color("#4d423a")},
 	"petrel": {"form":"bird","size":Vector2i(3,7),"spacing":1.8,"scale":1.0,"tint":Color("#716758")},
 	"crab": {"form":"crab","size":Vector2i(2,5),"spacing":0.52,"scale":1.0,"tint":Color("#777357")},
+	"deer": {"form":"hoof","size":Vector2i(3,6),"spacing":2.4,"scale":1.0,"tint":Color("#a87a4e")},
+	"buffalo": {"form":"bovid","size":Vector2i(5,9),"spacing":3.4,"scale":1.28,"tint":Color("#4a4540")},
+	"thomson_gazelle": {"form":"hoof","size":Vector2i(4,8),"spacing":2.1,"scale":0.72,"tint":Color("#c2a46d")},
+	"lion": {"form":"felid","size":Vector2i(3,6),"spacing":2.4,"scale":1.35,"tint":Color("#c49a55")},
+	"hyena": {"form":"felid","size":Vector2i(3,7),"spacing":2.0,"scale":1.05,"tint":Color("#9a8a6e")},
+	"gaur": {"form":"bovid","size":Vector2i(3,7),"spacing":3.3,"scale":1.42,"tint":Color("#3d3a36")},
+	"tiger": {"form":"felid","size":Vector2i(1,2),"spacing":3.2,"scale":1.4,"tint":Color("#c8672e")},
+	"dhole": {"form":"felid","size":Vector2i(4,8),"spacing":1.7,"scale":0.92,"tint":Color("#b56b3a")},
+	"amur_tiger": {"form":"felid","size":Vector2i(1,2),"spacing":3.4,"scale":1.45,"tint":Color("#c86b35")},
+	"amur_leopard": {"form":"felid","size":Vector2i(1,2),"spacing":2.8,"scale":1.05,"tint":Color("#c28a4c")},
+	"siberian_roe": {"form":"hoof","size":Vector2i(1,3),"spacing":1.9,"scale":0.82,"tint":Color("#8f7355")},
+	"elk": {"form":"hoof","size":Vector2i(4,8),"spacing":3.0,"scale":1.28,"tint":Color("#8a6b4a")},
+	"wolf": {"form":"felid","size":Vector2i(4,7),"spacing":2.2,"scale":1.12,"tint":Color("#7a756c")},
+	"raven": {"form":"bird","size":Vector2i(2,5),"spacing":1.4,"scale":0.85,"tint":Color("#2d2c2b")},
+	"coyote": {"form":"felid","size":Vector2i(1,3),"spacing":1.8,"scale":0.95,"tint":Color("#a88962")},
+	"sockeye": {"form":"fish","size":Vector2i(8,14),"spacing":0.28,"scale":1.05,"tint":Color("#b45a4a")},
+	"brown_bear": {"form":"bovid","size":Vector2i(1,3),"spacing":3.6,"scale":1.2,"tint":Color("#6b4a32")},
+	"bald_eagle": {"form":"bird","size":Vector2i(1,3),"spacing":2.4,"scale":1.35,"tint":Color("#6e6558")},
+	"agouti": {"form":"hopper","size":Vector2i(1,2),"spacing":1.1,"scale":0.7,"tint":Color("#7a5a3d")},
+	"howler": {"form":"primate","size":Vector2i(4,8),"spacing":1.6,"scale":1.05,"tint":Color("#4a433c")},
+	"ocelot": {"form":"felid","size":Vector2i(1,2),"spacing":1.8,"scale":0.78,"tint":Color("#c9a05a")},
+	"jaguar": {"form":"felid","size":Vector2i(1,2),"spacing":3.0,"scale":1.38,"tint":Color("#c9923c")},
+	"caiman": {"form":"crocodilian","size":Vector2i(1,3),"spacing":2.2,"scale":1.15,"tint":Color("#5d6a4e")},
+	"jabiru": {"form":"wading_bird","size":Vector2i(1,3),"spacing":2.6,"scale":1.55,"tint":Color("#e8e2d4")},
+	"kelp": {"form":"flora","size":Vector2i(3,6),"spacing":1.4,"scale":1.0,"tint":Color("#3f6a4a")},
+	"urchin": {"form":"crab","size":Vector2i(4,8),"spacing":0.35,"scale":0.45,"tint":Color("#6b3d74")},
+	"sea_otter": {"form":"otter","size":Vector2i(1,3),"spacing":1.6,"scale":1.0,"tint":Color("#6a4e3a")},
+	"ringed_seal": {"form":"seal","size":Vector2i(1,3),"spacing":2.0,"scale":1.1,"tint":Color("#7d8488")},
+	"polar_bear": {"form":"bovid","size":Vector2i(1,2),"spacing":3.8,"scale":1.45,"tint":Color("#e8e4d8")},
+	"arctic_fox": {"form":"felid","size":Vector2i(1,2),"spacing":1.5,"scale":0.7,"tint":Color("#d7d2c4")},
+	"longnose_bat": {"form":"bird","size":Vector2i(2,5),"spacing":0.9,"scale":0.42,"tint":Color("#6b5a48")},
+	"cottontail": {"form":"hopper","size":Vector2i(1,2),"spacing":1.0,"scale":0.55,"tint":Color("#b9a588")},
+	"cactus_wren": {"form":"bird","size":Vector2i(1,3),"spacing":1.1,"scale":0.5,"tint":Color("#9b8160")},
+	"gila_woodpecker": {"form":"bird","size":Vector2i(1,2),"spacing":1.3,"scale":0.62,"tint":Color("#8a7a58")},
+	"giraffe": {"form":"camelid","size":Vector2i(2,5),"spacing":4.2,"scale":1.55,"tint":Color("#c4a46a")},
+	"cheetah": {"form":"felid","size":Vector2i(1,2),"spacing":2.6,"scale":1.15,"tint":Color("#d2a45a")},
+	"warthog": {"form":"hoof","size":Vector2i(2,5),"spacing":1.8,"scale":0.7,"tint":Color("#6e5a48")},
+	"vulture": {"form":"bird","size":Vector2i(2,5),"spacing":2.0,"scale":1.2,"tint":Color("#6a6258")},
+	"sambar": {"form":"hoof","size":Vector2i(2,5),"spacing":2.8,"scale":1.18,"tint":Color("#6b4e3a")},
+	"langur": {"form":"primate","size":Vector2i(4,8),"spacing":1.4,"scale":0.95,"tint":Color("#8a8478")},
+	"sloth_bear": {"form":"bovid","size":Vector2i(1,2),"spacing":3.0,"scale":1.05,"tint":Color("#3a322c")},
+	"black_bear": {"form":"bovid","size":Vector2i(1,2),"spacing":3.2,"scale":1.1,"tint":Color("#2c2824")},
+	"sable": {"form":"crawler","size":Vector2i(1,2),"spacing":1.2,"scale":0.55,"tint":Color("#5a4030")},
+	"river_otter": {"form":"otter","size":Vector2i(1,3),"spacing":1.7,"scale":0.95,"tint":Color("#5a4a3c")},
+	"vole": {"form":"hopper","size":Vector2i(3,7),"spacing":0.4,"scale":0.28,"tint":Color("#7a6a55")},
+	"beaver": {"form":"crawler","size":Vector2i(1,3),"spacing":1.6,"scale":0.9,"tint":Color("#6a513c")},
+	"rainbow_trout": {"form":"fish","size":Vector2i(5,10),"spacing":0.4,"scale":0.95,"tint":Color("#6a8a7a")},
+	"osprey": {"form":"bird","size":Vector2i(1,2),"spacing":2.2,"scale":1.15,"tint":Color("#8a8680")},
+	"fruit_bat": {"form":"bird","size":Vector2i(3,7),"spacing":1.0,"scale":0.55,"tint":Color("#4a4038")},
+	"peccary": {"form":"hoof","size":Vector2i(3,6),"spacing":1.6,"scale":0.75,"tint":Color("#5a4a40")},
+	"marsh_deer": {"form":"hoof","size":Vector2i(2,5),"spacing":2.4,"scale":1.05,"tint":Color("#a88860")},
+	"giant_otter": {"form":"otter","size":Vector2i(2,5),"spacing":2.0,"scale":1.25,"tint":Color("#5a4030")},
+	"pacu": {"form":"fish","size":Vector2i(4,8),"spacing":0.5,"scale":1.2,"tint":Color("#6a7060")},
+	"abalone": {"form":"crab","size":Vector2i(3,6),"spacing":0.4,"scale":0.5,"tint":Color("#8a6a58")},
+	"wolf_eel": {"form":"fish","size":Vector2i(1,2),"spacing":1.2,"scale":1.3,"tint":Color("#4a5560")},
+	"bearded_seal": {"form":"seal","size":Vector2i(1,2),"spacing":2.4,"scale":1.25,"tint":Color("#8a8580")},
+	"little_auk": {"form":"bird","size":Vector2i(5,10),"spacing":0.7,"scale":0.4,"tint":Color("#3a3a3c")},
+	"ptarmigan": {"form":"land_bird","size":Vector2i(2,5),"spacing":1.1,"scale":0.7,"tint":Color("#d8d2c4")},
+	"whitewing_dove": {"form":"bird","size":Vector2i(2,5),"spacing":1.2,"scale":0.65,"tint":Color("#b8b0a0")},
+	"elf_owl": {"form":"bird","size":Vector2i(1,2),"spacing":1.0,"scale":0.38,"tint":Color("#8a7a60")},
+	"harris_hawk": {"form":"bird","size":Vector2i(1,3),"spacing":2.0,"scale":1.05,"tint":Color("#7a4a30")},
 }
 
 static func mesh(id:String, wing:int = 0) -> ArrayMesh:
@@ -78,6 +139,12 @@ static func mesh(id:String, wing:int = 0) -> ArrayMesh:
 			swimmer(b,id,tint)
 		"frog", "crab":
 			bank_animal(b,profile.form,tint)
+		"crocodilian":
+			crocodilian(b,tint)
+		"seal", "otter":
+			marine_mammal(b,profile.form,tint)
+		"flora":
+			kelp_frond(b,tint)
 		_:
 			mammal(b,id,profile.form,tint)
 	return b.finish()
@@ -102,6 +169,52 @@ static func flight_feather(b,base:Vector3,tip:Vector3,width:float,tint:Color)->v
 		last=centre
 		left=l
 		right=r
+
+static func crocodilian(b, tint:Color) -> void:
+	var dark := tint.darkened(.35)
+	b.loft([Vector4(-.42,.06,.04,.03),Vector4(-.18,.08,.09,.07),
+		Vector4(.08,.09,.11,.08),Vector4(.34,.08,.07,.055),
+		Vector4(.52,.07,.035,.03)],tint,dark,12)
+	b.ellipsoid(Vector3(.56,.075,0),Vector3(.08,.04,.045),tint,10)
+	for side in [-1,1]:
+		b.ellipsoid(Vector3(.52,.10,side*.035),Vector3(.012,.01,.008),Color("#1f221c"),7)
+		for i in 4:
+			var hip := Vector3(-.22+i*.16,.08,side*.07)
+			b.tube(hip,hip+Vector3(.02,-.07,side*.04),.025,.012,dark)
+
+static func marine_mammal(b, form:String, tint:Color) -> void:
+	var dark := tint.darkened(.4)
+	var pale := tint.lightened(.35)
+	if form == "otter":
+		b.loft([Vector4(-.38,.08,.04,.035),Vector4(-.18,.12,.08,.07),
+			Vector4(.05,.13,.09,.08),Vector4(.28,.12,.07,.06),
+			Vector4(.42,.11,.045,.04)],tint,pale,12)
+		b.ellipsoid(Vector3(.48,.13,0),Vector3(.07,.055,.05),tint,10)
+		for side in [-1,1]:
+			b.ellipsoid(Vector3(.5,.145,side*.04),Vector3(.01,.01,.007),Color("#222"),7)
+			b.tube(Vector3(.1,.08,side*.05),Vector3(.18,.02,side*.08),.03,.015,tint)
+			b.tube(Vector3(-.15,.08,side*.05),Vector3(-.08,.02,side*.07),.028,.014,tint)
+		b.tube(Vector3(-.38,.09,0),Vector3(-.58,.05,0),.03,.012,dark)
+	else:
+		b.loft([Vector4(-.45,.1,.05,.04),Vector4(-.2,.12,.11,.09),
+			Vector4(.1,.12,.12,.1),Vector4(.35,.11,.08,.07),
+			Vector4(.52,.1,.04,.035)],tint,pale,12)
+		b.ellipsoid(Vector3(.58,.11,0),Vector3(.09,.06,.055),tint,10)
+		for side in [-1,1]:
+			b.ellipsoid(Vector3(.55,.13,side*.04),Vector3(.012,.01,.008),Color("#222"),7)
+			b.tri(Vector3(.05,.08,side*.08),Vector3(-.05,.02,side*.18),Vector3(-.12,.08,side*.06),tint)
+		b.tri(Vector3(-.42,.12,0),Vector3(-.62,.18,0),Vector3(-.58,.08,0),dark)
+
+static func kelp_frond(b, tint:Color) -> void:
+	var blade := tint.lightened(.18)
+	for i in 5:
+		var foot := Vector3((i-2)*.08,0,(i%2)*.04)
+		var tip := foot+Vector3(0.,1.1+i*.08,(i-2)*.05)
+		b.tube(foot,tip,.035,.008,tint,6)
+		for j in 4:
+			var mid := foot.lerp(tip,.2+.18*j)
+			var side := Vector3(.12 if j%2==0 else -.12,.02,0)
+			b.tri(mid,mid+side,mid+Vector3(0,.18,0),blade)
 
 static func bird(b, id:String, form:String, tint:Color, wing:int) -> void:
 	var dark := Color("#363532")
@@ -250,6 +363,12 @@ static func mammal(b,id:String,form:String,tint:Color) -> void:
 		"camelid":
 			height = .82
 			neck = .66
+		"felid":
+			height = .42
+			length = .48
+			girth = .16
+			neck = .18
+			face = .11
 		"primate","hopper":
 			height = .34
 			length = .26
@@ -266,9 +385,17 @@ static func mammal(b,id:String,form:String,tint:Color) -> void:
 		height = .71
 		girth = .43
 		face = .24
+	if id in ["brown_bear","polar_bear"]:
+		height = .72
+		girth = .38
+		neck = .08
+		face = .18
+	if id == "lion":
+		girth = .20
+		face = .13
 	var dark := tint.darkened(.46)
 	var pale := tint.lightened(.44)
-	var hump := girth*1.3 if id in ["bison","muskox","yak","wildebeest"] else girth
+	var hump := girth*1.3 if id in ["bison","muskox","yak","wildebeest","buffalo","gaur"] else girth
 	b.loft([Vector4(-length,height,girth*.61,girth*.53),Vector4(-length*.63,height,girth,girth*.89),
 		Vector4(-length*.16,height,girth*.89,girth),Vector4(length*.55,height+(hump-girth)*.5,hump,girth*.90),
 		Vector4(length*.77,height+neck*.35,girth*.45,girth*.57)],tint,pale,12)
@@ -277,9 +404,11 @@ static func mammal(b,id:String,form:String,tint:Color) -> void:
 	b.ellipsoid(head,Vector3(face*1.18,face,face*.78),tint,12)
 	var muzzle := head+Vector3(face*.94,-face*.42,0)
 	b.ellipsoid(muzzle,Vector3(face*.63,face*.46,face*.62),dark,10)
+	if id == "lion":
+		b.ellipsoid(head+Vector3(-.02,.02,0),Vector3(face*1.55,face*1.35,face*1.45),tint.darkened(.18),12)
 	for side in [-1,1]:
 		var ear := head+Vector3(-.034,face*.65,side*face*.57)
-		var ear_length := .16 if form == "equid" or id == "kangaroo" else .076
+		var ear_length := .16 if form == "equid" or id == "kangaroo" else (.045 if form == "felid" else .076)
 		b.tube(ear,ear+Vector3(-.032,ear_length,side*.043),face*.29,.009,tint)
 		b.ellipsoid(head+Vector3(face*.37,face*.21,side*face*.71),Vector3(face*.13,face*.13,.014),Color("#272321"),7)
 		for rear in [true,false]:
@@ -299,28 +428,30 @@ static func mammal(b,id:String,form:String,tint:Color) -> void:
 			b.tube(knee,foot,girth*.17,girth*.095,tint.darkened(.21),10)
 			b.ellipsoid(foot,Vector3(girth*.28,.027,girth*.14),dark,10)
 		b.surface.set_uv2(Vector2.ZERO)
-		if id in ["blue_sheep","gazelle","muntjac","chamois","pronghorn","wildebeest","yak","bison","muskox","roe","caribou","chital"]:
+		if id in ["blue_sheep","gazelle","thomson_gazelle","muntjac","chamois","pronghorn","wildebeest","yak","bison","buffalo","gaur","muskox","roe","siberian_roe","caribou","chital","elk","deer"]:
 			var wide := form == "bovid" or id == "blue_sheep"
 			var root := head+Vector3(-.027,face*.73,side*face*.52)
 			var bend := root+Vector3(-.03,.085,side*(.16 if wide else .04))
 			var tip := bend+Vector3(-.084,.06,side*.027)
 			b.tube(root,bend,.035,.022,dark)
 			b.tube(bend,tip,.022,.005,dark)
-			if id in ["roe","caribou","chital"]:
+			if id in ["roe","siberian_roe","caribou","chital","elk","deer"]:
 				b.tube(bend,bend+Vector3(.07,.12,side*.045),.020,.004,dark)
-		if id in ["zebra","chital","pronghorn"]:
+		if id in ["zebra","chital","pronghorn","tiger","amur_tiger","amur_leopard","ocelot","jaguar","hyena","deer"]:
 			for i in 9:
 				var x := length*(-.64+i*.137)
 				var marks := Vector3(.019,.136,.021) if id == "zebra" else Vector3(.021,.022,.016)
-				var shade := dark if id == "zebra" else pale
-				if id == "chital" or id == "zebra" or i>6:
+				var shade := dark if id in ["zebra","tiger","amur_tiger","hyena"] else pale
+				if id == "hyena":
+					marks = Vector3(.03,.04,.02)
+				if id in ["chital","deer","zebra","tiger","amur_tiger","amur_leopard","ocelot","jaguar","hyena"] or i>6:
 					b.ellipsoid(Vector3(x,height+.022+(i%2)*.073,side*girth*.88),marks,shade,6)
 	if id == "capybara": return
 	var tail := Vector3(-length,height+.03,0)
 	var end := tail+Vector3(-.19,-height*.58,0)
-	if id in ["kangaroo","wallaroo","jerboa","meerkat","weasel","macaque","lemur"]:
-		end = tail+Vector3(-length*.95,height*.1,.07)
-	var sections := 7 if id == "lemur" else 2
+	if id in ["kangaroo","wallaroo","jerboa","meerkat","weasel","macaque","lemur","howler","lion","tiger","amur_tiger","amur_leopard","ocelot","jaguar","hyena","wolf","coyote","dhole","arctic_fox"]:
+		end = tail+Vector3(-length*.95,height*(.35 if form=="felid" else .1),.07)
+	var sections := 7 if id in ["lemur","howler"] else 2
 	for i in sections:
-		var shade := pale if id == "lemur" and i%2 == 0 else dark
+		var shade := pale if id in ["lemur","howler"] and i%2 == 0 else dark
 		b.tube(tail.lerp(end,float(i)/sections),tail.lerp(end,float(i+1)/sections),.045-i*.005,maxf(.009,.04-i*.005),shade)

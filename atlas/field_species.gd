@@ -75,9 +75,69 @@ const ENTRIES = {
 	"muskox": ["麝牛","短角和垂近地面的厚毛适合从远处辨认。",7,0.89],
 	"petrel": ["南极鹱","有褐色翼背和浅色翼下，常掠过冷水。",4,0.1],
 	"crab": ["中华绒螯蟹","留意螯上的绒毛，靠近岸边时它会横向挪动。",1.3,0.07],
+	"buffalo": ["非洲水牛","留意厚重肩背与向内弯的角。牛群常在草地与水源之间来往。",9,1.2],
+	"thomson_gazelle": ["汤氏瞪羚","浅色腹部与细长腿在开阔短草地上很醒目。",5,0.5],
+	"lion": ["非洲狮","母狮亲族常一同活动。留意肩背的浅金色皮毛和低伏接近的姿态。",8,0.85],
+	"hyena": ["斑鬣狗","肩高于臀，斑点散布体侧。氏族成员可分头远行后再回巢区。",6,0.7],
+	"gaur": ["印度野牛","体型高大，脊背隆起，常见于林缘与草地之间。",9,1.35],
+	"tiger": ["孟加拉虎","橙黄皮毛上的黑色条纹可辨个体。成年虎多独行。",8,0.9],
+	"dhole": ["豺","赤褐色犬科动物成群协作，留意细长身躯与黑尖尾。",5,0.55],
+	"amur_tiger": ["东北虎","体型较大的虎，条纹间距较宽。需要连通林地与足够猎物。",9,1.0],
+	"amur_leopard": ["东北豹","比虎纤细，斑纹偏圆。与虎的活动区可重叠但出现时段有别。",7,0.75],
+	"siberian_roe": ["西伯利亚狍","林缘的中型鹿类，短尾，受惊时露出浅色臀斑。",5,0.58],
+	"elk": ["北美马鹿","夏季多在山地草甸成群，留意较长的颈与分枝的角。",8,1.1],
+	"wolf": ["灰狼","家庭群共同行动。留意肩背灰色被毛和协调的行进。",6,0.75],
+	"raven": ["渡鸦","通体近黑，大型尸体旁可聚集多只。",4,0.12],
+	"coyote": ["郊狼","比狼纤细，常在开阔草甸单独或成对觅食。",4,0.55],
+	"sockeye": ["红鲑","洄游成群时体侧可呈红色。瀑布下与缓流处数量变化最大。",4,0.05],
+	"brown_bear": ["棕熊","肩部隆起，夏季可在瀑布争位，秋季更多巡游下游。",9,1.15],
+	"bald_eagle": ["白头海雕","成鸟头颈白色，常停在岸树观察水面。",6,0.2],
+	"agouti": ["中美刺豚鼠","白天在林下捡拾落果，受惊时窜入浓密植被。",2.5,0.22],
+	"howler": ["披肩吼猴","树冠间的深色猴群，清晨吼声能传很远。",4,0.4],
+	"ocelot": ["虎猫","黄昏后沿林下小径移动，身上布满链状斑点。",3.5,0.35],
+	"jaguar": ["美洲豹","粗壮的斑猫，活动可跨河岸林与湿地。",8,0.9],
+	"caiman": ["巴拉圭凯门鳄","贴着水面的轮廓，退水时会聚到尚有水的地点。",5,0.12],
+	"jabiru": ["裸颈鹳","高大涉禽，白羽，颈部裸露，常往返巢树与浅塘。",7,0.95],
+	"kelp": ["巨藻","从礁石向上伸展的褐色藻柄，海面下形成藻冠。",3.5,0.6],
+	"urchin": ["紫海胆","球形壳上竖满棘刺，聚集在岩面或裸露海床。",1.2,0.08],
+	"sea_otter": ["南方海獭","仰浮水面进餐，幼崽常留在海面，成体潜到海底捕食。",4,0.25],
+	"ringed_seal": ["环斑海豹","冰面或近冰水面的纺锤形身影，育幼依赖雪穴。",5,0.3],
+	"polar_bear": ["北极熊","乳白色厚毛，多数时候独行，春季可带幼熊离开产穴。",10,1.2],
+	"arctic_fox": ["北极狐","冬季近白、夏季偏褐，往来苔原、鸟崖与海岸。",3,0.28],
+	"longnose_bat": ["小长鼻蝠","夜间访花，细长吻部适合探入开放的仙人掌花。",1.8,0.05],
+	"cottontail": ["沙漠棉尾兔","灌丛与开阔地交界处的短耳兔，炎热时多在阴凉处休息。",2.2,0.2],
+	"cactus_wren": ["仙人掌鹪鹩","在带刺植被中活动，也会取食巨柱仙人掌果实。",2.5,0.12],
+	"gila_woodpecker": ["吉拉啄木鸟","在巨柱仙人掌茎侧啄洞，迁出后旧洞可被其他鸟占用。",3,0.15],
+	"giraffe": ["马赛长颈鹿","长颈取食树冠嫩梢，疏林中松散结群。",10,1.6],
+	"cheetah": ["猎豹","身形细长，开阔地利于观察猎物；追逐失败会损失体力。",7,0.75],
+	"warthog": ["普通疣猪","吻部前伸，雌兽常带幼仔；遇险可钻入洞穴。",4,0.45],
+	"vulture": ["白背兀鹫","在开阔地上空盘旋，可聚集在同一具尸体旁。",5,0.15],
+	"sambar": ["水鹿","有掩护的林地中常见单只或小群，活动与水源相关。",7,0.9],
+	"langur": ["灰叶猴","树冠中的叶食者，掉落的枝叶可被下方鹿群利用。",4,0.4],
+	"sloth_bear": ["懒熊","偏爱蚁类与果实，可与大型食肉兽共享林地而食物不同。",6,0.85],
+	"black_bear": ["亚洲黑熊","林内杂食，秋季觅食对越冬能量储备重要。",7,0.95],
+	"sable": ["紫貂","林下与倒木之间的独行小兽，可捕食小型哺乳动物。",2.5,0.18],
+	"river_otter": ["欧亚水獭","沿溪流移动，主要利用鱼类。",4,0.28],
+	"vole": ["山地田鼠","潮湿草甸中的小型食草动物，冬季可在雪下活动。",1.2,0.06],
+	"beaver": ["美洲河狸","缓流与河岸植被交界处活动，可筑坝改变水位。",4,0.35],
+	"rainbow_trout": ["虹鳟","在河道中取食水生昆虫、小鱼及暴露的鲑卵。",3.5,0.04],
+	"osprey": ["鹗","在开阔水面上空悬停后俯冲抓鱼。",5,0.18],
+	"fruit_bat": ["牙买加果蝠","夜间衔走熟果，可把种子带到别处。",2.5,0.08],
+	"peccary": ["领西貒","小群穿过林下拱动落叶，寻找落果与昆虫。",4,0.4],
+	"marsh_deer": ["沼泽鹿","在浅沼与草洲活动，水位改变可利用地块。",6,0.8],
+	"giant_otter": ["巨獭","家庭群沿河段捕鱼，涨水后搜索范围扩大。",5,0.45],
+	"pacu": ["帕库鱼","涨水时可游入洪泛林，吞食落水棕榈果。",4,0.06],
+	"abalone": ["红鲍","紧贴礁石，截取漂过的藻片。",1.5,0.05],
+	"wolf_eel": ["狼鳗","岩洞中守卵，以强颚处理海胆等硬壳猎物。",3,0.15],
+	"bearded_seal": ["髯海豹","常在较浅海域的浮冰上休息，春季产仔。",6,0.4],
+	"little_auk": ["小海雀","夏季在碎石坡群居繁殖，入海捕食桡足类后回巢喂雏。",2.5,0.1],
+	"ptarmigan": ["岩雷鸟","终年留在苔原，积雪时到较早裸露的地面觅食。",3,0.2],
+	"whitewing_dove": ["白翅哀鸽","取蜜时传粉，也吃仙人掌果肉。",2.5,0.12],
+	"elf_owl": ["姬鸮","可占用啄木鸟留下的仙人掌洞穴，夜捕节肢动物。",2,0.1],
+	"harris_hawk": ["栗翅鹰","可与其他成鸟合作育幼并驱赶灌丛中的猎物。",4,0.25],
 }
 const POOLS = {
-	"woodland":["boar","mushroom","pheasant","muntjac","macaque","tit"],
+	"woodland":["boar","mushroom","pheasant","muntjac","macaque","tit","amur_tiger","amur_leopard","siberian_roe","deer","black_bear","sable","river_otter"],
 	"plain":["hare","vetch","butterfly","sparrow","quail","weasel"],
 	"highland":["pika","alpine","blue_sheep","yak","snowcock"],
 	"arid":["fox","tamarisk","gazelle","jerboa","sandgrouse"],
@@ -453,7 +513,7 @@ static func spawn(parent:Node3D, kind:String, at:Vector3, phase:float) -> Dictio
 			prepare_materials()
 			hide.material_override = coat.duplicate()
 			animal.walker = hide
-		if profile.form == "bird":
+		if profile.form == "bird" or kind in ["longnose_bat", "fruit_bat", "elf_owl"]:
 			animal.left = part(body,kind+"_l",Fauna.mesh.bind(kind,-1))
 			animal.right = part(body,kind+"_r",Fauna.mesh.bind(kind,1))
 	else:
@@ -470,6 +530,10 @@ static func in_season(id:String,term:int) -> bool:
 	return true
 
 static func animate(record:Dictionary, time:float, term:int, hour:float, rain:float) -> void:
+	if record.get("dead", false):
+		if record.get("body", null):
+			record.body.visible = false
+		return
 	var k:String = record.id
 	var body:Node3D = record.body
 	var home:Vector3 = record.home
@@ -481,14 +545,16 @@ static func animate(record:Dictionary, time:float, term:int, hour:float, rain:fl
 		var gull := k == "gull"
 		var bird := k not in ["butterfly","dragonfly"]
 		var over_sea:bool = record.get("biome","")=="sea"
-		var active := gull or over_sea or (hour>=6. and hour<19. and rain<.55)
+		var nocturnal_flyer := k in ["longnose_bat", "fruit_bat", "elf_owl"]
+		var active := gull or over_sea or nocturnal_flyer and (hour<6. or hour>=19.) \
+			or (not nocturnal_flyer and hour>=6. and hour<19. and rain<.55)
 		var orbit := (2.4 if bird else .17) if active else 0.
 		var lift := .13 if bird else .012
-		if active: lift = 2.6 if bird else .52
+		if active: lift = (1.1 if nocturnal_flyer else 2.6) if bird else .52
 		var turn := t*(.54 if bird else 1.)
 		body.position = home+Vector3(cos(turn)*orbit,lift+sin(t*2.+individual)*orbit*.14,sin(turn)*orbit)
 		if active: body.rotation.y = -turn-PI*.5
-		var flap := (.19+.32*sin(t*5.+individual) if bird else .63+.57*sin(t*16.+individual)) if active else (.06 if k=="dragonfly" else 1.15)
+		var flap := (.19+.32*sin(t*(14. if nocturnal_flyer else 5.)+individual) if bird else .63+.57*sin(t*16.+individual)) if active else (.06 if k=="dragonfly" else 1.15)
 		record.left.rotation.x = flap
 		record.right.rotation.x = -flap
 		if bird:
@@ -527,10 +593,18 @@ static func animate(record:Dictionary, time:float, term:int, hour:float, rain:fl
 			var orbit := .32 if form == "shrimp" else 1.2
 			body.position = home+Vector3(cos(turn)*orbit,rise*.45+.018,sin(turn)*orbit*.7)
 			body.rotation.y = -atan2(cos(turn)*.7,-sin(turn))+sin(t*8.+individual)*.12
+		elif form in ["seal","otter","crocodilian"]:
+			var swim := t*.35+individual
+			var span := 1.1 if form != "crocodilian" else .65
+			body.position = home+Vector3(cos(swim)*span,sin(t*1.2)*.02,sin(swim)*span*.55)
+			body.rotation.y = -swim-PI*.5
+		elif form == "flora":
+			body.rotation.y = record.phase+sin(t*.12)*.05
 		else:
-			var active := hour>=6. and hour<19. if k not in ["weasel","jerboa","frog"] else hour<8. or hour>=17.
+			var nocturnal := k in ["ocelot","weasel","jerboa","frog","arctic_fox"]
+			var active := (hour<8. or hour>=17.) if nocturnal else (hour>=6. and hour<19.)
 			var step := sin(t*.39) if active else 0.
-			var pace := .20 if form in ["frog","crab","hopper"] else .72
+			var pace := .20 if form in ["frog","crab","hopper"] else (.55 if form=="felid" else .72)
 			var heading := float(record.phase)
 			if form=="crab": heading += PI*.5
 			body.position = home+Vector3(cos(heading),0,-sin(heading))*step*pace

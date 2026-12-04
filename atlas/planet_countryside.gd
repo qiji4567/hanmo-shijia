@@ -13,7 +13,6 @@ func _init()->void:
 func build_ui(font:Font)->void:
 	super.build_ui(font)
 	village_button.hide()
-	wildlife_button.hide()
 	enter_button.hide()
 	for node in controls.find_children("*","Button",true,false):
 		if node.text=="返回舆图": node.text="返回地球"
@@ -37,15 +36,28 @@ func move_target(dest:Vector2)->void:
 	subject_height=.3
 	var p:Vector2=land.to_map(dest)
 	var longitude:=wrapf(103.+p.x/2.8,-180.,180.)
+	var latitude:=34.-p.y/2.4
 	var regional:=Vector2((longitude-103.)*2.8,p.y)
+	# Match land_from_planet: non-Chinese chapter sites keep global terrain inside the
+	# rectangular campaign frame so local walks do not drop chapter wildlife.
 	if absf(regional.x)<83.9 and absf(regional.y)<47.9:
-		crossed_atlas_border.emit(regional)
-		return
+		var chapter:Dictionary = preload("res://atlas/ecosystem_chapters.gd").site_near(Vector2(longitude,latitude), 1.25)
+		if chapter.is_empty() or chapter.has("field_region"):
+			crossed_atlas_border.emit(regional)
+			return
 	target=dest
 	if on_foot:
 		sailing=land.is_marine(dest.x,dest.y)
 		if sailing and not boat.mesh: build_boat()
 		boat.visible=sailing
+
+func update_help() -> void:
+	super.update_help()
+	if observed == null or observed_kind == "":
+		return
+	var extra: String = vegetation.observation_extra(observed_kind)
+	if extra != "":
+		help.text += "\n" + extra
 
 func present(dt:float,local:Dictionary,season:int,hour:float,running:bool,sky_name:String)->void:
 	if center.length_squared()>32000.*32000.:
@@ -60,7 +72,9 @@ func present(dt:float,local:Dictionary,season:int,hour:float,running:bool,sky_na
 		heading=atan2(-new_forward.x,-new_forward.y)
 	super.present(dt,local,season,hour,running,sky_name)
 	fauna_elapsed += dt
-	vegetation.present_fauna(land,fauna_elapsed,season*6+3,hour,float(local.get("precip",0.)),camera)
+	vegetation.present_fauna(land,fauna_elapsed,season*6+3,hour,float(local.get("precip",0.)),camera,dt)
+	if observed != null:
+		update_help()
 	var p:Vector2=land.to_map(center)
 	var lon:=wrapf(103.+p.x/2.8,-180,180)
 	var lat:=34.-p.y/2.4
