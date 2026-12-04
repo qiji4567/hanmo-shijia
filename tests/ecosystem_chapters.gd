@@ -51,9 +51,64 @@ func run() -> void:
 	var serengeti_pool := Populations.global_pool("非洲", "", Vector2(34.83, -2.33), "plain")
 	for id in ["buffalo", "lion", "hyena", "zebra", "wildebeest"]:
 		check(id in serengeti_pool, "Serengeti plain pool lacks "+id)
+	check_chapter_pool_rotation()
+	await check_kanha_stays_global()
 	if not failed:
 		print("PASS ten ecosystem chapters, globe places, observation notes and chapter fauna pools")
 	quit(int(failed))
+
+func check_chapter_pool_rotation() -> void:
+	var saguaro := Chapters.site_by_place("萨瓜罗仙人掌林")
+	var pool:Array = Populations.global_pool("北美洲", "", saguaro.position, "arid")
+	check(pool.size() >= 4, "Saguaro arid pool should expose the chapter cast")
+	var seen := {}
+	for key_index in 6:
+		var cursor := absi(key_index + key_index * 3)
+		for step in mini(4, pool.size()):
+			seen[pool[(cursor + step) % pool.size()]] = true
+	for id in saguaro.species:
+		if Populations.fits_biome(id, "arid"):
+			check(seen.has(id), "Chunk rotation should eventually select "+id)
+
+func check_kanha_stays_global() -> void:
+	var atlas = preload("res://atlas/atlas.tscn").instantiate()
+	root.add_child(atlas)
+	atlas.automatic = false
+	for i in 8:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		event.position = root.get_visible_rect().size * 0.5
+		event.global_position = event.position
+		event.pressed = true
+		root.push_input(event, true)
+		atlas._process(.2)
+	var globe = atlas.planet
+	check(globe != null, "Globe must open before Kanha landing")
+	if globe == null:
+		atlas.free()
+		return
+	for i in globe.menu.item_count:
+		if globe.menu.get_item_text(i) == "卡纳季风林":
+			globe.menu.select(i)
+			globe.menu.item_selected.emit(i)
+			break
+	for node in globe.find_children("*", "Button", true, false):
+		if node.text == "进入此地":
+			node.pressed.emit()
+			break
+	await process_frame
+	var country = atlas.country
+	check(country != null and atlas.global_ground, "Kanha must land on global terrain")
+	if country == null or not atlas.global_ground:
+		atlas.free()
+		return
+	var before:Vector2 = country.target
+	country.move_target(before + Vector2(12., -8.))
+	await process_frame
+	check(atlas.global_ground and atlas.country == country,
+		"Walking near Kanha must keep global chapter terrain")
+	atlas.free()
+	await process_frame
 
 func biomes_for(site:Dictionary) -> Array:
 	match str(site.id):

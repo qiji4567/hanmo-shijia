@@ -36,10 +36,15 @@ func move_target(dest:Vector2)->void:
 	subject_height=.3
 	var p:Vector2=land.to_map(dest)
 	var longitude:=wrapf(103.+p.x/2.8,-180.,180.)
+	var latitude:=34.-p.y/2.4
 	var regional:=Vector2((longitude-103.)*2.8,p.y)
+	# Match land_from_planet: non-Chinese chapter sites keep global terrain inside the
+	# rectangular campaign frame so local walks do not drop chapter wildlife.
 	if absf(regional.x)<83.9 and absf(regional.y)<47.9:
-		crossed_atlas_border.emit(regional)
-		return
+		var chapter:Dictionary = preload("res://atlas/ecosystem_chapters.gd").site_near(Vector2(longitude,latitude), 1.25)
+		if chapter.is_empty() or chapter.has("field_region"):
+			crossed_atlas_border.emit(regional)
+			return
 	target=dest
 	if on_foot:
 		sailing=land.is_marine(dest.x,dest.y)

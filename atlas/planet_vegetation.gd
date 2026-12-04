@@ -113,6 +113,8 @@ func place_fauna(land, chunk:Node3D, key:Vector2i, seed_value:int) -> void:
 	var chapter_here := Chapters.site_near(
 		Vector2(wrapf(103.+land.to_map(centre).x/2.8,-180.,180.),34.-land.to_map(centre).y/2.4), 3.0)
 	var budget := 4 if not chapter_here.is_empty() else 2
+	# Walk the chapter food-web from a chunk-dependent offset so later species appear.
+	var chapter_cursor := absi(key.x + key.y * 3) if not chapter_here.is_empty() else 0
 	for offset:Vector2 in [Vector2.ZERO,Vector2(-38,-38),Vector2(38,38),Vector2(38,-38),Vector2(-38,38)]:
 		if used.size()>=budget: break
 		var point := centre+offset
@@ -125,9 +127,12 @@ func place_fauna(land, chunk:Node3D, key:Vector2i, seed_value:int) -> void:
 		var pool := Populations.global_pool(region,geo.island,lonlat,biome)
 		for id in used: pool.erase(id)
 		if pool.is_empty(): continue
-		# Named ecosystem chapters keep a stable food-web order instead of a random draw.
-		var chapter := Chapters.site_near(lonlat, 3.0)
-		var id:String = pool[0] if not chapter.is_empty() else pool[rng.randi_range(0,pool.size()-1)]
+		var id:String
+		if chapter_here.is_empty():
+			id = pool[rng.randi_range(0,pool.size()-1)]
+		else:
+			id = pool[chapter_cursor % pool.size()]
+			chapter_cursor += 1
 		var group := Populations.place(chunk,land,id,offset,biome,rng,in_chunk)
 		if not group.is_empty():
 			used[id] = true
