@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://atlas/terrain_detail.gdshaderinc"
 uniform vec4 base_color : source_color = vec4(.6,.5,.35,1.);
 uniform int surface_kind = 0;
 uniform sampler2D wood_scan : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -119,13 +120,16 @@ void fragment(){
 		float relief_patch=texture(road_height,patch_uv).r;
 		float basin=1.-smoothstep(.25,.65,relief_patch+.1*ridge);
 		float water=smoothstep(.48,.93,surface_wet)*clamp(basin+.50*ruts,0.,1.);
-		float snow=clamp(surface_snow*(1.-worn*.55)*(1.-ruts*.55)*(.87+.34*ridge),0.,1.);
+		float footprint=max(length(dFdx(wp.xz)),length(dFdy(wp.xz)));
+		vec3 pack=terrain_snow(wp.xz,footprint,surface_snow,(1.-worn*.30)*(1.-ruts*.62));
+		float snow=pack.x;
 		vec3 earth=mix(gravel,patch,.26);
 		// Preserve the scan's pebbles and compacted clay, including in clear weather.
 		base=mix(earth*vec3(1.17,1.12,1.04),base,.13+.12*worn);
 		base*=1.+.08*worn-.16*ruts-.24*surface_wet-.20*water;
-		base=mix(base,vec3(.78,.84,.91),snow);
-		relief=((ridge-.5)*.050+(relief_patch-.5)*.031-.024*ruts)*(1.-water*.90)*(1.-snow*.6);
+		float sand=mineral_grain(wp.xz,footprint);
+		base=mix(base*(1.+vec3(.24,.29,.35)*sand),snow_reflectance(pack.z),snow);
+		relief=((ridge-.5)*.050+(relief_patch-.5)*.031-.024*ruts+.00013*sand)*(1.-water*.90)*(1.-snow)+pack.y;
 		surface_roughness=mix(.92-.14*worn-.13*surface_wet,.22,water);
 		surface_roughness=mix(surface_roughness,.89,snow);
 		surface_specular=mix(.22,.59,water*(1.-snow));

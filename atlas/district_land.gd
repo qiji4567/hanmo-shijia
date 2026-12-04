@@ -8,9 +8,15 @@ var noise := FastNoiseLite.new()
 var range_noise := FastNoiseLite.new()
 var phase := 0.0
 var altitude := 100.0
+var region
+var region_center := Vector2.ZERO
+var region_datum := 0.
+var regional_samples := {}
+
 var city_bounds:=Rect2()
 var ground_material := ShaderMaterial.new()
 var exposed_surfaces:Array[ShaderMaterial]=[]
+var weather_roofs:Array[Dictionary]=[]
 var last_surface_weather:=Vector2(-1.,-1.)
 var water_material := ShaderMaterial.new()
 var leafy_stands := Node3D.new()
@@ -19,6 +25,34 @@ var woodland_leaf := StandardMaterial3D.new()
 var terrain_x := PackedFloat32Array()
 var terrain_z := PackedFloat32Array()
 var terrain_vertices := PackedVector3Array()
+
+# Keep the settlement's level building pads and bridge, then join their
+# approaches to the same surveyed hills visible from the surrounding map.
+func bind_region(source, location:Vector2, world_seed:int) -> void:
+	region=preload("res://atlas/country_land.gd").new()
+	add_child(region)
+	region.setup(source,location,world_seed)
+	region_center=region.from_map(location)
+	region_datum=region.height_at(region_center.x,region_center.y)
+
+func regional_weight(point:Vector2)->float:
+	if region==null: return 0.
+	var outside:=point.distance_to(point.clamp(city_bounds.position,city_bounds.end))
+	return smoothstep(30.,150.,outside)*smoothstep(600.,1600.,point.length())
+
+func landscape_height(point:Vector2)->float:
+	# Sample the regional relief once per 32 m post during street construction.
+	var cell:=Vector2i((point/32.).floor())
+	var grid:=point/32.-Vector2(cell)
+	var north:=lerpf(regional_post(cell),regional_post(cell+Vector2i.RIGHT),grid.x)
+	var south:=lerpf(regional_post(cell+Vector2i.DOWN),regional_post(cell+Vector2i.ONE),grid.x)
+	return lerpf(north,south,grid.y)
+
+func regional_post(cell:Vector2i)->float:
+	if not regional_samples.has(cell):
+		var local:=region_center+Vector2(cell)*32.
+		regional_samples[cell]=region.height_at(local.x,local.y)-region_datum
+	return regional_samples[cell]
 
 func weather_surfaces(wetness:float,snow:float)->void:
 	var state:=Vector2(wetness,snow)
@@ -32,7 +66,10 @@ func river_x(z:float)->float:
 	return 450.+70.*sin(z/280.+phase)
 
 func height_at(x:float,z:float)->float:
-	var distance=Vector2(x,z).length()
+	var point:=Vector2(x,z)
+	var blend:=regional_weight(point)
+	if blend>=1.: return landscape_height(point)
+	var distance=point.length()
 	var h=noise.get_noise_2d(x,z)
 	var fringe=smoothstep(350.,880.,distance)
 	var ridges=smoothstep(1250.,2900.,distance)
@@ -58,7 +95,7 @@ func height_at(x:float,z:float)->float:
 		var channel_influence:float=(1.-smoothstep(30.,160.,channel_distance))*smoothstep(6.,67.,outside)
 		# Outside the river floodplain, leave an approach road beyond each gate.
 		terrain*=lerpf(smoothstep(110.,640.,outside),1.,channel_influence)
-	return terrain
+	return lerpf(terrain,landscape_height(point),blend) if blend>0. else terrain
 
 func build(seed_value:int,metres:float,layout:Dictionary={})->void:
 	if layout.has("bounds"):
@@ -163,7 +200,8 @@ func drawn_height_at(x:float,z:float) -> float:
 		y = diagonal + (1.-tx)*(south-diagonal) + (1.-tz)*(east-diagonal)
 	var river_row := floorf(z/20.)*20.
 	var rendered_axis := lerpf(river_x(river_row),river_x(river_row+20.),(z-river_row)/20.)
-	return maxf(y,-1.5) if absf(x-rendered_axis)<42. else y
+	var reach := 1.-regional_weight(Vector2(rendered_axis,z))
+	return maxf(y,-1.5) if absf(x-rendered_axis)<42.*reach else y
 
 static func grid_interval(axis:PackedFloat32Array,point:float) -> int:
 	var low := 0
@@ -185,8 +223,13 @@ func make_water()->void:
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in int(2.*HORIZON_EXTENT/20.):
 		var z=-HORIZON_EXTENT+20*i
-		var points=[Vector3(river_x(z)-42,-1.5,z),Vector3(river_x(z)+42,-1.5,z),
-			Vector3(river_x(z+20)-42,-1.5,z+20),Vector3(river_x(z+20)+42,-1.5,z+20)]
+		var axis:=river_x(z)
+		var next_axis:=river_x(z+20)
+		var width:=42.*(1.-regional_weight(Vector2(axis,z)))
+		var next_width:=42.*(1.-regional_weight(Vector2(next_axis,z+20)))
+		if width==0. and next_width==0.: continue
+		var points=[Vector3(axis-width,-1.5,z),Vector3(axis+width,-1.5,z),
+			Vector3(next_axis-next_width,-1.5,z+20),Vector3(next_axis+next_width,-1.5,z+20)]
 		for j in [0,1,2,1,3,2]:
 			tool.set_normal(Vector3.UP)
 			tool.add_vertex(points[j])

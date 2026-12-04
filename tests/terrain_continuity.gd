@@ -36,5 +36,23 @@ func run() -> void:
 	assert(land.habitat_at(channel.x-25.,channel.y)!="water")
 	assert(land.habitat_at(channel.x+25.,channel.y)!="water")
 	assert(absf(land.drawn_height_at(channel.x,channel.y)-land.water_height_at(channel.x,channel.y))<.002)
+	# Walk both ways across a recenter boundary. Shared samples must keep
+	# their geographic heights even when they move to different array indices.
+	for offset in [Vector2.ZERO,Vector2(8,0),Vector2(16,8),Vector2(8,-8),Vector2.ZERO]:
+		land.refresh(bank+offset,26.)
+		var inner_ring = land.rings[land.finest_step]
+		for z in range(0,Ring.SIDE,3):
+			for x in range(0,Ring.SIDE,3):
+				var point:Vector2 = inner_ring.corner+Vector2(x,z)*inner_ring.spacing
+				assert(absf(inner_ring.sampled_heights[z*Ring.SIDE+x]-land.height_at(point.x,point.y))<.002)
+	var global_land=preload("res://atlas/planet_land.gd").new()
+	root.add_child(global_land)
+	var tibet:=Vector2((84.4-103.)*2.8,(34.-28.4)*2.4)
+	global_land.setup(source,tibet,190)
+	var point:=Vector2(33000.,-25000.)
+	var site:Vector2=global_land.to_map(point)
+	var original_height:float=global_land.height_at(point.x,point.y)
+	global_land.set_anchor(site)
+	assert(absf(global_land.height_at(0.,0.)-original_height)<.05, "Recentring the global tangent plane must retain the physical ridge")
 	print("PASS terrain mesh seams, zoom morph, centimetre sampling and Jiangpu channel banks")
 	quit()

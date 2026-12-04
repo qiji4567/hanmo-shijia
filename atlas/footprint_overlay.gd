@@ -12,8 +12,7 @@ func project_step(location:Vector2)->Vector2:
 	var point:Vector3
 	if atlas.district!=null:
 		var district=atlas.district
-		var town:Array=atlas.scenario.cities[atlas.district_index]
-		var local:=Vector2((location.x-float(town[1]))*cos(deg_to_rad(town[2])),float(town[2])-location.y)*111195.
+		var local:Vector2=district.land.region.from_map(atlas.map_point(location))-district.land.region_center
 		if not district.walk_bounds.has_point(local): return Vector2.INF
 		point=Vector3(local.x,district.walk_height(local.x,local.y)+.35,local.y)
 		camera=district.camera
@@ -27,7 +26,7 @@ func project_step(location:Vector2)->Vector2:
 	else:
 		var p:Vector2=atlas.map_point(location)
 		if absf(p.x)>84. or absf(p.y)>48.: return Vector2.INF
-		point=atlas.relief.lonlat(location.x,location.y)+Vector3.UP*.06
+		point=atlas.map_surface.to_global(atlas.relief.lonlat(location.x,location.y)+Vector3.UP*.06)
 		camera=atlas.cam
 	if camera.is_position_behind(point): return Vector2.INF
 	return camera.unproject_position(point)

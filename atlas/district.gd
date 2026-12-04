@@ -35,6 +35,7 @@ var view_target:=Vector3.ZERO
 var view_radius:=72.
 var view_heading:=0.
 var view_elevation:=.22
+var flight_elevation:=.54
 var on_foot:=false
 var inspection_height:=EYE_HEIGHT
 var view_inspection_height:=EYE_HEIGHT
@@ -93,6 +94,7 @@ func build(name_value:String,seed_value:int,altitude:float,font:Font,rank:int=-1
 	land.build(seed_value,altitude,city_layout)
 	walk_bounds=Rect2(-land.LIMIT,-land.LIMIT,2.*land.LIMIT,2.*land.LIMIT).merge(city_layout.bounds.grow(160.))
 	preload("res://atlas/city_architecture.gd").new().build(self,seed_value,town_name,land,town_rank,city_layout)
+	effects.roofs=land.weather_roofs
 	preload("res://atlas/shop_cabinets.gd").furnish(self,land,city_layout.sites)
 	preload("res://atlas/shop_joinery.gd").new().furnish(self,land,city_layout.sites)
 	add_child(nature)
@@ -531,6 +533,7 @@ func select_sky(_mode:int) -> void:
 	refresh_camera()
 
 func start_walk(point:Vector3)->void:
+	if not on_foot: flight_elevation=clampf(asin(clampf(camera.basis.z.y,-1.,1.)),MapCamera.ORBIT_PITCH_MIN,MapCamera.ORBIT_PITCH_MAX) if chart.mode==0 else view_elevation
 	if watched>=0: clear_activity()
 	relocated.emit()
 	sky_watch=false
@@ -544,22 +547,24 @@ func start_walk(point:Vector3)->void:
 	clear_zoom_requests()
 	refresh_camera()
 
-func walk_at_focus()->void:
+func walk_at_focus(keep_focus:bool=false)->bool:
 	var query:=PhysicsShapeQueryParameters3D.new()
 	query.shape=(walker.get_child(0) as CollisionShape3D).shape
 	query.collision_mask=1
 	query.exclude=[walker.get_rid()]
-	for ring in 12:
+	for ring in (1 if keep_focus else 12):
 		for i in (1 if ring==0 else 12):
 			var d:=Vector2.from_angle(TAU*i/12.)*ring*1.8
 			var p:=target+Vector3(d.x,0,d.y)
 			p.y=walk_height(p.x,p.z)
-			if p.y< -1.: continue
+			if under_water(p.x,p.z,p.y): continue
 			query.transform=Transform3D(Basis.IDENTITY,p+Vector3.UP*.84)
 			if get_world_3d().direct_space_state.intersect_shape(query,1).is_empty():
 				start_walk(p)
-				return
+				return true
+	if keep_focus: return false
 	street()
+	return true
 
 func overview()->void:
 	clear_activity()
@@ -572,6 +577,11 @@ func overview()->void:
 		on_foot=false
 		refresh_camera()
 	else: select_view(4)
+
+func under_water(x:float,z:float,height:float)->bool:
+	var axis:float=land.river_x(z)
+	var width:float=42.*(1.-land.regional_weight(Vector2(axis,z)))
+	return height< -1. and absf(x-axis)<width
 
 func walk_height(x:float,z:float)->float:
 	var bed:float=land.height_at(x,z)
@@ -619,7 +629,11 @@ func clear_zoom_requests()->void:
 func walk_during_zoom()->void:
 	var previous:=camera.transform
 	var close_height:=queued_close_height
-	walk_at_focus()
+	target=view_target
+	if not walk_at_focus(true):
+		clear_zoom_requests()
+		radius=5.
+		return
 	inspection_height=close_height
 	camera_from=previous
 	camera_blend=1.
@@ -636,7 +650,7 @@ func zoom(inward:bool)->void:
 		camera_from=camera.transform
 		camera_blend=1.
 		target=walker.position+Vector3.UP*.3
-		elevation=.54
+		elevation=flight_elevation
 		radius=5.
 		on_foot=false
 		refresh_camera()
@@ -672,7 +686,7 @@ func _physics_process(dt:float)->void:
 		if not walk_bounds.has_point(Vector2(walker.position.x,walker.position.z)):
 			crossed_boundary.emit(Vector2(walker.position.x,walker.position.z),true)
 			return
-		if walk_height(walker.position.x,walker.position.z)<-1.:
+		if under_water(walker.position.x,walker.position.z,walk_height(walker.position.x,walker.position.z)):
 			walker.position=old
 		walker.position.y=walk_height(walker.position.x,walker.position.z)
 	else:
@@ -722,11 +736,12 @@ func _unhandled_input(event:InputEvent)->void:
 				chart.drag(event.relative)
 				chart.aim_camera()
 			else:
-				heading-=event.relative.x*.004
-				elevation=clampf(elevation+event.relative.y*(.004 if not on_foot else -.004),-.75 if on_foot else .06,1.45)
+				heading-=event.relative.x*MapCamera.LOOK_SENSITIVITY
+				var pitch_delta:float=event.relative.y*MapCamera.LOOK_SENSITIVITY
+				elevation=clampf(elevation-pitch_delta,-MapCamera.WALK_PITCH_LIMIT,MapCamera.WALK_PITCH_LIMIT) if on_foot else clampf(elevation+pitch_delta,MapCamera.ORBIT_PITCH_MIN,MapCamera.ORBIT_PITCH_MAX)
 		elif (event.button_mask&MOUSE_BUTTON_MASK_LEFT) and not on_foot:
 			if watched>=0: clear_activity()
-			translate_target(Vector3(-event.relative.x,0,-event.relative.y).rotated(Vector3.UP,heading)*radius*.0014)
+			translate_target(MapCamera.ground_drag(camera,event.relative,view_radius))
 		else: return
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index not in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]: return

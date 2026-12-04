@@ -33,6 +33,19 @@ func _initialize()->void:
 	wildlife.hour=19.
 	wildlife.animate(22.,0.)
 	check(den.distance_to(wildlife.wolves[0].body.position)>2.,"Wolf did not patrol at dusk")
-	if not failed: print("PASS wildlife feeding, roosting, flight and wolf patrol")
+	var species=preload("res://atlas/field_species.gd")
+	for kind in ["fox","boar","yak"]:
+		var animal:Dictionary=species.spawn(wildlife,kind,Vector3.ZERO,.4)
+		var mesh:MeshInstance3D=animal.walker
+		var leg_weights:=Array(mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2])
+		check(leg_weights.any(func(w:Vector2):return w.x==1.) and leg_weights.any(func(w:Vector2):return w.x==2.),
+			"Missing diagonal foot groups for "+kind)
+		var active_hour:=19.5 if kind=="fox" else 10.
+		species.animate(animal,12.,4,active_hour,0.)
+		var previous:Vector3=animal.body.position
+		species.animate(animal,12.01,4,active_hour,0.)
+		var travel:Vector3=(animal.body.position-previous).normalized()
+		check(travel.dot(animal.body.basis.x.normalized())>.98,"Walking backwards: "+kind)
+	if not failed: print("PASS feeding, roosts, patrols, diagonal foot groups and travel headings")
 	wildlife.free()
 	quit(1 if failed else 0)

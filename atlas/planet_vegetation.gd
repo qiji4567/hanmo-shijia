@@ -29,7 +29,7 @@ func prepare() -> void:
 	if not materials.is_empty(): return
 	var canopy := ShaderMaterial.new()
 	canopy.shader = preload("res://atlas/country_canopy.gdshader")
-	canopy.set_shader_parameter("sprigs",preload("res://atlas/foliage_sprigs.png"))
+	canopy.set_shader_parameter("needles",preload("res://atlas/surfaces/spruce_bough.png"))
 	canopy.set_shader_parameter("broadleaf",preload("res://atlas/surfaces/oak_leaves.png"))
 	var pine:ShaderMaterial = canopy.duplicate()
 	pine.set_shader_parameter("season_tint",Color("#647c62"))
@@ -64,7 +64,9 @@ func update_view(land, focus: Vector2, view_radius: float, terrain_seed: int, se
 		if not chunks.is_empty() or not pending.is_empty(): clear_chunks()
 		return
 	if last_anchor != land.anchor:
-		clear_chunks()
+		for key:Vector2i in chunks:
+			var center:Vector2=land.from_map(chunk_map(key))
+			chunks[key].position=Vector3(center.x,0.,center.y)
 		last_anchor = land.anchor
 	prepare()
 	var longitude := 103.0 + map.x / 2.8
@@ -149,12 +151,15 @@ func update_conditions(latitude: float, season: int, weather: Dictionary) -> voi
 		mat.set_shader_parameter("snow",key.y*0.1)
 		mat.set_shader_parameter("damp",key.z*0.1)
 
+static func chunk_map(key:Vector2i)->Vector2:
+	var longitude:=(key.x+.5)*360./columns(key.y)-180.
+	return Vector2((longitude-103.)*2.8,(34.-latitude_for(key.y,.5))*2.4)
+
 func make_chunk(land, key: Vector2i, terrain_seed: int) -> Node3D:
 	var chunk := Node3D.new()
 	var count := columns(key.y)
-	var longitude := (key.x + .5) * 360.0 / count - 180.0
 	var latitude := latitude_for(key.y,.5)
-	var map := Vector2((longitude-103.)*2.8,(34.-latitude)*2.4)
+	var map := chunk_map(key)
 	var centre:Vector2 = land.from_map(map)
 	chunk.position = Vector3(centre.x,0.0,centre.y)
 	place_fauna(land,chunk,key,terrain_seed)

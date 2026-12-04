@@ -1,5 +1,7 @@
 地图的数据范围为东经 73°–133°、北纬 14°–54°。城市位置取近似现代经纬度；程序不绘制政治边界。
-地表高程取自 Matplotlib Basemap 的全球 ETOPO 20′ 示例网格。按经纬度双线性重采样，保存为 421×241 个有符号 16 位小端整数（海拔/海深，米）。渲染使用夸大的垂直比例，种子仅增加小尺度山脊细节。
+剧本区域采用 NOAA ETOPO1 Ice Surface 的 1 弧分节点高程，3601×2401，北向上，单位为米。全国概览、郊野与城外山地都采样同一份资料。概览逐渐收回高程夸张，地面再叠加程序生成的微地形、游戏河岸与道路。
+区域高程源：https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.html （NOAA NGDC，Amante 与 Eakins，2009）。
+区域边缘过渡到 Matplotlib Basemap 的全球 ETOPO 20′ 示例网格。
 高程源：https://github.com/matplotlib/basemap/tree/develop/doc/examples （etopo20data.gz、etopo20lats.gz、etopo20lons.gz）。
 地表底色为 NASA Blue Marble Next Generation 的现代地表影像，经 Basemap 分发的 bmng.jpg 裁切，仅用于地貌美术。植被与地表覆盖未重建为汉代状况。
 可游玩范围的四周衔接全球 ETOPO 地形和同源 Blue Marble 底色。外围采用逐渐加宽的地形网格和远景雾色，不参与城邑选取或天气推演。

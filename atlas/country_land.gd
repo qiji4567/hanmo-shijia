@@ -6,6 +6,7 @@ const DEG_M := 111195.08
 const Ring = preload("res://atlas/terrain_clip_ring.gd")
 const WorldClimate = preload("res://atlas/world_weather.gd")
 const MIN_TERRAIN_SPACING := .001953125
+const SKYLINE_RANGE := 98304.0
 const STREAM_MAP := Vector2((118.62 - 103.) * 2.8, (34. - 31.95) * 2.4)
 const HYDRO = preload("res://atlas/coasts_and_rivers.png")
 const COVER = preload("res://atlas/surface_color.jpg")
@@ -79,16 +80,7 @@ static func sample_image(image:Image, p:Vector2) -> Color:
 	return a.lerp(b,t.y)
 
 func base_height(map:Vector2) -> float:
-	if absf(map.x)>84. or absf(map.y)>48.: return relief.world_metres(map.x,map.y)
-	var uv := (map/.4+Vector2(210,120)).clamp(Vector2.ZERO,Vector2(420,240))
-	var lo := Vector2i(uv.floor()).min(Vector2i(419,239))
-	var frac := uv-Vector2(lo)
-	var k := (lo.y*421+lo.x)*2
-	var bytes:PackedByteArray = relief.source_heights
-	var regional := lerpf(lerpf(bytes.decode_s16(k),bytes.decode_s16(k+2),frac.x),
-		lerpf(bytes.decode_s16(k+842),bytes.decode_s16(k+844),frac.x),frac.y)
-	var edge := maxf(smoothstep(82.4,84.,absf(map.x)),smoothstep(46.4,48.,absf(map.y)))
-	return lerpf(regional,relief.world_metres(map.x,map.y),edge) if edge > 0. else regional
+	return relief.signed_metres(map.x,map.y)
 
 func hydro_at(map:Vector2,base:float) -> Color:
 	var global := Color(smoothstep(-1.,1.,base),0.,0.,clampf(-base/190.,0.,1.))
@@ -149,9 +141,11 @@ func stream_apron(point:Vector2) -> float:
 static func stream_hydro(waters:Color,apron:float) -> Color:
 	return waters.lerp(Color(1.,0.,0.,0.),apron)
 
-func surface_height(p:Vector2,map:Vector2,base:float,h:Color,n:float,dry:float) -> float:
+func terrain_coordinates(local:Vector2,_map:Vector2)->Vector2:
+	return projected_origin+local
+
+func surface_height(p:Vector2,map:Vector2,base:float,h:Color,n:float,dry:float,wp:Vector2) -> float:
 	var e := smoothstep(180.,2400.,base)
-	var wp := p+projected_origin
 	var hill := noise.get_noise_2d(wp.x*.14,wp.y*.14)
 	var crest_field := noise.get_noise_2d((wp.x+wp.y*.41)*.08,(wp.y-wp.x*.32)*.16)
 	var crest := pow(1.-absf(crest_field),3.)-.49
@@ -159,6 +153,8 @@ func surface_height(p:Vector2,map:Vector2,base:float,h:Color,n:float,dry:float) 
 	var dune_warp := sin(wp.y*.0062) + 1.8*sin((wp.x-wp.y)*.0023)
 	var dune := pow(.5+.5*sin(wp.x*.038+wp.y*.016+dune_warp),3.)
 	var dune_field := smoothstep(-.12,.39,noise.get_noise_2d(wp.x*.33,wp.y*.33))
+	# Keep the scalar sums in double precision for millimetre clods far from
+	# the geographic origin. A world-space Vector2 would round away the grain.
 	var fine_x := p.x+projected_origin.x
 	var fine_z := p.y+projected_origin.y
 	var grains := sin(fine_x*164.+sin(fine_z*86.))*sin(fine_z*186.+sin(fine_x*59.))
@@ -183,9 +179,9 @@ func height_at(x:float,z:float) -> float:
 	var map := to_map(p)
 	var base := base_height(map)
 	var h := hydro_at(map,base)
-	var wp := p+projected_origin
+	var wp := terrain_coordinates(p,map)
 	var n := noise.get_noise_2d(wp.x,wp.y)
-	return surface_height(p,map,base,h,n,cover_at(map,base,n,h).g)
+	return surface_height(p,map,base,h,n,cover_at(map,base,n,h).g,wp)
 
 # Cover bands are continuous for lighting. Object placement uses thresholds
 # of these same bands, so highland, scrub and woods carry across tile edges.
@@ -215,7 +211,7 @@ func habitat_at(x:float,z:float) -> String:
 	var water := water_amount(h)
 	if water>=.50: return "water"
 	if water>.10 or h.g>.36: return "shore"
-	var wp := projected_origin+Vector2(x,z)
+	var wp := terrain_coordinates(point,map)
 	var cover := cover_at(map,base,noise.get_noise_2d(wp.x,wp.y),h)
 	if cover.b>.55: return "highland"
 	if cover.g>.52: return "arid"
@@ -236,11 +232,11 @@ func refresh(center:Vector2,view_radius:float) -> void:
 	finest_morph = smoothstep(1.32,2.,requested / finest_step)
 	ground.set_shader_parameter("finest_terrain_step",finest_step)
 	ground.set_shader_parameter("terrain_morph",finest_morph)
-	var horizon := maxf(16384.,view_radius * 6.8)
+	var horizon := maxf(SKYLINE_RANGE,view_radius * 6.8)
 	var step := finest_step
 	var previous_focus := Vector2.ZERO
 	while true:
-		var focus := center.snapped(Vector2.ONE * 2. * step)
+		var focus := center.snapped(Vector2.ONE * Ring.RECENTER_STEPS * step)
 		var hole := Rect2i()
 		if step > finest_step:
 			var offset := Vector2i(((previous_focus - focus) / step).round())
@@ -257,7 +253,7 @@ func refresh(center:Vector2,view_radius:float) -> void:
 		ring.rebuild(self,step,focus,hole)
 		ring.visible = true
 		previous_focus = focus
-		if (Ring.HALF-1) * step >= horizon:
+		if (Ring.HALF-Ring.RECENTER_STEPS*.5) * step >= horizon:
 			break
 		step *= 2.
 	for level in rings:

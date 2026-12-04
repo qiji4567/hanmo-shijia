@@ -12,6 +12,7 @@ uniform sampler2D soil_height_scan : repeat_enable, filter_linear_mipmap_anisotr
 uniform float wet;
 uniform float snow;
 uniform vec3 anchor_unit;
+uniform vec2 detail_origin;
 uniform vec3 east_axis;
 uniform vec3 south_axis;
 varying vec3 ground_pos;
@@ -38,9 +39,9 @@ void fragment() {
 	dy_uv.x -= round(dy_uv.x);
 	vec3 satellite = textureGrad(world_biome,atlas_uv,dx_uv,dy_uv).rgb;
 	if (OUTPUT_IS_SRGB) { satellite = pow(satellite, vec3(2.2)); }
-	vec2 p = ground_pos.xz;
+	vec2 p = ground_pos.xz+detail_origin;
 	vec2 eye_offset=(INV_VIEW_MATRIX*vec4(VERTEX,0.)).xz;
-	vec2 eye_ground=INV_VIEW_MATRIX[3].xz;
+	vec2 eye_ground=INV_VIEW_MATRIX[3].xz+detail_origin;
 	float footprint = max(length(dFdx(eye_offset)), length(dFdy(eye_offset)));
 	vec3 aerial = satellite * 1.32;
 	float close = 1.0 - smoothstep(1.0, 150.0, footprint);
@@ -69,16 +70,25 @@ void fragment() {
 	float fleck=mix(texture(grass_scan,(eye_offset+mod(eye_ground,.29))/.29).g,
 		texture(soil_height_scan,(eye_offset+mod(eye_ground,grid))/grid).r,max(habitat.g,habitat.b));
 	float granules=terrain_granules(eye_offset+mod(eye_ground,8.),footprint);
-	earth *= 1.+(fleck-.45)*fine*.32+granules*.27;
-	float detail=(grain*.039*close*smoothstep(.00025,.003,footprint)+fleck*.0028*fine+granules*.00064)*(1.-water);
+	float sand=mineral_grain(eye_offset+mod(eye_ground,8.),footprint)*max(habitat.g,habitat.b);
+	earth *= 1.+(fleck-.45)*fine*.32+granules*.27+vec3(.24,.29,.35)*sand;
+	float detail=(grain*.039*close*smoothstep(.00025,.003,footprint)+fleck*.0028*fine+granules*.00064+sand*.00013)*(1.-water);
 	NORMAL=terrain_bump(NORMAL,VERTEX,detail);
 	earth *= 1.0 - wet * .22;
 	vec2 mesh_slope=terrain_normal.xz/max(.28,terrain_normal.y);
 	vec2 grade=hillshade_slope(mesh_slope,clamp(atlas_uv,vec2(-1.,.0005),vec2(2.,.9995)),p,
 		max(habitat.b,smoothstep(.04,.23,length(mesh_slope))),footprint);
-	NORMAL=aerial_land_normal(NORMAL,VIEW_MATRIX,grade,p-tangent_origin,footprint);
-	float fallen_snow=aerial_snow_cover(snow*(.78+.20*grain),ground_pos.y,footprint);
-	earth=coat_and_shade(earth,satellite,grade,max(ice,fallen_snow),footprint);
+	NORMAL=aerial_land_normal(NORMAL,VIEW_MATRIX,grade,ground_pos.xz-tangent_origin,footprint);
+	float fallen_snow=aerial_snow_cover(snow,ground_pos.y,footprint);
+	vec3 pack=terrain_snow(eye_offset+mod(eye_ground,256.),footprint,max(ice,fallen_snow),
+		(1.-water)*(1.-.85*smoothstep(.34,1.15,length(grade))));
+	float distant_snow=smoothstep(.15,4.,footprint);
+	earth=mix(mix(earth,snow_reflectance(pack.z),pack.x),
+		coat_and_shade(earth,satellite,grade,pack.x,footprint),distant_snow);
+	if(pack.x>.001 && footprint<2.2){
+		vec3 snow_normal=normalize((VIEW_MATRIX*vec4(terrain_normal,0.)).xyz);
+		NORMAL=normalize(mix(NORMAL,terrain_bump(snow_normal,VERTEX,pack.y),pack.x));
+	}
 	vec3 surface = earth;
 	if (water > .001) {
 		vec3 n = water_normal(p, footprint, 1.6, 1.0, TIME);
@@ -90,6 +100,6 @@ void fragment() {
 		EMISSION = water * sky_on_water(reflect(-eye,n),fresnel);
 	}
 	ALBEDO = OUTPUT_IS_SRGB ? pow(max(surface,vec3(0.)),vec3(.55)) * .90 : surface;
-	ROUGHNESS = mix(.93-.12*wet, .17+.19*water_rain, water);
+	ROUGHNESS = mix(mix(.93-.12*wet,.90,pack.x), .17+.19*water_rain, water);
 	SPECULAR = mix(.13,.36,water);
 }

@@ -3,8 +3,8 @@ extends Node3D
 # The routes use the same metre coordinates as the settlement paths. Only a
 # nearby household instantiates people; streamed cells share the model library.
 const Builder = preload("res://atlas/local_mesh_builder.gd")
-const CLOTH = [Color("#506770"), Color("#a89675"), Color("#91664d"), Color("#6e7765"), Color("#5f6573")]
-const SKIN = Color("#bd9072")
+const Townsfolk = preload("res://atlas/townsfolk.gd")
+const Wardrobe = preload("res://atlas/wardrobe.gd")
 const WOOD = Color("#7d5a39")
 const DARK = Color("#383631")
 enum Job { FARMER, SELLER, BUYER, CARTER, WATCH }
@@ -15,6 +15,7 @@ static var smoke_billboard: QuadMesh
 static var smoke_fade: Gradient
 var land
 var origin := Vector3.ZERO
+var resident_seed:=0
 var routes: Array[Curve3D] = []
 var people: Array[Dictionary] = []
 var phase := 0.0
@@ -57,36 +58,9 @@ func build(ground, cell:Vector2i, seed_value:int, settlement) -> void:
 	view_range = 230. + maxf(road.distance_to(home),maxf(road.distance_to(anchors.farm),road.distance_to(market)))
 	var key := cell
 	if "grid_offset" in land: key += land.grid_offset
-	phase = fposmod(float(hash(Vector3i(key.x,key.y,seed_value)) % 4096),97.)
+	resident_seed=hash(Vector3i(key.x,key.y,seed_value))
+	phase = fposmod(float(resident_seed % 4096),97.)
 
-static func make_torso(job:int) -> ArrayMesh:
-	var b = Builder.new()
-	var dye: Color = CLOTH[job]
-	var rings := [Vector3(.245,-.28,.19),Vector3(.214,-.03,.153),Vector3(.168,.11,.134),
-		Vector3(.21,.36,.14),Vector3(.213,.48,.123),Vector3(.097,.52,.094)]
-	for r in rings.size()-1:
-		for i in 16:
-			var p := PackedVector3Array()
-			for row in [r,r+1]:
-				var ring: Vector3 = rings[row]
-				for angle in [i*TAU/16.,(i+1)*TAU/16.]:
-					var fold := 1. + .035 * cos(6. * angle)
-					p.append(Vector3(ring.x*cos(angle)*fold,ring.y,ring.z*sin(angle)*fold))
-			b.tri(p[0],p[1],p[2],dye)
-			b.tri(p[2],p[1],p[3],dye)
-	b.ellipsoid(Vector3(0,.102,0),Vector3(.174,.035,.14),DARK)
-	b.tube(Vector3(-.08,.51,-.085),Vector3(.134,.27,-.116),.023,.018,dye.lightened(.24))
-	b.tube(Vector3(.076,.51,-.09),Vector3(-.028,.387,-.14),.023,.018,dye.lightened(.24))
-	b.ellipsoid(Vector3(0,.552,0),Vector3(.064,.087,.068),SKIN)
-	b.ellipsoid(Vector3(0,.663,-.006),Vector3(.102,.135,.094),SKIN)
-	b.ellipsoid(Vector3(0,.719,.004),Vector3(.104,.09,.097),DARK)
-	b.ellipsoid(Vector3(0,.810,.031),Vector3(.051,.052,.053),DARK)
-	b.ellipsoid(Vector3(0,.66,-.094),Vector3(.023,.024,.024),SKIN)
-	for x in [-.043,.043]:
-		b.tube(Vector3(x-.014,.683,-.089),Vector3(x+.013,.684,-.09),.006,.006,DARK)
-	if job == Job.FARMER or job == Job.CARTER:
-		b.tube(Vector3(0,.742,0),Vector3(0,.893,.012),.287,.055,Color("#b39a64"),18)
-	return b.finish()
 
 static func make_cart() -> ArrayMesh:
 	var b = Builder.new()
@@ -116,19 +90,7 @@ static func setup_models() -> void:
 	lamp_material.albedo_color = Color("#ffd090")
 	lamp_material.emission_enabled = true
 	lamp_material.emission = Color("#ef933f")
-	for job in 5:
-		models[job] = make_torso(job)
-		var arm = Builder.new()
-		arm.tube(Vector3.ZERO,Vector3(0,-.30,-.012),.09,.095,CLOTH[job])
-		arm.tube(Vector3(0,-.29,-.012),Vector3(0,-.48,-.075),.094,.067,CLOTH[job])
-		arm.ellipsoid(Vector3(0,-.497,-.09),Vector3(.045,.065,.041),SKIN)
-		models[job+5] = arm.finish()
 	var b = Builder.new()
-	b.tube(Vector3.ZERO,Vector3(0,-.30,-.014),.082,.070,Color("#655e53"))
-	b.tube(Vector3(0,-.29,-.014),Vector3(0,-.58,.01),.068,.05,Color("#73695d"))
-	b.ellipsoid(Vector3(0,-.59,-.042),Vector3(.068,.057,.123),DARK)
-	models.leg = b.finish()
-	b = Builder.new()
 	b.tube(Vector3(0,-.49,.16),Vector3(0,-.49,-1.04),.022,.022,WOOD)
 	b.tube(Vector3(0,-.49,-1.04),Vector3(0,-.67,-1.07),.046,.062,DARK,5)
 	models.hoe = b.finish()
@@ -191,16 +153,26 @@ func populate() -> void:
 		smoke.scale_amount_max = 1.5
 		smoke.position = hearth
 		add_child(smoke)
+	var factory:=Townsfolk.new()
+	factory.prepare_figure_materials()
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=resident_seed
 	for job in routes.size():
-		var actor := Node3D.new()
-		actor.name = ["田间农人","摊贩","赶集乡人","运粮车夫","守夜乡人"][job]
+		var role:String=["农人","摊主","乡人","车夫","守夜乡人"][job]
+		var sex:=rng.randi_range(0,1)
+		var age:=rng.randi_range(19,67)
+		var profile:=Townsfolk.make_profile(role,sex,age,rng.randi())
+		var cut:int=[0,2,3,9][rng.randi_range(0,3)] if sex else [0,1,5,9][rng.randi_range(0,3)]
+		var dye:int=[0,4,5,6,9][rng.randi_range(0,4)]
+		var outfit:=Wardrobe.encode(PackedInt32Array([cut,dye,rng.randi_range(0,2),rng.randi_range(0,9),0]))
+		var figure:=factory.make_resident(job,role,outfit,profile)
+		var actor:=Node3D.new()
+		actor.name=["田间农人","摊贩","赶集乡人","运粮车夫","守夜乡人"][job]
 		add_child(actor)
-		var upper := piece(actor,models[job],Vector3.UP*.84)
-		var arms := []
-		var legs := []
-		for side in [-1.,1.]:
-			arms.append(piece(upper,models[job+5],Vector3(side*.205,.442,0)))
-			legs.append(piece(actor,models.leg,Vector3(side*.091,.643,0)))
+		var upper:Node3D=figure.actor
+		actor.add_child(upper)
+		var arms:Array=figure.arms
+		var legs:Array=figure.legs
 		var wheels := []
 		if job == Job.CARTER:
 			piece(actor,models.cart)
@@ -208,11 +180,14 @@ func populate() -> void:
 				wheels.append(piece(actor,models.wheel,Vector3(side*.49,.37,-1.49)))
 		var hoe: MeshInstance3D
 		if job == Job.FARMER:
-			hoe = piece(arms[1],models.hoe)
+			var wrist:Node3D=arms[1].get_meta("wrist")
+			hoe=piece(wrist,models.hoe,Vector3.UP*.40)
 		if job == Job.WATCH:
-			piece(arms[0],models.glow,Vector3(0,-.66,-.1)).material_override = lamp_material
-		people.append({"actor":actor, "upper":upper, "arms":arms, "legs":legs, "wheels":wheels,
+			var wrist:Node3D=arms[0].get_meta("wrist")
+			piece(wrist,models.glow,Vector3(0,-.17,-.065)).material_override=lamp_material
+		people.append({"actor":actor, "upper":upper, "arms":arms, "legs":legs, "wheels":wheels, "profile":profile,
 			"hoe":hoe, "distance":0., "facing":1., "activity":""})
+	factory.free()
 
 func present(dt:float,season_index:int,hour:float,weather:Dictionary) -> void:
 	if routes.is_empty(): return
@@ -240,7 +215,8 @@ func update_person(job:int,dt:float,season:int,hour:float,wet:bool,snap:bool) ->
 	var track := routes[job]
 	var length := track.get_baked_length()
 	if length < .05: return
-	var speed := .94
+	var age:int=person.profile.age
+	var speed:=lerpf(1.02,.82,smoothstep(38.,75.,age))
 	var on_duty := hour >= 6. and hour < 18.
 	var destination := length
 	var activity := ""
@@ -287,7 +263,9 @@ func update_person(job:int,dt:float,season:int,hour:float,wet:bool,snap:bool) ->
 	var farm := job == Job.FARMER and distance > length-.18 and on_duty
 	var vending := job == Job.SELLER and distance > length-.18 and on_duty
 	person.activity = "步行" if walking else activity
-	person.upper.rotation.x = -.31-.22*wave if farm else (-.15 if job==Job.CARTER else 0.)
+	# Pitch the detailed figure around its planted feet during work.
+	var lean:float=person.upper.get_meta("elder_bend",0.)
+	person.upper.rotation.x = (-.14-.07*wave if farm else (-.065 if job==Job.CARTER else 0.))-lean
 	if job == Job.FARMER: person.hoe.visible = on_duty and (season != 2 or not farm)
 	for j in 2:
 		var stride := sin(distance*4.8+j*PI)*.39 if walking else 0.
@@ -298,4 +276,7 @@ func update_person(job:int,dt:float,season:int,hour:float,wet:bool,snap:bool) ->
 		elif job==Job.CARTER: arm = .73
 		elif job==Job.WATCH and j==0: arm = .28
 		person.arms[j].rotation.x = arm
+		var elbow:Node3D=person.arms[j].get_meta("elbow")
+		elbow.rotation.x=.31+.17*wave if farm else (.24 if vending or job==Job.CARTER else .13)
 		if job==Job.CARTER: person.wheels[j].rotation.x = -distance*facing/.34
+	Wardrobe.sync_sleeves(person.arms)

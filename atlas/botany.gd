@@ -44,15 +44,15 @@ func tree(conifer:bool,seed_value:int)->Array:
 	branch(Vector3.UP*.58+lean*.35,Vector3.UP*height+lean,.047,.008)
 	if conifer:
 		for whorl in 7:
-			var level:float=.28+whorl*.194
+			var level:float=.28+whorl*.194+random.randf_range(-.032,.032)
 			var reach:float=.55*(1.0-whorl*.128)
 			for i in 7:
 				var theta:float=i*TAU/7+whorl*2.39+random.randf_range(-.24,.24)
 				var out:=Vector3(cos(theta),0,sin(theta))
 				var side:=Vector3(-out.z,0,out.x)
 				var root:=Vector3.UP*level+lean*(level/height)
-				var shoulder:=root+out*reach*.44+Vector3.UP*.045
-				var tip:=root+out*(reach*random.randf_range(.84,1.23))-Vector3.UP*(reach*.32)
+				var shoulder:=root+out*reach*.44+Vector3.UP*random.randf_range(.015,.09)
+				var tip:=root+out*(reach*random.randf_range(.81,1.24))-Vector3.UP*(reach*random.randf_range(.06,.44))
 				if i%2==0:
 					branch(root,shoulder,.018,.011)
 					branch(shoulder,tip,.011,.003,3)
@@ -60,6 +60,10 @@ func tree(conifer:bool,seed_value:int)->Array:
 				var fan:=side*(.042+reach*.46)
 				sprig((shoulder+tip)*.5,fan,(tip-shoulder)*.82,Vector2(1,0),.68+.30*level/height)
 				sprig(shoulder,fan*.82,(shoulder-root)*.67+Vector3.UP*.08,Vector2(1,0),.74+.22*level/height)
+				for flank:float in [-1.,1.]:
+					var fork:=shoulder.lerp(tip,.35)
+					var shoot:=out*reach*.28+side*reach*.37*flank+Vector3.UP*reach*random.randf_range(-.22,.16)
+					sprig(fork+shoot*.45,fan*.52,shoot*.65,Vector2(1,0),random.randf_range(.56,.90))
 		sprig(lean+Vector3.UP*(height-.10),Vector3.RIGHT*.07,Vector3.UP*.12,Vector2(1,0),.97)
 		sprig(lean+Vector3.UP*(height-.10),Vector3.BACK*.07,Vector3.UP*.12,Vector2(1,0),.97)
 	else:

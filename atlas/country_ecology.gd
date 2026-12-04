@@ -49,7 +49,7 @@ static func prepare_assets() -> void:
 		material.shader = setup[1]
 		plant_materials[setup[0]] = material
 	var sprigs = preload("res://atlas/foliage_sprigs.png")
-	plant_materials.leaf.set_shader_parameter("sprigs",sprigs)
+	plant_materials.leaf.set_shader_parameter("needles",preload("res://atlas/surfaces/spruce_bough.png"))
 	plant_materials.leaf.set_shader_parameter("broadleaf",preload("res://atlas/surfaces/oak_leaves.png"))
 	plant_materials.grass.set_shader_parameter("atlas",sprigs)
 	FieldSpecies.prepare_materials()
@@ -495,11 +495,13 @@ func present(dt:float, season_index:int, hour:float, weather:Dictionary) -> void
 	close_grass()
 	elapsed += dt
 	var observer := Vector2.INF
+	var local_eye := Vector3.INF
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
 	Populations.present(self,ground,specimens,elapsed,int(weather.get("term_index",season*6+3)),
 		hour,float(weather.get("precip",0.0)),camera,available)
 	if camera != null:
 		var eye := to_local(camera.global_position)
+		local_eye = eye
 		if maxf(absf(eye.x),absf(eye.z)) < 273.0 and absf(eye.y-height(Vector2(eye.x,eye.z)))<3.0:
 			observer = Vector2(eye.x,eye.z)
 	var daylight := smoothstep(4.5,7.0,hour) * (1.0-smoothstep(17.5,20.5,hour))
@@ -520,6 +522,21 @@ func present(dt:float, season_index:int, hour:float, weather:Dictionary) -> void
 		body.position = Vector3(spot.x,height(spot),spot.y)
 		# Slow turns at the end of each short graze, with diagonal leg pairs.
 		body.rotation.y = -dir.angle() + PI * smoothstep(-0.18,0.18,-lerpf(run,retreat,alert))
+		if local_eye.distance_squared_to(body.position)<30.*30.:
+			# Fit the hoof plane at inspection distance. The third sample also
+			# follows cross-slopes when the herd is walking along a hillside.
+			var forward := Vector2(cos(body.rotation.y),-sin(body.rotation.y))
+			var side := Vector2(-forward.y,forward.x)
+			var stride := .65*body.scale.x
+			var width := .24*body.scale.z
+			var fore := height(spot+forward*stride*.5)
+			var aft := height(spot-forward*stride*.5)
+			body.position.y = (fore+aft)*.5
+			body.rotation.z = clampf(atan2(fore-aft,stride),-.47,.47)
+			body.rotation.x = clampf(-atan2(height(spot+side*width)-body.position.y,width),-.40,.40)
+		else:
+			body.rotation.z=0.
+			body.rotation.x=0.
 		animal.head.rotation.z = lerpf(-0.35-daylight*(0.39+0.27*sin(elapsed*0.66+phase)),0.19,alert)
 		for i in 4:
 			animal.legs[i].rotation.z = (1.0 if i in [0,3] else -1.0) * 0.29 * sin(elapsed*2.2+phase) * absf(run)*(1.0-alert)
@@ -534,7 +551,12 @@ func present(dt:float, season_index:int, hour:float, weather:Dictionary) -> void
 		var bird_body:Node3D = bird.body
 		bird_body.position = Vector3(spot.x,height(spot) + 0.32 + airborne*(7.0 + 0.65*sin(f*2.0)),spot.y)
 		bird_body.rotation.y = -atan2(11*cos(f),-17*sin(f))
-		var flap := lerpf(1.20,0.12+sin(elapsed*6.1+bird.phase)*0.56,airborne)
+		var folded := 1.-airborne
+		bird.left.rotation.y = 1.28*folded
+		bird.right.rotation.y = -1.28*folded
+		bird.left.scale.z = lerpf(.45,1.,airborne)
+		bird.right.scale.z = bird.left.scale.z
+		var flap := lerpf(.09,0.12+sin(elapsed*6.1+bird.phase)*0.56,airborne)
 		bird.left.rotation.x = -flap
 		bird.right.rotation.x = flap
 	for swimmer in fish:

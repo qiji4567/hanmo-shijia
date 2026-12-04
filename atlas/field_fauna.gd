@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Builder = preload("res://atlas/local_mesh_builder.gd")
+const Builder = preload("res://atlas/animal_mesh_builder.gd")
 const ANIMALS := {
 	"hare": {"form":"existing","size":Vector2i(1,1),"spacing":0.8},
 	"pika": {"form":"existing","size":Vector2i(3,6),"spacing":0.58},
@@ -70,6 +70,7 @@ static func mesh(id:String, wing:int = 0) -> ArrayMesh:
 	var profile:Dictionary = ANIMALS[id]
 	var tint:Color = profile.tint
 	var b := Builder.new()
+	b.surface.set_uv2(Vector2.ZERO)
 	match profile.form:
 		"bird", "land_bird", "wading_bird", "ratite", "duck", "penguin":
 			bird(b,id,profile.form,tint,wing)
@@ -81,6 +82,27 @@ static func mesh(id:String, wing:int = 0) -> ArrayMesh:
 			mammal(b,id,profile.form,tint)
 	return b.finish()
 
+# A bowed rachis and asymmetric vanes give the outer primaries separate tips.
+static func flight_feather(b,base:Vector3,tip:Vector3,width:float,tint:Color)->void:
+	var axis := tip-base
+	var across := Vector3(-axis.z,0,axis.x).normalized()*width
+	var last := base
+	var left := base
+	var right := base
+	for i in 4:
+		var u := (i+1)/4.
+		var spread := sin(PI*u)*.73+(1.-u)*.27
+		var centre := base+axis*u+Vector3.UP*sin(PI*u)*width*.42
+		var l := centre+across*spread-Vector3.UP*spread*width*.22
+		var r := centre-across*spread*.74-Vector3.UP*spread*width*.16
+		b.tri(last,centre,l,tint)
+		b.tri(last,l,left,tint)
+		b.tri(last,right,r,tint.darkened(.075))
+		b.tri(last,r,centre,tint.darkened(.075))
+		last=centre
+		left=l
+		right=r
+
 static func bird(b, id:String, form:String, tint:Color, wing:int) -> void:
 	var dark := Color("#363532")
 	var pale := tint.lightened(.36)
@@ -89,7 +111,12 @@ static func bird(b, id:String, form:String, tint:Color, wing:int) -> void:
 		var joint := Vector3(-.012,.052,wing*.31)
 		b.tri(Vector3(.10,0,0),joint,Vector3(-.19,0,0),tint)
 		b.tri(joint,Vector3(-.19,0,0),Vector3(-.24,.025,wing*.27),pale)
-		b.tri(joint,tip,Vector3(-.24,.025,wing*.27),Color("#354491") if id == "macaw" else tint.darkened(.36))
+		var outer := Color("#354491") if id=="macaw" else tint.darkened(.28)
+		for i in 8:
+			var u := i/7.
+			var quill := joint+Vector3(-.13*u,-.01*u,-wing*.075*u)
+			var end := tip+Vector3(-.125*u,-.024*sin(PI*u),-wing*.20*pow(u,1.32))
+			flight_feather(b,quill,end,.026,outer.lerp(tint,.26*u))
 		return
 	var height := .245
 	var neck := .13
@@ -110,7 +137,16 @@ static func bird(b, id:String, form:String, tint:Color, wing:int) -> void:
 	var belly := Vector3(.22,.115,.11)
 	if form == "ratite": belly = Vector3(.45,.265,.235)
 	if form == "penguin": belly = Vector3(.126,.29,.129)
-	b.ellipsoid(Vector3(0,height,0),belly,tint,12)
+	if form in ["bird","land_bird","duck"]:
+		b.loft([Vector4(-belly.x*1.2,height+.025,.012,.013),
+			Vector4(-belly.x*.80,height+.016,belly.y*.56,belly.z*.61),
+			Vector4(-belly.x*.37,height,belly.y*.93,belly.z*.95),
+			Vector4(belly.x*.17,height,belly.y,belly.z),
+			Vector4(belly.x*.55,height+.014,belly.y*.84,belly.z*.84),
+			Vector4(belly.x*.80,height+.038,belly.y*.56,belly.z*.51)],
+			tint,pale,16)
+	else:
+		b.ellipsoid(Vector3(0,height,0),belly,tint,14)
 	if form == "penguin":
 		b.ellipsoid(Vector3(.053,height,0),Vector3(.085,.238,.112),Color("#eeeadb"),12)
 	var shoulder := Vector3(belly.x*.54,height+.044,0)
@@ -130,6 +166,11 @@ static func bird(b, id:String, form:String, tint:Color, wing:int) -> void:
 		for plume in 4:
 			b.tube(head+Vector3(-.022,.037,0),head+Vector3(-.038-plume*.012,.10-plume*.008,0),.01,.002,Color("#ecc94b") if id == "cockatoo" else face)
 	for side in [-1,1]:
+		if id in ["sparrow","tit","pheasant"]:
+			var cheek := Color("#deceac") if id!="pheasant" else Color("#ac493a")
+			b.ellipsoid(head+Vector3(.015,-.003,side*.044),Vector3(.034,.023,.010),cheek,12)
+			if id=="sparrow":
+				b.ellipsoid(head+Vector3(-.001,-.002,side*.052),Vector3(.010,.009,.004),dark,10)
 		b.ellipsoid(head+Vector3(.03,.014,side*.044),Vector3(.008,.008,.006),dark,7)
 		if form in ["land_bird","wading_bird","ratite","penguin"]:
 			var joint := Vector3(-.037,height*.40,side*belly.z*.65)
@@ -242,6 +283,7 @@ static func mammal(b,id:String,form:String,tint:Color) -> void:
 		b.tube(ear,ear+Vector3(-.032,ear_length,side*.043),face*.29,.009,tint)
 		b.ellipsoid(head+Vector3(face*.37,face*.21,side*face*.71),Vector3(face*.13,face*.13,.014),Color("#272321"),7)
 		for rear in [true,false]:
+			b.surface.set_uv2(Vector2(1. if (side>0)==rear else 2.,height))
 			var hip := Vector3(length*(-.60 if rear else .49),height,side*girth*.67)
 			var knee := Vector3(hip.x+(.051 if rear else -.013),height*.47,hip.z)
 			var foot := Vector3(knee.x-(.064 if rear else 0.),.035,knee.z)
@@ -249,9 +291,14 @@ static func mammal(b,id:String,form:String,tint:Color) -> void:
 				knee.x += .11
 				foot.x += .13
 				if not rear: foot.y = height*.57
-			b.tube(hip,knee,girth*(.36 if rear else .30),girth*.18,tint)
-			b.tube(knee,foot,girth*.17,girth*.12,dark)
-			b.ellipsoid(foot,Vector3(girth*.33,.027,girth*.20),dark,8)
+			var muscular := girth*(.43 if rear else .34)
+			var stifle := hip.lerp(knee,.50)+Vector3(.085 if rear else -.028,0,0)
+			b.tube(hip,stifle,muscular,muscular*.72,tint,12)
+			b.ellipsoid(stifle,Vector3(muscular*.73,muscular*.88,muscular*.62),tint,12)
+			b.tube(stifle,knee,muscular*.68,girth*.17,tint,12)
+			b.tube(knee,foot,girth*.17,girth*.095,tint.darkened(.21),10)
+			b.ellipsoid(foot,Vector3(girth*.28,.027,girth*.14),dark,10)
+		b.surface.set_uv2(Vector2.ZERO)
 		if id in ["blue_sheep","gazelle","muntjac","chamois","pronghorn","wildebeest","yak","bison","muskox","roe","caribou","chital"]:
 			var wide := form == "bovid" or id == "blue_sheep"
 			var root := head+Vector3(-.027,face*.73,side*face*.52)

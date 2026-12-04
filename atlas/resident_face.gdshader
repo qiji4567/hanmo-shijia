@@ -1,47 +1,117 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
+
 uniform sampler2D faces : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec4 complexion : source_color;
-uniform vec2 tile;
-uniform vec4 landmarks;
-uniform int part=0;
+uniform vec4 eyes;
+uniform vec4 features;
+uniform vec4 levels;
+uniform int part = 0;
+instance uniform float hair_style = 0.;
+instance uniform float hair_grey = 0.;
+
 varying vec3 head;
+
 void vertex(){
-	head=VERTEX;
+	head = VERTEX;
 }
+
+float portrait_height(float y){
+	if (y > levels.y) {
+		return mix(eyes.w, features.x, clamp((y-levels.y)/(levels.x-levels.y), 0., 1.));
+	}
+	if (y > levels.z) {
+		return mix(eyes.w, features.y, (levels.y-y)/(levels.y-levels.z));
+	}
+	if (y > levels.w) {
+		return mix(features.y, features.z, (levels.z-y)/(levels.z-levels.w));
+	}
+	return mix(features.z, features.w, clamp((levels.w-y)/(levels.w+.109), 0., 1.));
+}
+
+// Match the scalp outline in ResidentHead and shade the short hairs below it.
+float hairline(float a){
+	float direction = sin(a);
+	float front = max(-direction,0.);
+	float height = mix(.037,.097,smoothstep(.02,.85,front))-.115*smoothstep(.03,.94,direction);
+	float parting = vec4(0.,.36,-.40,.22)[int(hair_style)];
+	float centre = vec4(-.007,.004,.006,-.003)[int(hair_style)];
+	float part_angle = a-PI*1.5-parting;
+	height += .006*cos(a+hair_style)*front+.0008*sin(a*19.)+centre*front*front;
+	height += .008*exp(-pow((front-.52)/.21,2.))-.006*exp(-pow(part_angle/.25,2.));
+	return height+max(0.,levels.x-.092)*smoothstep(.2,.8,front);
+}
+
+float hair_at_root(float y, float u){
+	float a = u*TAU;
+	float phase = u+.41*y*sin(a+.46*hair_style);
+	float local_length = .0018*sin(phase*TAU*23.+.8)+.0016*sin(phase*TAU*59.+1.2)+.0011*sin(phase*TAU*97.);
+	float height = y-hairline(a)+local_length;
+	float thread = smoothstep(-.43,.85,sin(phase*TAU*113.));
+	float reach = -mix(.002,.006,thread)-(1.-smoothstep(.11,.39,abs(sin(a))))*.005;
+	float antialias = max(fwidth(height),.001);
+	float fine = 1.-smoothstep(.22,.64,fwidth(phase)*113.);
+	float density = mix(.71,mix(.40,1.,thread),fine);
+	return smoothstep(reach-antialias,.006+antialias,height)*mix(density,1.,smoothstep(.001,.010,height));
+}
+
 void fragment(){
-	// Register the iris spacing and the eye, nose and lip heights for each scan.
+	float cheek_y = mix(features.y, features.z, .12);
+	vec2 cheek_x = eyes.y + (vec2(eyes.x, eyes.z)-eyes.y)*1.18;
+	vec3 reference = .5*(texture(faces, vec2(cheek_x.x,cheek_y)).rgb
+		+ texture(faces, vec2(cheek_x.y,cheek_y)).rgb);
+	vec3 skin = mix(reference, complexion.rgb, .45);
 	float y = head.y;
-	float v;
-	if (y > .025) {
-		v = mix(landmarks.y,.11,clamp((y-.025)/.087,0.,1.));
-	} else if (y > -.027) {
-		v = mix(landmarks.y,landmarks.z,(.025-y)/.052);
-	} else if (y > -.060) {
-		v = mix(landmarks.z,landmarks.w,(-.027-y)/.033);
+	float lateral = abs(head.x);
+	float front = smoothstep(.014,.057,-head.z)*(1.-smoothstep(.060,.086,lateral));
+	float warm = 1.-smoothstep(.0,.08,abs(y+.02));
+	ALBEDO = skin*mix(vec3(1.015),vec3(1.02,.96,.935),warm*.45);
+	ROUGHNESS = .76;
+	SPECULAR = .24;
+	if (part == 0) {
+		// Compress the planar cheek coordinates into the curved side of the face.
+		float cheek = min(lateral,.057)+.021*(1.-exp(-max(lateral-.057,0.)/.023));
+		float jaw = 1.-smoothstep(levels.w-.022,levels.w+.031,y);
+		cheek -= .55*jaw*max(cheek-.034,0.);
+		float iris = head.x > 0. ? eyes.x : eyes.z;
+		float u = mix(eyes.y,iris,cheek/.035);
+		float v = portrait_height(y);
+		float nearer_ear = 1.58+.21*cos(head.z*24.+head.y*16.)-.21*jaw;
+		float side_u = mix(eyes.y,iris,nearer_ear);
+		float side_v = mix(v,cheek_y,.20)+.021*sin(head.z*30.+lateral*12.);
+		vec3 side_portrait = texture(faces, vec2(side_u,side_v)).rgb;
+		vec3 side_ratio = clamp(side_portrait/max(reference,vec3(.08)),vec3(.83),vec3(1.15));
+		float temple = smoothstep(.037,.077,lateral)*(1.-smoothstep(.024,.090,head.z));
+		float temple_warmth = smoothstep(.051,.088,lateral)*exp(-pow((y+.012)/.052,2.));
+		ALBEDO *= mix(vec3(1.),side_ratio,.34*temple)*mix(vec3(1.),vec3(1.05,.92,.87),.29*temple_warmth);
+		vec3 portrait = texture(faces, vec2(u,v)).rgb;
+		vec3 grade = clamp(skin/max(reference,vec3(.08)),vec3(.72),vec3(1.35));
+		float chin = smoothstep(-.115,-.090,y);
+		float temples = 1.-smoothstep(.045,.082,lateral)*smoothstep(.036,.085,y);
+		float jaw_edge = 1.-.89*jaw*smoothstep(.046,.073,lateral);
+		ALBEDO = mix(ALBEDO, portrait*grade, front*chin*temples*jaw_edge);
+		float root = hair_at_root(y,UV.x);
+		vec3 root_color = mix(vec3(.021,.014,.011),vec3(.133,.123,.110),hair_grey*.76);
+		ALBEDO = mix(ALBEDO,root_color,root);
+		float tzone = exp(-pow(head.x/.025,2.))*smoothstep(-.070,.0,y)*front;
+		float lids = exp(-pow((lateral-.035)/.026,2.)-pow((y-levels.y)/.010,2.))*front;
+		float lips = exp(-pow(head.x/.023,2.)-pow((y-levels.w)/.009,2.))*front;
+		ROUGHNESS -= .12*tzone+.14*lips+.18*lids;
+		SPECULAR += .055*tzone+.085*lids;
+	} else if (part == 1) {
+		float bowl = exp(-pow((UV.x-.44)/.27,2.)-pow((UV.y-.49)/.36,2.));
+		vec3 ear_tex = texture(faces,vec2(cheek_x.x,cheek_y)+(UV-.5)*vec2(.020,.067)).rgb;
+		vec3 ear_ratio = clamp(ear_tex/max(reference,vec3(.08)),vec3(.80),vec3(1.17));
+		float helix = exp(-pow((length((UV-.5)*vec2(1.09,.92))-.40)/.106,2.));
+		float lobe = 1.-smoothstep(.09,.39,UV.y);
+		ALBEDO = skin*mix(vec3(1.04,.96,.91),vec3(.80,.53,.44),bowl);
+		ALBEDO *= mix(vec3(1.),ear_ratio,.30)*mix(vec3(1.),vec3(1.075,.97,.93),helix*.50+lobe*.22);
+		AO = 1.-.14*bowl;
 	} else {
-		v = mix(landmarks.w,.967,clamp((-.060-y)/.051,0.,1.));
+		ALBEDO = skin*mix(.89,.98,smoothstep(.19,.86,UV.y));
 	}
-	float u = .5-head.x*(.5-landmarks.x)/.034;
-	vec2 uv = clamp(vec2(u,v),vec2(.045),vec2(.955));
-	vec3 portrait = texture(faces,(tile+uv)*0.5).rgb;
-	float front = smoothstep(.022,.059,-head.z)*(1.-smoothstep(.064,.082,abs(head.x)));
-	vec2 cheek_uv=vec2(head.x>0.0 ? .274:.726,clamp(v,.53,.71));
-	vec3 cheek = texture(faces,(tile+cheek_uv)*.5).rgb;
-	vec3 skin=mix(complexion.rgb,cheek,.64);
-	ALBEDO = mix(skin,portrait,front);
-	if(part==1){
-		ALBEDO=mix(skin,complexion.rgb,.36)*.9;
-	}
-	if(part==2){
-		vec2 patch=vec2(.27+.11*sin(UV.x*6.28318),.59+.12*UV.y);
-		ALBEDO=mix(skin,texture(faces,(tile+patch)*.5).rgb,.52)*.96;
-	}
-	float tzone=exp(-pow(head.x/.025,2.))*smoothstep(-.070,.0,head.y);
-	ROUGHNESS = .73-.16*tzone;
-	SPECULAR = .27+.045*tzone;
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
-	SSS_STRENGTH=.075;
+	SSS_STRENGTH=.092;
 #endif
-	BACKLIGHT=vec3(.047,.017,.011);
+	BACKLIGHT=vec3(.029,.012,.008);
 }

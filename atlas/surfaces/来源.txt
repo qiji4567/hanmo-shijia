@@ -9,8 +9,11 @@ day_sky.hdr — https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
 
 moon_lroc.jpg — NASA's Scientific Visualization Studio，Ernie Wright，CGI Moon Kit。原始月面为 LRO/LROC（NASA/GSFC/Arizona State University）拼接影像。https://svs.gsfc.nasa.gov/4720/
 rammed_earth.jpg、ramie.jpg、oak_leaves.png、resident_faces.jpg — 为本项目用 ImageGen 生成的夯土、苎麻布、栎树枝叶和虚构居民面部纹理。
+robe_drapery.jpg 是使用 ImageGen 生成的垂挂灰色织物纹理。衣料材质以其经纬、斜向折痕和褶谷层次表现染色后的唐装。
 resident_faces_youth_and_middle.png — 使用 ImageGen 生成的两名儿童与两名中年居民面部纹理。四张虚构人脸的眼、鼻、唇在游戏中按头模标记配准。
+resident_albedo_young.png、resident_albedo_adult.png — 使用内置 ImageGen 生成的十六张虚构居民面部贴图。两张四列两行图集采用平视、接近正交的正面构图、均匀漫射光和自然闭口表情。每个年龄段有一男一女，参考年龄为 2、8、14、23、33、48、65、90 岁。游戏按各脸的眼、鼻、唇和下颌标记配合三维头模取样。
 han_shop_cabinets.png — 使用内置 ImageGen 生成。提示为正视、漫射光下的汉代木柜四联材质，依次陈列饼肆蒸笼粮袋、茶肆陶器、工匠器具和官署简牍。游戏把图集映射到有进深的货架网格上。
 han_shop_joinery.png — 使用内置 ImageGen 生成。提示为正视、漫射光下的汉代店铺建筑材质，四格依次为磨损灰泥和砖脚、榆木门扇、木格麻窗、横纹榆木。用于店内木构、墙面、门窗的实时三维渲染。
 shop_floor_bricks.png、shop_floor_earth.png、shop_oven_clay.png、shop_wheat_crust.png — 使用内置 ImageGen 生成的四格正投影材质，按格裁切。提示分别为磨圆灰砖、压实扫痕泥地、积烟窑泥、烤麦饼焦皮，漫射光照，无环境背景。
 mallard_views.png — 为本项目用 ImageGen 生成的雄性绿头鸭透明摄影风格观察图集，涵盖两个俯角的前、侧、后视图以及顶视图。游戏按相机方向采样，在水面实时渲染。
+spruce_bough.png — 使用内置 ImageGen 生成的透明松枝贴图。提示为「为写实三维游戏制作一张透明底的松枝贴图。方形画布内只有一根完整的东北云杉侧枝，枝柄从底部中央向上延伸，略不对称地分成十余根有间隙的细枝，深绿针叶和褐色枝条清楚可辨。正交俯拍的植物标本摄影，均匀自然光，精细、清晰、无投影，无文字，无积雪。针束之间及轮廓周围保持真实透明。」地表与枝叶上的雪由当地天气实时绘制。

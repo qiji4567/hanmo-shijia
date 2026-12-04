@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Builder = preload("res://atlas/local_mesh_builder.gd")
+const Builder = preload("res://atlas/animal_mesh_builder.gd")
 const Fauna = preload("res://atlas/field_fauna.gd")
 # Label, observation, viewing distance (m), focus height above the mesh origin (m).
 const ENTRIES = {
@@ -127,6 +127,7 @@ static func part(parent:Node3D, key:String, mesh_factory:Callable) -> MeshInstan
 
 static func fox_mesh() -> ArrayMesh:
 	var b := Builder.new()
+	b.surface.set_uv2(Vector2.ZERO)
 	var fur := Color("#a18c73")
 	var throat := Color("#dfd2b8")
 	var guard := Color("#695f53")
@@ -145,6 +146,7 @@ static func fox_mesh() -> ArrayMesh:
 		Vector4(.407,.445,.019,.026),Vector4(.423,.445,.013,.021)],fur,throat,24)
 	b.ellipsoid(Vector3(.416,.449,0),Vector3(.020,.016,.023),nose,14)
 	for s in [-1,1]:
+		b.surface.set_uv2(Vector2.ZERO)
 		var ear := Vector3(.225,.54,s*.047)
 		var a := ear+Vector3(.042,0,s*.022)
 		var c := ear+Vector3(-.034,0,s*.016)
@@ -164,6 +166,7 @@ static func fox_mesh() -> ArrayMesh:
 			var wp := Vector3(.352+.004*j,.451+.001*j,s*(.045-.0017*j))
 			b.tube(wp,wp+Vector3(-.036-.002*j,.006-.003*j,s*.034),.0006,.0001,throat,4)
 		for hind in [true,false]:
+			b.surface.set_uv2(Vector2(1. if (s>0)==hind else 2.,.347))
 			var pace:float = .032*s
 			var hip := Vector3(-.237 if hind else .120,.347,s*.055)
 			var knee := hip+Vector3((.063 if hind else -.010)+pace,-.133,s*.004)
@@ -178,6 +181,7 @@ static func fox_mesh() -> ArrayMesh:
 			b.ellipsoid(foot+Vector3(.012,-.003,0),Vector3(.035,.017,.024),ochre)
 			for j in 3:
 				b.ellipsoid(foot+Vector3(.029,-.008,(j-1)*.012),Vector3(.015,.009,.007),guard)
+	b.surface.set_uv2(Vector2.ZERO)
 	b.loft([Vector4(-.729,.098,.006,.007),Vector4(-.691,.111,.024,.026),
 		Vector4(-.624,.135,.043,.047),Vector4(-.557,.165,.054,.056),
 		Vector4(-.496,.201,.056,.054),Vector4(-.446,.241,.053,.051),
@@ -187,6 +191,7 @@ static func fox_mesh() -> ArrayMesh:
 
 static func mammal(kind:String) -> ArrayMesh:
 	var b := Builder.new()
+	b.surface.set_uv2(Vector2.ZERO)
 	var boar := kind == "boar"
 	var pika := kind == "pika"
 	var fur := Color("#68544a") if boar else Color("#917e66")
@@ -194,29 +199,68 @@ static func mammal(kind:String) -> ArrayMesh:
 	var dark := fur.darkened(.32)
 	# The quadrupeds share a topology, with separate trunk profiles, feet, tails and ears.
 	if boar:
-		var top := .69
-		b.loft([Vector4(-.62,top*.8,.05,.08),Vector4(-.46,top*.86,top*.31,.16),
-			Vector4(-.1,top,top*.41,.21),Vector4(.28,top*1.03,top*.43,.2),
-			Vector4(.51,top*.94,top*.35,.16),Vector4(.64,top*.89,top*.27,.14),
-			Vector4(.84,top*.76,top*.14,.084),Vector4(.91,top*.77,.05,.065)],fur,light,16)
-		for side in [-1,1]:
+		var hide := [Vector4(-.68,.59,.022,.029),Vector4(-.639,.597,.143,.112),
+			Vector4(-.552,.613,.218,.155),Vector4(-.431,.64,.247,.184),
+			Vector4(-.288,.656,.25,.197),Vector4(-.11,.681,.263,.204),
+			Vector4(.046,.690,.290,.212),Vector4(.209,.712,.310,.214),
+			Vector4(.311,.726,.296,.197),Vector4(.392,.717,.257,.171),
+			Vector4(.502,.682,.209,.148),Vector4(.596,.648,.167,.134),
+			Vector4(.685,.611,.139,.116),Vector4(.749,.582,.112,.094),
+			Vector4(.825,.544,.080,.071),Vector4(.894,.540,.058,.061)]
+		b.loft(hide,Color("#715e4d"),Color("#544942"),28)
+		for side in [-1.,1.]:
 			for rear in [true,false]:
-				var x := -.39 if rear else .31
-				var hip := Vector3(x,top*.84,side*.126)
-				var knee := Vector3(x+(.074 if rear else -.038),top*.43,side*.14)
-				var heel := Vector3(x-(.072 if rear else -.004),.08,side*.15)
-				b.tube(hip,knee,.117,.067,fur)
-				b.tube(knee,heel,.063,.031,dark)
-				b.ellipsoid(heel+Vector3(.024,-.047,0),Vector3(.072,.035,.036),dark)
-			var ear := Vector3(.52,top*1.12,side*.11)
-			b.tube(ear,ear+Vector3(-.05,.16,side*.046),.08,.007,fur)
-			b.ellipsoid(Vector3(.66,top*.99,side*.126),Vector3(.018,.021,.011),Color("#201d1b"))
-		b.ellipsoid(Vector3(.90,top*.76,0),Vector3(.033,.049,.063),dark)
-		b.tube(Vector3(-.57,.64,0),Vector3(-.67,.4,.04),.019,.01,dark)
-		for i in 28:
-			var x := -.38 + i*.026
-			var p := Vector3(x,.79+.20*sin((i+2.)/35.*PI),0)
-			b.tube(p,p+Vector3(-.065,.07,0),.018,.002,dark,4)
+				var x := -.44 if rear else .288
+				var shift:float = .024*side
+				var knee := x+(.082 if rear else -.020)+shift
+				var ankle := x+(-.079 if rear else .011)+shift
+				b.surface.set_uv2(Vector2(1. if (side>0)==rear else 2.,.65))
+				b.limb([Vector4(x,.742,.065,.050),Vector4(x,.635,.141,.09),
+					Vector4(x+.013,.518,.132,.089),Vector4(knee,.381,.085,.065),
+					Vector4(knee,.315,.063,.055),Vector4(ankle,.185,.046,.041),
+					Vector4(ankle,.14,.035,.029),Vector4(ankle+.014,.079,.027,.027),
+					Vector4(ankle+.036,.042,.033,.024)],side*.128,fur,dark)
+				for digit in [-1.,1.]:
+					b.ellipsoid(Vector3(ankle+.048,.03,side*.128+digit*.014),
+						Vector3(.042,.029,.014),Color("#393431"),12)
+			b.surface.set_uv2(Vector2.ZERO)
+			var ear := Vector3(.495,.78,side*.103)
+			var rim := ear+Vector3(-.084,.16,side*.071)
+			var l := ear+Vector3(-.07,.022,side*.024)
+			var r := ear+Vector3(.04,.014,side*.025)
+			var centre := ear+Vector3(-.041,.065,side*.047)
+			b.tri(l,r,centre,Color("#937869"))
+			b.tri(l,centre,rim,Color("#7b6254"))
+			b.tri(centre,r,rim,Color("#866f5e"))
+			b.tri(ear,l,rim,fur)
+			b.tri(ear,rim,r,fur)
+			var eye := Vector3(.63,.681,side*.122)
+			b.ellipsoid(eye,Vector3(.025,.018,.010),dark,12)
+			b.ellipsoid(eye+Vector3(.002,.001,side*.006),Vector3(.013,.012,.008),Color("#241e1b"),12)
+			b.ellipsoid(eye+Vector3(.006,.005,side*.012),Vector3.ONE*.0022,light,8)
+			var tusk := Vector3(.745,.524,side*.077)
+			var curve := tusk+Vector3(.028,-.003,side*.025)
+			b.tube(tusk,curve,.010,.008,Color("#cbb99a"),10)
+			b.tube(curve,curve+Vector3(.003,.038,side*.017),.008,.001,Color("#dfd1b6"),10)
+		b.ellipsoid(Vector3(.899,.548,0),Vector3(.030,.055,.067),Color("#695750"),18)
+		for side in [-1.,1.]:
+			b.ellipsoid(Vector3(.924,.555,side*.026),Vector3(.005,.012,.008),Color("#342b28"),10)
+		var tail := Vector3(-.623,.681,0)
+		b.tube(tail,Vector3(-.716,.545,.018),.021,.013,fur,10)
+		b.tube(Vector3(-.716,.545,.018),Vector3(-.728,.375,.035),.013,.008,dark,10)
+		b.ellipsoid(Vector3(-.732,.372,.035),Vector3(.019,.045,.017),dark,12)
+		var rng := RandomNumberGenerator.new()
+		rng.seed=631
+		for j in range(2,9):
+			var a:Vector4=hide[j]
+			var c:Vector4=hide[j+1]
+			for i in 10:
+				var section:=a.lerp(c,rng.randf())
+				var angle:=rng.randf_range(-.48,.48)
+				var base:=Vector3(section.x,section.y+section.z*cos(angle)-.005,sin(angle)*section.w)
+				var ridge:=smoothstep(-.6,.07,section.x)*(1.-smoothstep(.25,.43,section.x))
+				var tip:=base+Vector3(-rng.randf_range(.025,.049),rng.randf_range(.012,.03)+.024*ridge,0.)
+				b.tri(base-Vector3.RIGHT*.007,tip,base+Vector3.RIGHT*.007,dark.lerp(fur,rng.randf()))
 	else:
 		var s := .55 if pika else 1.
 		b.ellipsoid(Vector3(-.038,.16,0)*s,Vector3(.238,.153,.13)*s,fur,16)
@@ -374,7 +418,12 @@ static func spawn(parent:Node3D, kind:String, at:Vector3, phase:float) -> Dictio
 		animal.right = part(body,kind+"_r",flier.bind(kind,1))
 	elif kind in ["hare","pika","boar","fox"]:
 		prepare_materials()
-		part(body,kind,fox_mesh if kind == "fox" else mammal.bind(kind)).material_override = coat
+		var hide := part(body,kind,fox_mesh if kind == "fox" else mammal.bind(kind))
+		if kind in ["boar","fox"]:
+			hide.material_override = coat.duplicate()
+			animal.walker = hide
+		else:
+			hide.material_override = coat
 	elif kind == "mallard":
 		prepare_materials()
 		var hull := part(body,kind,mallard)
@@ -399,7 +448,11 @@ static func spawn(parent:Node3D, kind:String, at:Vector3, phase:float) -> Dictio
 	elif Fauna.ANIMALS.has(kind):
 		var profile:Dictionary = Fauna.ANIMALS[kind]
 		body.scale *= float(profile.scale)
-		part(body,kind,Fauna.mesh.bind(kind))
+		var hide := part(body,kind,Fauna.mesh.bind(kind))
+		if profile.form in ["hoof","bovid","equid","camelid","crawler","primate"]:
+			prepare_materials()
+			hide.material_override = coat.duplicate()
+			animal.walker = hide
 		if profile.form == "bird":
 			animal.left = part(body,kind+"_l",Fauna.mesh.bind(kind,-1))
 			animal.right = part(body,kind+"_r",Fauna.mesh.bind(kind,1))
@@ -438,11 +491,26 @@ static func animate(record:Dictionary, time:float, term:int, hour:float, rain:fl
 		var flap := (.19+.32*sin(t*5.+individual) if bird else .63+.57*sin(t*16.+individual)) if active else (.06 if k=="dragonfly" else 1.15)
 		record.left.rotation.x = flap
 		record.right.rotation.x = -flap
+		if bird:
+			record.left.rotation.y = 0. if active else 1.28
+			record.right.rotation.y = 0. if active else -1.28
+			record.left.scale.z = 1. if active else .47
+			record.right.scale.z = record.left.scale.z
 	elif k in ["hare","pika"]:
 		body.position.y = home.y+maxf(0.,sin(t*3.4+individual))*.052 if fmod(t+individual,8.)<1.7 else home.y
-	elif k == "boar" or k == "fox":
-		body.rotation.z = -.055 + .037*sin(t*.77+individual)
-		body.position = home+Vector3(cos(record.phase),0,-sin(record.phase))*sin(t*.25)*.70
+	elif record.has("walker"):
+		var nocturnal := k in ["fox","weasel"]
+		var active := k=="boar" or (hour<8. or hour>=17. if nocturnal else hour>=6. and hour<19.)
+		var travel := t*.30+individual*.12
+		var span := .88*body.scale.x if active else 0.
+		var facing:float = record.phase
+		var offset := Vector3(sin(travel),0,.46*cos(travel)).rotated(Vector3.UP,facing)
+		body.position = home+span*offset
+		body.rotation.y = facing+atan2(.46*sin(travel),cos(travel)) if active else facing
+		# Phase is independent for each animal. Feet take the load on alternating diagonals.
+		var speed := .30*span*Vector2(cos(travel),.46*sin(travel)).length()
+		var stroke := speed/(3.3*maxf(.01,body.scale.x))
+		record.walker.material_override.set_shader_parameter("stride",Vector2(t*3.3+individual,stroke))
 	elif k in ["mallard","teal","goose"]:
 		var phase:float = record.phase
 		var orbit := .19*t

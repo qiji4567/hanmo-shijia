@@ -24,6 +24,7 @@ var climate = preload("res://atlas/regional_weather.gd").new()
 const WorldWeather = preload("res://atlas/world_weather.gd")
 var global_weather := WorldWeather.new()
 var ecology
+var map_surface := Node3D.new()
 var terrain := MeshInstance3D.new()
 var markers := Node3D.new()
 var labels: Array[Label3D] = []
@@ -111,8 +112,9 @@ func _ready() -> void:
 				report_indices.append(i)
 				break
 	title_font.font_names=PackedStringArray(["Microsoft YaHei","SimHei","PingFang SC","Noto Sans CJK SC"])
-	add_child(terrain)
-	add_child(markers)
+	add_child(map_surface)
+	map_surface.add_child(terrain)
+	map_surface.add_child(markers)
 	add_child(cam)
 	cam.current=true
 	cam.fov=54
@@ -152,14 +154,14 @@ func _ready() -> void:
 	cloud_layer.material_override=clouds
 	cloud_layer.position.y=17.8
 	cloud_layer.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(cloud_layer)
+	map_surface.add_child(cloud_layer)
 	var overlay=ShaderMaterial.new()
 	overlay.shader=preload("res://atlas/weather_overlay.gdshader")
 	overlay.render_priority=2
 	analysis_layer.material_override=overlay
 	analysis_layer.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	analysis_layer.visible=false
-	add_child(analysis_layer)
+	map_surface.add_child(analysis_layer)
 	hud()
 	add_child(globe_shortcut)
 	trail_overlay.atlas=self
@@ -211,10 +213,10 @@ func regenerate() -> void:
 	clouds.set_shader_parameter("weather_map",climate.texture)
 	analysis_layer.material_override.set_shader_parameter("weather_map",climate.texture)
 	if ecology:
-		remove_child(ecology)
+		map_surface.remove_child(ecology)
 		ecology.queue_free()
 	ecology=preload("res://atlas/ecology.gd").new()
-	add_child(ecology)
+	map_surface.add_child(ecology)
 	for city in scenario.cities:
 		ecology.town_centres.append(relief.lonlat(city[1],city[2]))
 	ecology.build(relief,number)
@@ -269,7 +271,7 @@ func hud() -> void:
 	theme_local.default_font_size=16
 	add_child(travel_ui)
 	travel_ui.hide()
-	add_child(itinerary)
+	map_surface.add_child(itinerary)
 	itinerary.hide()
 	itinerary.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var trip_panel:=PanelContainer.new()
@@ -394,13 +396,26 @@ func camera_update(weight:float=1.0) -> void:
 	view_distance=MapCamera.ease_distance(view_distance,distance,weight)
 	view_yaw=lerp_angle(view_yaw,yaw,weight)
 	view_pitch=lerpf(view_pitch,pitch,weight)
-	var center:=view_focus
-	center.y=maxf(center.y,relief.elevation(center.x,center.z))
+	var latitude:=deg_to_rad(34.-view_focus.z/2.4)
+	var metres_x:=CountryLand.DEG_M*cos(latitude)/2.8
+	var metres_z:=CountryLand.DEG_M/2.4
+	var handoff:=country_entry_distance(view_focus.z)
+	var wide:=smoothstep(handoff*1.12,handoff*3.5,view_distance)
+	# The overview exaggerates relief. Near the regional view its axes converge
+	# to the local Jacobian of the same sinusoidal metre projection as CountryLand.
+	var height_scale:=lerpf(relief.METRES_PER_UNIT/metres_x,1.,wide)
+	var skew:=view_focus.x*tan(latitude)*PI/(180.*2.4)*(1.-wide)
+	var depth_scale:=lerpf(metres_z/metres_x,1.,wide)
+	map_surface.basis=Basis(Vector3.RIGHT,Vector3.UP*height_scale,Vector3(skew,0.,depth_scale))
+	for label in labels: label.global_basis=Basis.IDENTITY
+	if habitats!=null:
+		for marker in habitats.stations.get_children(): marker.global_basis=Basis.IDENTITY
+	var center:=map_surface.to_global(view_focus)
 	cam.position=center+Vector3(0,sin(view_pitch),cos(view_pitch)).rotated(Vector3.UP,view_yaw)*view_distance
-	cam.position.y=maxf(cam.position.y,relief.elevation(cam.position.x,cam.position.z)+.5)
+	var below:=map_surface.to_local(cam.position)
+	cam.position.y=maxf(cam.position.y,(relief.elevation(below.x,below.z)+.5)*height_scale)
 	cam.look_at(center)
-	var lat=34.-center.z/2.4
-	map_scale.measure(cam,center,Vector2(111320.*cos(deg_to_rad(lat))/2.8,111320./2.4))
+	map_scale.measure(cam,center,Vector2(metres_x,metres_z/depth_scale))
 	atlas_chart.aim_camera()
 	map_scale.visible=atlas_chart.mode==0
 
@@ -435,13 +450,8 @@ func _unhandled_input(event:InputEvent) -> void:
 			inspect_land(event.position)
 		if event.button_index==MOUSE_BUTTON_WHEEL_UP:
 			planet_entry_pending=false
-			if atlas_chart.mode==0 and place_picker.selected<=0 and view_distance<distance*1.6 and event.position.distance_to(get_viewport().get_visible_rect().size*.5)>8.:
-				var hit = terrain_hit(event.position)
-				if hit!=null:
-					focus=focus.lerp(hit,.18)
-					focus.y=relief.elevation(focus.x,focus.z)
 			var threshold:=country_entry_distance(focus.z)
-			distance=minf(distance,maxf(threshold,distance*.82))
+			distance=minf(distance,maxf(threshold,distance*MapCamera.STEP))
 			if distance<=threshold:
 				country_entry_pending=true
 				enter_country_if_ready()
@@ -449,13 +459,16 @@ func _unhandled_input(event:InputEvent) -> void:
 		elif event.button_index==MOUSE_BUTTON_WHEEL_DOWN:
 			country_entry_pending=false
 			if distance>=138.:
+				yaw=0.
+				pitch=MapCamera.ORBIT_PITCH_MAX
 				planet_entry_pending=true
 				enter_planet_if_ready()
-			else: distance=minf(140,distance/.85)
+			else: distance=minf(140,distance/MapCamera.STEP)
 			get_viewport().set_input_as_handled()
 	if event is InputEventMouseMotion:
+		if event.button_mask&(MOUSE_BUTTON_MASK_LEFT|MOUSE_BUTTON_MASK_RIGHT): planet_entry_pending=false
 		if event.button_mask&MOUSE_BUTTON_MASK_LEFT:
-			var pan=Vector3(-event.relative.x,0,-event.relative.y).rotated(Vector3.UP,yaw)*distance*.0015
+			var pan:=map_surface.basis.inverse()*MapCamera.ground_drag(cam,event.relative,view_distance)
 			focus.x=clampf(focus.x+pan.x,-83,83)
 			focus.z=clampf(focus.z+pan.z,-47,47)
 			focus.y=relief.elevation(focus.x,focus.z)
@@ -463,8 +476,8 @@ func _unhandled_input(event:InputEvent) -> void:
 		elif event.button_mask&MOUSE_BUTTON_MASK_RIGHT:
 			if atlas_chart.mode>0: atlas_chart.drag(event.relative)
 			else:
-				yaw-=event.relative.x*.008
-				pitch=clampf(pitch+event.relative.y*.005,.42,1.45)
+				yaw-=event.relative.x*MapCamera.LOOK_SENSITIVITY
+				pitch=clampf(pitch+event.relative.y*MapCamera.LOOK_SENSITIVITY,MapCamera.ORBIT_PITCH_MIN,MapCamera.ORBIT_PITCH_MAX)
 
 func inspect_land(screen_pos:Vector2) -> void:
 	var hit = terrain_hit(screen_pos)
@@ -479,8 +492,8 @@ func select_free_view() -> void:
 	place_picker.text="自由视角"
 
 func terrain_hit(screen_pos:Vector2) -> Variant:
-	var origin=cam.project_ray_origin(screen_pos)
-	var ray=cam.project_ray_normal(screen_pos)
+	var origin:=map_surface.to_local(cam.project_ray_origin(screen_pos))
+	var ray:=map_surface.basis.inverse()*cam.project_ray_normal(screen_pos)
 	if ray.y>=-.01: return null
 	var last=origin
 	for step in 480:
@@ -498,19 +511,24 @@ static func country_entry_distance(z:float)->float:
 	return MapCamera.MAX_ALTITUDE/(111195.08/2.8*cos(deg_to_rad(34.-z/2.4)))
 
 func enter_country_if_ready()->void:
-	if country_entry_pending and view_distance<=country_entry_distance(focus.z)*1.07:
+	if country_entry_pending and view_distance<=country_entry_distance(view_focus.z)*1.07:
+		var destination:=Vector2(focus.x,focus.z)
 		var start_distance:=view_distance
 		var target_distance:=distance
+		focus=view_focus
+		yaw=view_yaw
+		pitch=view_pitch
 		open_country(start_distance)
 		if country!=null:
 			country.radius=target_distance*country.land.scale_m.x
+			country.target=country.land.from_map(destination)
 			atlas_chart.copy_view_to(country.chart)
 
 func enter_planet_if_ready()->void:
-	if planet_entry_pending and view_distance>=133.:
+	if planet_entry_pending and view_distance>=133. and absf(angle_difference(view_yaw,0.))<.003 and absf(view_pitch-MapCamera.ORBIT_PITCH_MAX)<.003:
 		var latitude:=deg_to_rad(34.-view_focus.z/2.4)
 		var reference_range:=view_distance*111195.08*cos(latitude)/2.8
-		open_planet(true,null,reference_range)
+		open_planet(true,coordinates(Vector2(view_focus.x,view_focus.z)),reference_range)
 
 func open_country(map_distance:float, world_location:Variant=null, from_globe:bool=false, radius_metres:float=0.) -> void:
 	if country!=null or district!=null or not trip.is_empty(): return
@@ -526,6 +544,7 @@ func open_country(map_distance:float, world_location:Variant=null, from_globe:bo
 	var point:=Vector2(focus.x,focus.z) if not global_ground else map_point(world_location)
 	country=preload("res://atlas/planet_countryside.gd").new() if global_ground else preload("res://atlas/country.gd").new()
 	country.overhead_view=country_globe_zoom
+	country.connects_to_globe=country_globe_zoom
 	add_child(country)
 	country.closed.connect(close_country)
 	country.crossed_atlas_border.connect(cross_ground_border.bind(country.get_instance_id()),CONNECT_DEFERRED)
@@ -550,8 +569,14 @@ func cross_ground_border(point:Vector2,source_id:int)->void:
 	var rendered_metres:float=country.view_radius
 	var globe_zoom:=country_globe_zoom
 	var overhead:bool=country.overhead_view
+	var alignment:float=country.globe_alignment
 	var sky_view=country.chart
 	var entering_world:=not global_ground
+	var center_map:Vector2=country.land.to_map(country.center)
+	var inspection:float=country.inspection_height
+	var rendered_inspection:float=country.view_inspection_height
+	var flight_pitch:float=country.flight_elevation
+	var drift:Vector2=country.flight_weather.drift
 	close_country(false)
 	var location:=coordinates(point)
 	if entering_world: open_country(0.,location,true,rendered_metres)
@@ -562,40 +587,24 @@ func cross_ground_border(point:Vector2,source_id:int)->void:
 	if walking: country.toggle_foot()
 	country.heading=heading
 	country.elevation=tilt
+	country.inspection_height=inspection
+	country.view_inspection_height=rendered_inspection
+	country.flight_elevation=flight_pitch
+	country.flight_weather.drift=drift
+	if not walking: country.center=country.land.from_map(center_map)
 	country.overhead_view=overhead
+	country.globe_alignment=alignment
 	sky_view.copy_view_to(country.chart)
-	country.move_camera()
+	present_country(0.)
 
 func rebase_country(source_id:int)->void:
-	if country==null or global_ground or country.get_instance_id()!=source_id or planet!=null or district!=null: return
-	var point:Vector2=country.land.to_map(country.target)
-	if not (absf(point.x)<83.95 and absf(point.y)<47.95): return
-	var aim_offset:Vector2=country.center-country.target
-	var radius_goal:float=country.radius
-	var current_distance:float=country.view_radius
-	var angle:float=country.heading
-	var tilt:float=country.elevation
-	var overhead:bool=country.overhead_view
-	var sky_view=country.chart
-	var previous=country
-	var globe_zoom:=country_globe_zoom
-	close_country(false)
-	focus=Vector3(point.x,relief.elevation(point.x,point.y),point.y)
-	yaw=angle
-	pitch=tilt
-	open_country(0.,null,globe_zoom,current_distance)
-	country.center=country.target+aim_offset
-	country.radius=radius_goal
-	country.overhead_view=overhead
-	country.flight_weather.drift=previous.flight_weather.drift
-	if previous.diving:
-		country.diving=true
-		country.dive_height=previous.dive_height
-		country.dive_elapsed=previous.dive_elapsed
-		country.dive_pitch=previous.dive_pitch
-		country.dive_start_pitch=previous.dive_start_pitch
-	sky_view.copy_view_to(country.chart)
-	country.move_camera()
+	if country==null or global_ground or country.get_instance_id()!=source_id: return
+	country.rebase_pending=false
+	if planet!=null or district!=null: return
+	var point:Vector2=country.land.to_map(country.center)
+	if absf(point.x)>=83.95 or absf(point.y)>=47.95: return
+	country.rebase(point,scenario.routes)
+	present_country(0.)
 
 func weather_on_globe(location:Vector2,hours:float) -> Dictionary:
 	var p := map_point(location)
@@ -626,35 +635,42 @@ func present_country(dt:float) -> void:
 
 func visit_from_country(index:int) -> void:
 	country.stop_dive()
+	var offset:Vector2=country.center-country.places.coordinates[index]
+	var at_town:bool=country.places.distance_to_place(country.center,index)<=140.
 	visit(index)
-	if district!=null:
-		if country.walking_into_town:
-			var offset:Vector2=country.target-country.places.coordinates[index]
-			district.target=Vector3(offset.x,2.,offset.y)
-			district.heading=country.heading
-			district.walk_at_focus()
+	if district==null: return
+	if at_town:
+		district.target=Vector3(offset.x,district.land.height_at(offset.x,offset.y)+country.subject_height,offset.y)
+		district.heading=country.heading
+		district.elevation=country.elevation
+		if country.on_foot:
+			if not district.walk_at_focus(true): district.radius=5.
+			district.elevation=country.elevation if district.on_foot else country.flight_elevation
+			district.flight_elevation=country.flight_elevation
+			district.inspection_height=country.inspection_height
+			district.view_inspection_height=country.view_inspection_height
 		else:
-			district.select_view(4)
-			if country.zooming_into_town:
-				var offset:Vector2=country.target-country.places.coordinates[index]
-				district.target=Vector3(offset.x,district.land.height_at(offset.x,offset.y)+country.subject_height,offset.y)
-				district.radius=clampf(country.view_radius,15.,5500.)
-				district.elevation=country.elevation
-				district.camera.fov=country.camera.fov
-			district.heading=country.heading
-			district.refresh_camera()
-		if country.zooming_into_town or country.walking_into_town:
-			country.chart.copy_view_to(district.chart)
+			district.radius=clampf(country.view_radius,4.,district.zoom_limit())
+		district.camera.fov=country.camera.fov
+		country.chart.copy_view_to(district.chart)
+		district.refresh_camera()
+	else:
+		district.select_view(4)
 
 func zoom_out_of_district() -> void:
 	continue_in_country(Vector2(district.target.x,district.target.z),false,district.view_radius)
 
 func district_boundary(offset:Vector2,walking:bool) -> void:
-	continue_in_country(offset,walking,district.radius)
+	continue_in_country(offset,walking,district.view_radius)
 
 func continue_in_country(offset:Vector2,walking:bool,metres:float) -> void:
-	var angle:float=district.heading
-	var tilt:float=district.elevation
+	var rendered_offset:=offset if walking else Vector2(district.view_target.x,district.view_target.z)
+	var zoom_goal:float=district.radius
+	var angle:float=district.heading if walking else district.view_heading
+	var tilt:float=district.elevation if walking else district.view_elevation
+	var eye:float=district.inspection_height
+	var rendered_eye:float=district.view_inspection_height
+	var flight_angle:float=district.flight_elevation
 	var sky_view=district.chart
 	return_to_map()
 	if country==null:
@@ -662,15 +678,20 @@ func continue_in_country(offset:Vector2,walking:bool,metres:float) -> void:
 		focus=relief.lonlat(city[1],city[2])
 		open_country(.085)
 	country.target=country.places.coordinates[district_index]+offset
-	country.center=country.target
-	country.radius=metres
+	country.center=country.places.coordinates[district_index]+rendered_offset
+	country.radius=zoom_goal
 	country.view_radius=metres
 	country.heading=angle
-	country.elevation=clampf(tilt,.12,1.48)
+	country.elevation=tilt
 	country.on_foot=false
 	country.sailing=false
 	country.boat.hide()
-	if walking: country.toggle_foot(false)
+	if walking:
+		country.toggle_foot()
+		country.elevation=tilt
+		country.inspection_height=eye
+		country.flight_elevation=flight_angle
+		country.view_inspection_height=rendered_eye
 	sky_view.copy_view_to(country.chart)
 	country.update_help()
 	present_country(0.)
@@ -680,6 +701,7 @@ func close_country(show_globe:bool=true) -> void:
 	var p:Vector2=country.land.to_map(country.target)
 	var return_to_planet:=country_globe_zoom
 	var from_zoom:bool=country.radius>=country.exit_radius
+	if from_zoom: p=country.land.to_map(country.center)
 	var sky_view=country.chart
 	if return_to_planet and show_globe:
 		planet_return_ground={"point":coordinates(p),"radius":minf(country.radius,country.exit_radius*.95),"heading":country.heading,"tilt":country.elevation,"walking":country.on_foot,"global":global_ground}
@@ -687,8 +709,9 @@ func close_country(show_globe:bool=true) -> void:
 	country_globe_zoom=false
 	if absf(p.x)<84. and absf(p.y)<48.: focus=Vector3(p.x,relief.elevation(p.x,p.y),p.y)
 	distance=maxf(country.view_radius/country.land.scale_m.x,country_entry_distance(p.y)) if from_zoom and not return_to_planet else 6.
-	yaw=country.heading
-	pitch=clampf(country.elevation,.42,1.45)
+	yaw=country.orbit_heading()
+	var rendered_pitch:float=asin(clampf(country.camera.basis.z.y,-1.,1.)) if from_zoom and country.chart.mode==0 else country.orbit_pitch()
+	pitch=clampf(rendered_pitch,MapCamera.ORBIT_PITCH_MIN,MapCamera.ORBIT_PITCH_MAX)
 	select_free_view()
 	country.active=false
 	country.controls.hide()
@@ -714,9 +737,8 @@ static func map_point(location:Vector2)->Vector2:
 
 func player_location()->Vector2:
 	if district!=null:
-		var town:Array=scenario.cities[district_index]
 		var p:Vector3=district.walker.position if district.on_foot else district.target
-		return Vector2(town[1]+p.x/(111195.*cos(deg_to_rad(town[2]))),town[2]-p.z/111195.)
+		return coordinates(district.land.region.to_map(district.land.region_center+Vector2(p.x,p.z)))
 	if country!=null: return coordinates(country.land.to_map(country.target))
 	return coordinates(Vector2(focus.x,focus.z))
 
@@ -887,7 +909,7 @@ func enter_field_site(index:int) -> void:
 
 func build_habitat_map() -> void:
 	habitats=HabitatAtlas.new()
-	add_child(habitats)
+	map_surface.add_child(habitats)
 	habitats.build(relief,int(seed_input.value))
 	habitats.stations.build(habitats,relief,title_font)
 	field_picker.clear()
@@ -980,11 +1002,14 @@ func update_reports() -> void:
 
 func precipitation(local:Dictionary) -> void:
 	var close_view=view_distance<43
-	var new_sky:int=local.kind
+	var new_sky:=WorldWeather.precipitation_kind(local)
+	rain.position=cam.position-cam.global_basis.z*5.+Vector3.UP*(1.6 if new_sky==4 else 4.8)
 	if sky!=new_sky:
 		sky=new_sky
 		var snow=sky==4
-		rain.gravity=Vector3(0,-1.6 if snow else -14.,0)
+		rain.gravity=Vector3(0,-.26 if snow else -14.,0)
+		rain.emission_box_extents=Vector3(7.,3.,7.) if snow else Vector3(9.,1.7,8.)
+		rain.preprocess=1.1 if snow else 0.
 		rain.initial_velocity_min=.9 if snow else 7.0
 		rain.initial_velocity_max=1.7 if snow else 10.0
 		rain.mesh.size=Vector2(.042,.046) if snow else Vector2(.022,.26)
@@ -994,8 +1019,7 @@ func precipitation(local:Dictionary) -> void:
 	var wind:Vector2=local.wind
 	var slant=wind.normalized()*.25
 	rain.direction=Vector3(slant.x,-1,slant.y).normalized()
-	rain.position=view_focus+Vector3.UP*5.5
-	var opacity=clampf(.22+local.precip*.52,.22,.74)
+	var opacity=lerpf(.67 if sky==4 else .22,.91 if sky==4 else .74,local.precip)
 	drop_material.set_shader_parameter("opacity",opacity)
 	drop_material.set_shader_parameter("lean",slant.dot(Vector2(cam.global_basis.x.x,cam.global_basis.x.z)))
 
@@ -1093,8 +1117,9 @@ func visit(index:int,receipt:String="")->void:
 	district=preload("res://atlas/district.gd").new()
 	add_child(district)
 	district.weather_origin=CountryLand.project(Vector2(pos.x,pos.z))
+	district.land.bind_region(relief,Vector2(pos.x,pos.z),int(seed_input.value))
 	if country!=null: district.flight_weather.drift=country.flight_weather.drift
-	district.closed.connect(return_to_map)
+	district.closed.connect(leave_district)
 	district.relocated.connect(func(): following_feet=false)
 	district.zoomed_out.connect(zoom_out_of_district)
 	district.crossed_boundary.connect(district_boundary)
@@ -1183,6 +1208,14 @@ func finish_journey(arrived:bool)->void:
 	jump(landing+1)
 	camera_update()
 	visit(landing,note)
+
+func leave_district()->void:
+	if country==null:
+		var point:Vector2=district.land.region.to_map(district.land.region_center+district.local_point())
+		focus=Vector3(point.x,relief.elevation(point.x,point.y),point.y)
+		return_to_map()
+	else:
+		continue_in_country(district.local_point(),district.on_foot,district.view_radius)
 
 func return_to_map()->void:
 	if district==null: return

@@ -149,6 +149,7 @@ func vegetation(land=null)->void:
 	canopy.shader=preload("res://atlas/local_leaves.gdshader")
 	canopy.set_shader_parameter("sprigs",preload("res://atlas/foliage_sprigs.png"))
 	canopy.set_shader_parameter("broadleaf",preload("res://atlas/surfaces/oak_leaves.png"))
+	canopy.set_shader_parameter("needles",preload("res://atlas/surfaces/spruce_bough.png"))
 	needles=canopy.duplicate()
 	needles.set_shader_parameter("season_tint",Color("#44674f"))
 	willow_leaf=canopy.duplicate()

@@ -7,10 +7,54 @@ static var hand_materials:Dictionary={}
 static var apron:ArrayMesh
 static var headband:ArrayMesh
 static var hat_shape:ArrayMesh
+static var clerk_cap_shape:ArrayMesh
 static var straw:ShaderMaterial
 static var fabrics:Dictionary={}
 static var dough_surface:ShaderMaterial
 static var dough_shape:ArrayMesh
+static var shoe_shape:ArrayMesh
+static var shoe_material:ShaderMaterial
+static var soft_shoe_material:ShaderMaterial
+
+# Height, half-width, toe reach and heel reach from the ankle.
+const SHOE_PROFILE := [
+	Vector4.ZERO, Vector4(.0,.055,.157,.077),
+	Vector4(.003,.062,.166,.083), Vector4(.012,.065,.169,.085),
+	Vector4(.018,.062,.165,.082), Vector4(.031,.060,.157,.079),
+	Vector4(.053,.055,.133,.074), Vector4(.076,.050,.096,.068),
+	Vector4(.100,.057,.070,.069), Vector4(.115,.059,.068,.068),
+	Vector4(.117,.055,.063,.062), Vector4(.096,.048,.052,.054)
+]
+
+static func attach_shoe(leg:Node3D,age:=18)->void:
+	if not shoe_shape:
+		var st:=SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		const SIDES := 40
+		for row in range(SHOE_PROFILE.size()-1):
+			for i in SIDES:
+				for corner in [0,1,2,1,3,2]:
+					var ring:Vector4=SHOE_PROFILE[row+(corner>>1)]
+					var u:=float(i+corner%2)/SIDES
+					var across:=cos(TAU*u)
+					var along:=sin(TAU*u)
+					var ankle:=smoothstep(.051,.115,ring.x)
+					var heel_taper:=1.-.22*smoothstep(-.15,.86,along)*(1.-ankle)
+					var roundness:=lerpf(.75,1.,ankle)
+					var x:=signf(across)*pow(absf(across),roundness)*ring.y*heel_taper
+					var z:=signf(along)*pow(absf(along),roundness)*(ring.z if along<0. else ring.w)
+					var y:=-.650+ring.x+.006*ankle*along
+					st.set_uv(Vector2(u,ring.x))
+					st.add_vertex(Vector3(x,y,z))
+		st.generate_normals()
+		st.index()
+		shoe_shape=st.commit()
+		shoe_material=ShaderMaterial.new()
+		shoe_material.shader=preload("res://atlas/resident_shoe.gdshader")
+		shoe_material.set_shader_parameter("linen",preload("res://atlas/surfaces/ramie.jpg"))
+		soft_shoe_material=shoe_material.duplicate()
+		soft_shoe_material.set_shader_parameter("soft",true)
+	Wardrobe.mesh_part(leg,shoe_shape,soft_shoe_material if age<8 else shoe_material).name="ClothShoe"
 
 static func straw_hat(head:Node3D)->void:
 	if not hat_shape:
@@ -35,6 +79,33 @@ static func straw_hat(head:Node3D)->void:
 		straw=ShaderMaterial.new()
 		straw.shader=preload("res://atlas/resident_straw.gdshader")
 	Wardrobe.mesh_part(head,hat_shape,straw)
+
+static func clerk_cap(head:Node3D)->void:
+	if not clerk_cap_shape:
+		# Bottom binding, fitted sides and the crown over the tied hair.
+		var rings:=[Vector4(.074,.089,.082,.004),Vector4(.077,.097,.087,.004),
+			Vector4(.087,.101,.090,.005),Vector4(.096,.100,.091,.007),
+			Vector4(.119,.098,.095,.009),Vector4(.149,.093,.095,.016),
+			Vector4(.176,.083,.091,.024),Vector4(.202,.073,.080,.035),
+			Vector4(.224,.057,.064,.041),Vector4(.240,.038,.044,.041),
+			Vector4(.248,.018,.022,.038),Vector4(.249,.001,.001,.037)]
+		var st:=SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for row in range(rings.size()-1):
+			for i in 56:
+				for k:int in [0,1,2,1,3,2]:
+					var ring:Vector4=rings[row+(k>>1)]
+					var u:=(i+k%2)/56.
+					var angle:=u*TAU
+					var v:=(ring.x-.074)/.175
+					var fold:=1.+sin(v*PI)*(.022*cos(6.*angle)+.012*sin(11.*angle))
+					var y:=ring.x+.012*sin(angle)*pow(1.-v,2.)
+					st.set_uv(Vector2(u,1.-v))
+					st.add_vertex(Vector3(cos(angle)*ring.y*fold,y,ring.w+sin(angle)*ring.z*fold))
+		st.generate_normals()
+		st.index()
+		clerk_cap_shape=st.commit()
+	Wardrobe.mesh_part(head,clerk_cap_shape,fabric(Color("#302d30"),0.))
 
 static func dough(parent:Node3D)->MeshInstance3D:
 	if not dough_surface:

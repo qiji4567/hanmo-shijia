@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, shadows_disabled, depth_draw_never, skip_vertex_transform;
+#include "res://atlas/snowflake.gdshaderinc"
 
 uniform float intensity : hint_range(0.0, 1.0) = 0.0;
 uniform float visibility : hint_range(0.0, 1.0) = 0.0;
@@ -12,6 +13,7 @@ uniform float precipitation_ceiling = 1000000.0;
 // the same world positions while the camera descends or moves sideways.
 const float CELL = 3.8;
 varying float drop_visibility;
+varying float flake_spin;
 
 float hash_cell(vec3 cell) {
 	vec3 p = fract(cell * vec3(0.1031, 0.11369, 0.13787));
@@ -28,6 +30,7 @@ void vertex() {
 	vec3 velocity = vec3(wind_mps.x * 0.32, -speed, wind_mps.y * 0.32);
 	vec3 offset = fract(seed + velocity * TIME / CELL);
 	vec3 center = (cell + offset) * CELL;
+	flake_spin=seed.z*TAU+TIME*(.63+seed.x);
 	if (snow) {
 		float sway = TIME * (1.4 + seed.y) + 22.0 * seed.x;
 		center.xz += vec2(sin(sway), cos(sway * 0.81)) * 0.18;
@@ -37,7 +40,8 @@ void vertex() {
 	vec3 along = snow ? INV_VIEW_MATRIX[1].xyz : normalize(velocity);
 	vec3 side = cross(along, to_eye / max(0.001, distance_to_eye));
 	side = dot(side, side) > 0.0001 ? normalize(side) : INV_VIEW_MATRIX[0].xyz;
-	float width = max(snow ? mix(0.038, 0.092, seed.z) : mix(0.012, 0.028, wetness), distance_to_eye * 0.0024);
+	float pixel_m = 2.*distance_to_eye/max(1.,VIEWPORT_SIZE.y*abs(PROJECTION_MATRIX[1][1]));
+	float width = max(snow ? mix(0.021, 0.045, seed.z) : mix(0.012, 0.028, wetness), pixel_m * 1.6);
 	float length_m = snow ? width : mix(0.15, 0.42, wetness) * mix(0.72, 1.24, seed.y);
 	vec3 point = center + side * VERTEX.x * width + along * VERTEX.y * length_m;
 	VERTEX = (VIEW_MATRIX * vec4(point, 1.0)).xyz;
@@ -53,7 +57,7 @@ void vertex() {
 
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
-	float shape = snow ? 1.0 - smoothstep(0.05, 1.0, length(p)) :
+	float shape = snow ? snowflake_alpha(p,flake_spin) :
 		(1.0 - smoothstep(0.08, 1.0, abs(p.x))) * (1.0 - smoothstep(0.24, 1.0, abs(p.y)));
 	float alpha = shape * drop_visibility * (snow ? 0.91 : mix(0.39, 0.69, intensity));
 	if (alpha < 0.003) {

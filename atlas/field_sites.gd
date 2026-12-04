@@ -53,8 +53,9 @@ func pick(camera:Camera3D, pixel:Vector2) -> int:
 	var nearest := -1
 	var best := INF
 	for i in points.size():
-		if camera.is_position_behind(points[i]): continue
-		var delta := (camera.unproject_position(points[i])-pixel).abs()
+		var point:=to_global(points[i])
+		if camera.is_position_behind(point): continue
+		var delta := (camera.unproject_position(point)-pixel).abs()
 		if delta.x > 41. or delta.y > 12.: continue
 		var distance := delta.length_squared()
 		if distance < best:
@@ -65,7 +66,8 @@ func pick(camera:Camera3D, pixel:Vector2) -> int:
 func overlaps_city(camera:Camera3D,city:Label3D) -> bool:
 	var position_on_map := camera.unproject_position(city.global_position)
 	var city_half_width := maxf(20.,10.*city.text.length())
-	for point in points:
+	for coordinate in points:
+		var point:=to_global(coordinate)
 		if camera.is_position_behind(point): continue
 		var delta := (camera.unproject_position(point)-position_on_map).abs()
 		if delta.x < 40.+city_half_width and delta.y < 18.: return true

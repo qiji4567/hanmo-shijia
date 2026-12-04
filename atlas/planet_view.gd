@@ -29,7 +29,7 @@ var weather_switch := CheckButton.new()
 var weather_reading := Label.new()
 var forecast_at:Callable
 var storm_sites: Array[Vector2] = []
-var land_weather_sites := {"微风":[],"绵绵细雨":[],"雷暴":[]}
+var land_weather_sites := {"微风":[],"绵绵细雨":[],"雪":[],"积雪中降雪":[],"暴风雪":[],"雷暴":[]}
 var grid_hour := INF
 var game_sun:=Vector3.UP
 var travel := Button.new()
@@ -274,6 +274,8 @@ func rebuild_weather() -> void:
 			var wet:float = forecast.precip if kind==2 else 0.
 			var snow:float = maxf(forecast.snow*.72,forecast.precip if kind==4 else 0.)
 			pixels.set_pixel(x,y,Color(wet,snow,storm))
+			if not forecast.marine and kind==4 and forecast.snow>=.40:
+				land_weather_sites["积雪中降雪"].append(point)
 			if forecast.marine:
 				if condition=="海上风暴": storm_sites.append(point)
 			elif land_weather_sites.has(condition):

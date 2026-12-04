@@ -4,12 +4,19 @@ extends "res://atlas/country_land.gd"
 # Local +X points east and +Z south at the anchor, including on polar islands.
 const R := 6371008.8
 var anchor := Vector2.ZERO
+var detail_origin := Vector2.ZERO
+var anchored := false
 var outward := Vector3.BACK
 var east := Vector3.RIGHT
 var south := Vector3.DOWN
 const WorldWeather = preload("res://atlas/world_weather.gd")
 
 func set_anchor(p:Vector2)->void:
+	var shift:=from_map(p) if anchored else Vector2.ZERO
+	if anchored: projected_origin+=shift
+	var phase:=detail_origin+shift if anchored else terrain_coordinates(Vector2.ZERO,p)
+	detail_origin=Vector2(fposmod(phase.x,65536.),fposmod(phase.y,65536.))
+	anchored=true
 	anchor=Vector2(103.+p.x/2.8,34.-p.y/2.4)
 	var lon:=deg_to_rad(anchor.x)
 	var lat:=deg_to_rad(anchor.y)
@@ -20,6 +27,7 @@ func set_anchor(p:Vector2)->void:
 	if ground.shader!=null: configure_projection()
 
 func configure_projection()->void:
+	ground.set_shader_parameter("detail_origin",detail_origin)
 	ground.set_shader_parameter("anchor_unit",outward)
 	ground.set_shader_parameter("east_axis",east)
 	ground.set_shader_parameter("south_axis",south)
@@ -52,6 +60,13 @@ func setup(source,location:Vector2,seed_value:int)->void:
 	ground.set_shader_parameter("soil_scan",preload("res://atlas/surfaces/brown_mud_dry.jpg"))
 	ground.set_shader_parameter("soil_height_scan",preload("res://atlas/surfaces/brown_mud_dry_height.jpg"))
 	ground.set_shader_parameter("water_sky",preload("res://atlas/surfaces/day_sky.hdr"))
+
+# Sample the same physical ridge after moving the tangent frame. The projection
+# matches campaign metres around China and closes periodically on the far side.
+func terrain_coordinates(_local:Vector2,map:Vector2)->Vector2:
+	var delta:=wrapf(map.x/2.8,-180.,180.)
+	var longitude_arc:=lerpf(delta,rad_to_deg(sin(deg_to_rad(delta))),smoothstep(36.,90.,absf(delta)))
+	return Vector2(longitude_arc*DEG_M*cos(deg_to_rad(34.-map.y/2.4)),map.y*DEG_M/2.4)
 
 func configure_stream() -> void:
 	pass

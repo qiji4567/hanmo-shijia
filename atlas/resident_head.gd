@@ -1,17 +1,43 @@
 extends RefCounted
 
 const Wardrobe = preload("res://atlas/wardrobe.gd")
-static var face: ArrayMesh
-static var scalp: ArrayMesh
+static var faces:Dictionary={}
+static var scalps:Dictionary={}
 static var skins := {}
 static var hair_materials:Dictionary={}
 static var ears:Dictionary={}
 static var hair_tie:TorusMesh
-const LANDMARKS := [
-	Vector4(.340,.410,.601,.776), Vector4(.347,.431,.602,.797),
-	Vector4(.343,.388,.600,.769), Vector4(.363,.407,.605,.771),
-	Vector4(.374,.458,.637,.771), Vector4(.371,.466,.658,.780),
-	Vector4(.373,.415,.612,.749), Vector4(.371,.435,.630,.759)
+static var bun_mesh:SphereMesh
+static var hair_pin:ArrayMesh
+const YOUNG_PORTRAITS = preload("res://atlas/surfaces/resident_albedo_young.png")
+const ADULT_PORTRAITS = preload("res://atlas/surfaces/resident_albedo_adult.png")
+# Pixel coordinates in the two 1774 × 887 sheets, in reading order.
+# First vector: left iris, nose centre and right iris X, then iris Y.
+# Second vector: upper forehead, nostrils, centre of closed lips, and chin Y.
+const PORTRAIT_FEATURES := [
+	[Vector4(174,225,274,232),Vector4(80,306,347,421)],
+	[Vector4(614,669,724,230),Vector4(102,307,353,419)],
+	[Vector4(1054,1108,1167,220),Vector4(106,312,348,422)],
+	[Vector4(1498,1552,1608,216),Vector4(100,301,347,421)],
+	[Vector4(169,222,278,646),Vector4(525,747,785,863)],
+	[Vector4(612,668,723,649),Vector4(524,751,786,863)],
+	[Vector4(1051,1110,1170,644),Vector4(531,746,782,861)],
+	[Vector4(1495,1551,1611,651),Vector4(527,748,789,865)],
+	[Vector4(164,221,277,202),Vector4(97,296,334,424)],
+	[Vector4(609,667,725,210),Vector4(103,305,342,423)],
+	[Vector4(1052,1110,1170,201),Vector4(103,294,340,420)],
+	[Vector4(1497,1555,1612,206),Vector4(110,301,342,425)],
+	[Vector4(174,224,278,635),Vector4(535,735,775,864)],
+	[Vector4(612,670,727,642),Vector4(532,743,784,861)],
+	[Vector4(1054,1112,1168,629),Vector4(524,735,777,863)],
+	[Vector4(1493,1553,1609,641),Vector4(533,746,783,861)]
+]
+# Heights of upper forehead, irises, nostrils and lips on the sculpt, by age.
+const FACE_LEVELS := [
+	Vector4(.089,-.003,-.047,-.076), Vector4(.089,.006,-.042,-.073),
+	Vector4(.090,.017,-.034,-.067), Vector4(.092,.025,-.030,-.061),
+	Vector4(.092,.025,-.031,-.061), Vector4(.094,.024,-.031,-.063),
+	Vector4(.096,.023,-.032,-.065), Vector4(.099,.022,-.034,-.068)
 ]
 # Height, half-width, anterior depth, posterior depth along the skull and jaw.
 const SKULL := [
@@ -22,8 +48,19 @@ const SKULL := [
 	Vector4(.109,.069,.065,.081), Vector4(.132,.044,.046,.057),
 	Vector4(.143,.001,.004,.009)
 ]
+# Cheek fullness, jaw width and nose projection for each identity.
+const FACIAL_SHAPES := [
+	Vector3(.011,.004,.61), Vector3(.010,.002,.58),
+	Vector3(.008,.002,.73), Vector3(.009,-.001,.71),
+	Vector3(.004,.001,.87), Vector3(.004,-.005,.85),
+	Vector3(.001,.006,1.08), Vector3(.002,-.005,.91),
+	Vector3(-.001,.007,1.08), Vector3(.001,-.003,.94),
+	Vector3(-.005,.002,1.13), Vector3(-.003,-.002,1.01),
+	Vector3(-.005,.006,1.11), Vector3(.001,.003,.92),
+	Vector3(-.008,.001,1.13), Vector3(-.004,-.003,1.00)
+]
 
-static func profile(t:float,angle:float) -> Vector3:
+static func profile(t:float,angle:float,shape:Vector3,levels:Vector4) -> Vector3:
 	var y:=.0125+sin(t)*.1305
 	var i:=1
 	while i<SKULL.size()-1 and y>SKULL[i].x: i+=1
@@ -33,61 +70,85 @@ static func profile(t:float,angle:float) -> Vector3:
 	var around:=sin(angle)
 	var x:=cos(angle)*ring.y
 	var z:=around*(ring.z if around<0. else ring.w)
-	var bridge:=.016*exp(-pow(x/.016,2.)-pow((y-.006)/.044,2.))
-	var tip:=.022*exp(-pow(x/.016,2.)-pow((y+.021)/.016,2.))
-	var cheeks:=.010*exp(-pow((absf(x)-.052)/.024,2.)-pow((y+.011)/.034,2.))
-	var chin:=.010*exp(-pow(x/.033,2.)-pow((y+.088)/.021,2.))
-	var lids:=.006*exp(-pow((absf(x)-.033)/.021,2.)-pow((y-.024)/.007,2.))
-	var orbit:=-.007*exp(-pow((absf(x)-.037)/.021,2.)-pow((y-.027)/.018,2.))
-	var nostrils:=.009*exp(-pow((absf(x)-.014)/.008,2.)-pow((y+.025)/.011,2.))
-	var lips:=.008*exp(-pow(x/.028,2.)-pow((y+.059)/.012,2.))
-	z-=smoothstep(0.,.7,-around)*(bridge+tip+cheeks+chin+lids+orbit+nostrils+lips)
+	var lateral:=absf(x)
+	var bridge:=.015*exp(-pow(x/.015,2.)-pow((y-lerpf(levels.y,levels.z,.31))/.035,2.))
+	var tip:=.022*exp(-pow(x/.014,2.)-pow((y-levels.z-.010)/.010,2.))
+	var wings:=.010*exp(-pow((lateral-.014)/.009,2.)-pow((y-levels.z-.003)/.008,2.))
+	var cheeks:=(.011+shape.x)*exp(-pow((lateral-.054)/.024,2.)-pow((y-levels.y+.027)/.034,2.))
+	var chin:=.010*exp(-pow(x/.031,2.)-pow((y+.089)/.021,2.))
+	var eye_x:=(lateral-.035)/.022
+	var eye_y:=y-levels.y-.038*(lateral-.035)
+	var orbit:=-.0085*exp(-eye_x*eye_x-pow((eye_y-.004)/.016,2.))
+	var eye_surface:=.0038*exp(-eye_x*eye_x*1.8-pow(eye_y/.007,2.))
+	var brow:=.005*exp(-eye_x*eye_x-pow((eye_y-.022)/.010,2.))
+	var upper_lip:=.0048*exp(-pow(x/.024,2.)-pow((y-levels.w-.004)/.005,2.))
+	var lower_lip:=.0052*exp(-pow(x/.022,2.)-pow((y-levels.w+.006)/.006,2.))
+	z-=smoothstep(0.,.7,-around)*((bridge+tip+wings)*shape.z+cheeks+chin+orbit+eye_surface+brow+upper_lip+lower_lip)
+	x+=cos(angle)*shape.y*exp(-pow((y+.066)/.031,2.))
 	return Vector3(x,y,z)
 
-static func head_point(lat:float,angle:float,hair:bool,v:float)->Vector3:
-	var p:=profile(lat,angle)
-	if hair:
-		var sweep:=angle+.095*sin(v*4.+angle)
-		var ridges:=.008*cos(sweep*13.)+.003*sin(sweep*27.)
-		p*=Vector3(1.055+ridges,1.047+ridges,1.067+ridges)
-		p.y+=.004
+static func head_point(angle:float,v:float,shape:Vector3,levels:Vector4,style:int)->Vector3:
+	if style<0:
+		return profile(lerpf(-PI*.5,PI*.5,v),angle,shape,levels)
+	var hairline:=hairline_height(angle,levels.x,style)
+	var parting:float=[0.,.36,-.40,.22][style]
+	var lat:=lerpf(asin((hairline-.0125)/.1305),PI*.5,v)
+	var p:=profile(lat,angle,shape,levels)
+	var crown:=smoothstep(0.,.24,v)
+	var ridges:=.003*cos((angle+.19*sin(v*3.+angle+parting))*9.)*crown*(1.-v)
+	var roots:=lerpf(.984,1.021,smoothstep(.0,.063,v))
+	p*=Vector3(roots+.028*crown+ridges,roots+.025*crown,roots+.033*crown+ridges)
+	p.y+=.005*crown
 	return p
 
-static func head_mesh(hair:bool) -> ArrayMesh:
+# The same edge is used for the small hairs on the skin in resident_face.gdshader.
+static func hairline_height(angle:float,forehead:float,style:int)->float:
+	var direction:=sin(angle)
+	var front:=maxf(-direction,0.)
+	var hairline:=lerpf(.037,.097,smoothstep(.02,.85,front))
+	hairline-=.115*smoothstep(.03,.94,direction)
+	var parting:float=[0.,.36,-.40,.22][style]
+	var part_angle:=angle-PI*1.5-parting
+	var centre:float=[-.007,.004,.006,-.003][style]
+	hairline+=.006*cos(angle+style)*front+.0008*sin(angle*19.)+centre*front*front
+	hairline+=.008*exp(-pow((front-.52)/.21,2.))-.006*exp(-pow(part_angle/.25,2.))
+	return hairline+maxf(.0,forehead-.092)*smoothstep(.2,.8,front)
+
+static func head_mesh(shape:Vector3,levels:Vector4,style:int) -> ArrayMesh:
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	const SIDES:=72
-	const RINGS:=48
-	for i in SIDES:
-		for j in RINGS:
-			for k in [0,1,2,1,3,2]:
-				var u:=float(i+k%2)/SIDES
-				var angle:=TAU*u
-				var v:=float(j+(k>>1))/RINGS
-				var lat:=lerpf(-PI/2.,PI/2.,v)
-				if hair:
-					var front:=maxf(-sin(angle),0.)
-					var hairline:=lerpf(-.073,.092,pow(front,.68))
-					hairline-=.023*exp(-pow((front-.27)/.12,2.))
-					hairline=lerpf(hairline,.037,exp(-pow(sin(angle)/.235,2.)))
-					hairline+=.0027*sin(angle*27.)+.002*sin(angle*9.)
-					lat=lerpf(asin((hairline-.0125)/.1305),PI/2.,v)
-				var p:=head_point(lat,angle,hair,v)
-				var across:=head_point(lat,angle+.002,hair,v)-head_point(lat,angle-.002,hair,v)
-				var vertical:=head_point(minf(lat+.004,PI*.5),angle,hair,v)-head_point(maxf(lat-.004,-PI*.5),angle,hair,v)
-				st.set_normal(vertical.cross(across).normalized())
-				st.set_uv(Vector2(u,v))
-				st.add_vertex(p)
-	st.index()
+	var sides:=72 if style<0 else 52
+	var rings:=56 if style<0 else 30
+	var points:=PackedVector3Array()
+	points.resize((rings+1)*sides)
+	for j in range(rings+1):
+		var v:=float(j)/rings
+		for i in sides:
+			points[j*sides+i]=head_point(TAU*i/sides,v,shape,levels,style)
+	for j in range(rings+1):
+		for i in range(sides+1):
+			var slot:=i%sides
+			var across:=points[j*sides+(slot+1)%sides]-points[j*sides+posmod(slot-1,sides)]
+			var vertical:=points[mini(j+1,rings)*sides+slot]-points[maxi(j-1,0)*sides+slot]
+			st.set_normal(vertical.cross(across).normalized())
+			st.set_uv(Vector2(float(i)/sides,float(j)/rings))
+			st.add_vertex(points[j*sides+slot])
+	for j in rings:
+		for i in sides:
+			var index:=j*(sides+1)+i
+			var next:=index+sides+1
+			for vertex in [index,index+1,next,index+1,next+1,next]:
+				st.add_index(vertex)
 	return st.commit()
 
-static func strands(grey:bool,knot:bool)->ShaderMaterial:
-	var key:=Vector2i(int(grey),int(knot))
+static func strands(grey:int,knot:bool,style:int)->ShaderMaterial:
+	var key:=Vector3i(grey,int(knot),style)
 	if not hair_materials.has(key):
 		var mat:=ShaderMaterial.new()
 		mat.shader=preload("res://atlas/resident_hair.gdshader")
-		mat.set_shader_parameter("greying",grey)
+		mat.set_shader_parameter("greying",grey/6.)
 		mat.set_shader_parameter("knot",knot)
+		mat.set_shader_parameter("parting",[0.,.36,-.40,.22][style])
 		hair_materials[key]=mat
 	return hair_materials[key]
 
@@ -96,68 +157,110 @@ static func ear(side:int)->Mesh:
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# An outward helix surrounds the recessed concha, with a fuller earlobe.
-	var radii:=[.015,.37,.60,.78,.91,1.0,.97]
-	var offsets:=[.008,.009,.011,.014,.0135,.011,.005]
+	var radii:=[.013,.27,.49,.62,.74,.87,.97,1.,.92]
+	var offsets:=[.006,.005,.010,.012,.009,.015,.016,.011,.003]
 	for row in range(radii.size()-1):
 		for j in 28:
 			for k in [0,1,2,1,3,2]:
 				var r:float=radii[row+(k>>1)]
 				var a:float=side*TAU*(j+k%2)/28.
-				var y:=r*cos(a)*.030
-				var z:=r*sin(a)*.016+.24*y
-				var x:float=offsets[row+(k>>1)]+.004*smoothstep(0.,.028,-y)
-				st.set_uv(Vector2((.102 if side>0 else .898)+side*z*1.42,.535-y*4.13))
+				var y:=r*cos(a)*.029
+				var z:=r*sin(a)*(.015+.003*cos(a))+.18*y
+				var x:float=offsets[row+(k>>1)]-.011*smoothstep(0.,.028,-y)-.38*z
+				st.set_uv(Vector2(.5+.5*r*sin(a),.5+.5*r*cos(a)))
 				st.add_vertex(Vector3(side*x,y,z))
 	st.generate_normals()
 	st.index()
 	ears[side]=st.commit()
 	return ears[side]
 
-static func skin_material(person:Dictionary,skin:Color,part:int)->ShaderMaterial:
+static func portrait_index(person:Dictionary)->int:
 	var age:int=person.age
-	var band:=2 if age<15 else (1 if age>=57 else (3 if age>=39 else 0))
-	var idx:=int(person.variant)+band*2
-	var key:=Vector3i(idx,int(person.tone),part)
+	var band:=0
+	for boundary:int in [5,12,18,28,40,58,77]:
+		if age<boundary: break
+		band+=1
+	return band*2+int(person.variant)
+
+static func skin_material(index:int,skin:Color,tone:int,part:int)->ShaderMaterial:
+	var key:=Vector3i(index,tone,part)
 	if not skins.has(key):
 		var mat:=ShaderMaterial.new()
 		mat.shader=preload("res://atlas/resident_face.gdshader")
-		var faces:Texture2D=preload("res://atlas/surfaces/resident_faces.jpg") if idx<4 else preload("res://atlas/surfaces/resident_faces_youth_and_middle.png")
-		mat.set_shader_parameter("faces",faces)
-		mat.set_shader_parameter("tile",Vector2(idx%2,idx/2%2))
-		mat.set_shader_parameter("landmarks",LANDMARKS[idx])
+		var portraits:Texture2D=YOUNG_PORTRAITS if index<8 else ADULT_PORTRAITS
+		var size:=portraits.get_size()
+		var columns:Vector4=PORTRAIT_FEATURES[index][0]
+		mat.set_shader_parameter("faces",portraits)
+		mat.set_shader_parameter("eyes",columns/Vector4(size.x,size.x,size.x,size.y))
+		mat.set_shader_parameter("features",PORTRAIT_FEATURES[index][1]/size.y)
+		mat.set_shader_parameter("levels",FACE_LEVELS[index/2])
 		mat.set_shader_parameter("complexion",skin)
 		mat.set_shader_parameter("part",part)
 		skins[key]=mat
 	return skins[key]
 
-static func build(head:Node3D,person:Dictionary,skin:Color,ball:Mesh,box:Mesh) -> void:
-	if face==null:
-		face=head_mesh(false)
-		scalp=head_mesh(true)
-	Wardrobe.mesh_part(head,ball,skin_material(person,skin,2),Vector3(0,-.127,.018),Vector3(.104,.153,.105))
-	Wardrobe.mesh_part(head,face,skin_material(person,skin,0))
-	Wardrobe.mesh_part(head,scalp,strands(person.age>=54,false))
+static func pin_mesh()->ArrayMesh:
+	if hair_pin: return hair_pin
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rings:=[Vector2(-.074,.0002),Vector2(-.058,.0032),Vector2(.042,.004),
+		Vector2(.055,.006),Vector2(.063,.0064),Vector2(.069,.0045),Vector2(.073,.0002)]
+	for row in range(rings.size()-1):
+		for i in 12:
+			for k:int in [0,2,1,1,2,3]:
+				var ring:Vector2=rings[row+(k>>1)]
+				var angle:=TAU*(i+k%2)/12.
+				st.add_vertex(Vector3(ring.x,cos(angle)*ring.y,sin(angle)*ring.y))
+	st.generate_normals()
+	st.index()
+	hair_pin=st.commit()
+	return hair_pin
+
+static func build(head:Node3D,person:Dictionary,skin:Color,ball:Mesh) -> void:
+	var index:=portrait_index(person)
+	var style:int=person.hair
+	var tone:int=person.tone
+	var grey:=clampi(floori((int(person.age)-44)/8.),0,6)
+	var age_band:=index/2
+	var levels:Vector4=FACE_LEVELS[age_band]
+	var scalp_key:=Vector2i(age_band,style)
+	if not faces.has(index): faces[index]=head_mesh(FACIAL_SHAPES[index],levels,-1)
+	if not scalps.has(scalp_key): scalps[scalp_key]=head_mesh(Vector3.ZERO,levels,style)
+	Wardrobe.mesh_part(head,ball,skin_material(index,skin,tone,2),Vector3(0,-.135,.018),Vector3(.109,.158,.112)).name="Neck"
+	var face:=Wardrobe.mesh_part(head,faces[index],skin_material(index,skin,tone,0))
+	face.name="Face"
+	face.set_instance_shader_parameter("hair_style",float(style))
+	face.set_instance_shader_parameter("hair_grey",grey/6.)
+	Wardrobe.mesh_part(head,scalps[scalp_key],strands(grey,false,style)).name="Hair"
 	for side:int in [-1,1]:
-		Wardrobe.mesh_part(head,ear(side),skin_material(person,skin,1),Vector3(side*.081,-.007,.010))
+		var ear_size:=lerpf(.88,1.02,float(age_band)/7.)
+		var ear_y:=clampf(lerpf(levels.y,levels.z,.52),-.020,-.004)
+		Wardrobe.mesh_part(head,ear(side),skin_material(index,skin,tone,1),Vector3(side*.083,ear_y,.014),Vector3.ONE*ear_size)
+	if person.age<5: return
+	if not bun_mesh:
+		bun_mesh=SphereMesh.new()
+		bun_mesh.radial_segments=36
+		bun_mesh.rings=22
+	var gathered:=strands(grey,true,style)
 	if person.age<15:
-		for side in [-1,1]:
-			Wardrobe.mesh_part(head,ball,strands(false,true),Vector3(side*.067,.115,.024),Vector3(.066,.063,.073))
+		for side:int in [-1,1]:
+			var knot:=Wardrobe.mesh_part(head,bun_mesh,gathered,Vector3(side*.056,.113,.040),Vector3(.061,.051,.062))
+			knot.rotation.z=side*.22
 		return
-	var bun:Vector3=[Vector3(0,.148,.019),Vector3(0,.104,.089),Vector3(0,.128,.076),Vector3(0,.139,.060)][person.hair]
-	var top:=Wardrobe.mesh_part(head,ball,strands(person.age>=54,true),bun,Vector3(.098,.080,.099))
-	top.rotation.x=.34
+	var bun:Vector3=[Vector3(.003,.147,.038),Vector3(-.004,.107,.091),Vector3(.006,.134,.076),Vector3(-.005,.139,.062)][style]
+	var bun_scale:Vector3=[Vector3(.080,.072,.092),Vector3(.088,.061,.086),Vector3(.077,.078,.084),Vector3(.089,.067,.099)][style]
+	var top:=Wardrobe.mesh_part(head,bun_mesh,gathered,bun,bun_scale)
+	top.rotation.x=.34+style*.09
 	if not hair_tie:
 		hair_tie=TorusMesh.new()
 		hair_tie.inner_radius=.030
 		hair_tie.outer_radius=.035
 		hair_tie.rings=30
 		hair_tie.ring_segments=6
-	Wardrobe.mesh_part(head,hair_tie,Wardrobe.solid(Color("#82684a")),bun+Vector3(0,-.020,.005)).rotation.x=.39
-	if person.variant==1:
-		var pin:=Wardrobe.mesh_part(head,box,Wardrobe.solid(Color("#a7885c")),bun,Vector3(.149,.009,.009))
-		pin.rotation.z=.18
-		if person.hair in [1,2]:
-			var tail:=Wardrobe.mesh_part(head,ball,strands(person.age>=54,true),Vector3(.018,-.051,.089),Vector3(.076,.32,.068))
-			tail.rotation.z=-.10
-	elif person.hair==2:
-		Wardrobe.mesh_part(head,box,Wardrobe.solid(Color("#b29b73")),bun,Vector3(.146,.011,.01)).rotation.z=.18
+	Wardrobe.mesh_part(head,hair_tie,Wardrobe.solid(Color("#564536")),bun+Vector3(0,-.012,.005)).rotation.x=.32
+	if person.variant==1 or style==2:
+		var pin:=Wardrobe.mesh_part(head,pin_mesh(),Wardrobe.solid(Color("#a38663")),bun)
+		pin.rotation=Vector3(0.,-.24,.18)
+	if person.variant==1 and style in [1,2]:
+		var tail:=Wardrobe.mesh_part(head,bun_mesh,gathered,Vector3(.018,-.033,.091),Vector3(.068,.281,.054))
+		tail.rotation=Vector3(.08,0.,-.10)

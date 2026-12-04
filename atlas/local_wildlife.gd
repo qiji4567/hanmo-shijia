@@ -1,6 +1,7 @@
 extends Node3D
 
-const Builder = preload("res://atlas/local_mesh_builder.gd")
+const Fauna = preload("res://atlas/field_fauna.gd")
+const Builder = preload("res://atlas/animal_mesh_builder.gd")
 const COAT=Color("#957148")
 const BELLY=Color("#c6ab80")
 const HOOF=Color("#38322c")
@@ -22,49 +23,90 @@ func model(parent:Node3D,mesh:Mesh) -> MeshInstance3D:
 
 func torso()->ArrayMesh:
 	var b=Builder.new()
-	b.loft([Vector4(-.69,.89,.035,.024),Vector4(-.60,.89,.19,.135),
-		Vector4(-.42,.89,.255,.185),Vector4(-.16,.84,.22,.148),
-		Vector4(.10,.83,.27,.185),Vector4(.34,.89,.29,.175),Vector4(.46,.96,.20,.13),
-		Vector4(.48,.99,.05,.05)],COAT,BELLY)
-	b.ellipsoid(Vector3(-.65,.95,0),Vector3(.12,.064,.065),Color("#e5d8bb"))
+	# The croup, tucked flank and deeper brisket form one continuous hide.
+	b.loft([Vector4(-.695,.90,.012,.014),Vector4(-.664,.90,.125,.095),
+		Vector4(-.568,.904,.218,.164),Vector4(-.425,.905,.259,.191),
+		Vector4(-.29,.889,.236,.172),Vector4(-.15,.875,.218,.151),
+		Vector4(.005,.865,.249,.18),Vector4(.155,.857,.279,.196),
+		Vector4(.282,.886,.30,.185),Vector4(.39,.925,.263,.156),
+		Vector4(.456,.961,.191,.122),Vector4(.49,.984,.075,.061),Vector4(.498,.991,.003,.003)],COAT,BELLY,24)
+	b.loft([Vector4(-.786,.874,.009,.012),Vector4(-.748,.900,.040,.039),
+		Vector4(-.69,.947,.059,.054),Vector4(-.615,.976,.028,.034)],
+		COAT.darkened(.2),Color("#e5d8bb"),16)
 	return b.finish()
+
+func deer_ear(b,side:float)->void:
+	var base := Vector3(.262,.50,side*.060)
+	var tip := Vector3(.134,.656,side*.211)
+	var previous: Array[Vector3] = []
+	for i in 9:
+		var t := i/8.
+		var arch := sin(PI*t)
+		var mid := base.lerp(tip,t)+Vector3(.012*arch,.021*arch,0)
+		var width := (.003+.057*pow(maxf(0.,arch),.76))*(1.-.15*t)
+		var rim := Vector3(0,.72,-side*.66)*width
+		var ring: Array[Vector3] = [mid+rim,mid+Vector3(-width*.44,0,0),mid-rim,mid+Vector3(-width*.72,0,0)]
+		if i>0:
+			for j in 4:
+				var next := (j+1)%4
+				var tint := Color("#9e7962").lerp(BELLY,.28*t) if j<2 else COAT
+				b.tri(previous[j],ring[j],previous[next],tint)
+				b.tri(previous[next],ring[j],ring[next],tint)
+		previous = ring
 
 func head(has_antlers:bool)->ArrayMesh:
 	var b=Builder.new()
-	b.loft([Vector4(-.12,.06,.12,.12),Vector4(-.02,.12,.20,.14),
-		Vector4(.12,.28,.16,.11),Vector4(.24,.43,.11,.083),
-		Vector4(.32,.47,.12,.092),Vector4(.42,.455,.102,.09),
-		Vector4(.55,.415,.063,.07),Vector4(.62,.407,.039,.052)],COAT,BELLY)
-	b.ellipsoid(Vector3(.609,.413,0),Vector3(.041,.032,.065),HOOF)
-	for side in [-1,1]:
-		var ear=Vector3(.255,.49,side*.065)
-		b.tube(ear,ear+Vector3(-.075,.14,side*.10),.047,.006,COAT)
-		b.ellipsoid(Vector3(.402,.478,side*.083),Vector3(.023,.023,.012),Color("#22201b"))
+	b.loft([Vector4(-.119,.066,.115,.111),Vector4(-.063,.092,.177,.139),
+		Vector4(.018,.161,.192,.137),Vector4(.107,.265,.165,.111),
+		Vector4(.174,.373,.131,.095),Vector4(.224,.431,.113,.083),
+		Vector4(.276,.462,.122,.091),Vector4(.327,.471,.124,.10),
+		Vector4(.38,.461,.113,.096),Vector4(.423,.444,.095,.085),
+		Vector4(.471,.427,.082,.070),Vector4(.523,.412,.067,.060),
+		Vector4(.582,.400,.053,.054),Vector4(.624,.40,.031,.046)],COAT,BELLY,24)
+	b.ellipsoid(Vector3(.609,.42,0),Vector3(.037,.028,.055),HOOF,16)
+	for side in [-1.,1.]:
+		deer_ear(b,side)
+		var eye := Vector3(.388,.487,side*.092)
+		b.ellipsoid(eye,Vector3(.032,.023,.009),COAT.darkened(.40),14)
+		b.ellipsoid(eye+Vector3(.002,.001,side*.004),Vector3(.021,.016,.011),Color("#30241f"),16)
+		b.ellipsoid(eye+Vector3(.008,.006,side*.013),Vector3(.003,.003,.002),Color("#ddd4bd"),8)
+		b.ellipsoid(Vector3(.625,.427,side*.047),Vector3(.013,.008,.004),Color("#211f1d"),12)
+		b.tube(Vector3(.52,.386,side*.057),Vector3(.613,.391,side*.046),.0028,.0017,HOOF,6)
 		if has_antlers:
-			var a=Vector3(.29,.55,side*.05)
-			var fork=a+Vector3(-.11,.19,side*.1)
-			var bend=fork+Vector3(-.18,.12,side*.09)
-			b.tube(a,fork,.026,.019,BONE)
-			b.tube(fork,bend,.020,.014,BONE)
-			b.tube(bend,bend+Vector3(.02,.13,side*.085),.015,.002,BONE)
-			b.tube(fork,fork+Vector3(.09,.13,side*.015),.015,.002,BONE)
-			b.tube(bend,bend+Vector3(-.10,.11,0),.012,.002,BONE)
+			var base := Vector3(.274,.55,side*.055)
+			var brow := base+Vector3(-.024,.102,side*.046)
+			var fork := brow+Vector3(-.101,.127,side*.077)
+			var crown := fork+Vector3(-.117,.110,side*.055)
+			var beam := [base,brow,fork,crown,crown+Vector3(-.012,.104,side*.039),
+				crown+Vector3(.035,.193,side*.06)]
+			for k in range(beam.size()-1):
+				b.tube(beam[k],beam[k+1],.026-.0048*k,.0212-.0048*k,BONE,10)
+			b.ellipsoid(base,Vector3(.040,.028,.034),BONE.darkened(.23),12)
+			b.tube(brow,brow+Vector3(.072,.065,side*.017),.017,.010,BONE,9)
+			b.tube(brow+Vector3(.072,.065,side*.017),brow+Vector3(.119,.15,side*.026),.010,.002,BONE,8)
+			b.tube(crown,crown+Vector3(-.102,.12,side*.044),.014,.002,BONE,9)
 	return b.finish()
 
 func upper_leg(hind:bool)->ArrayMesh:
 	var b=Builder.new()
-	var bend=-.092 if hind else .028
-	b.tube(Vector3.ZERO,Vector3(bend,-.36,0),.094 if hind else .064,.036,COAT)
-	b.ellipsoid(Vector3(bend,-.36,0),Vector3(.039,.052,.034),COAT)
+	var knee := Vector3(-.092 if hind else .028,-.36,0)
+	var joint := Vector3(.073 if hind else -.025,-.172,0)
+	b.ellipsoid(Vector3(.006,-.018,0),Vector3(.116 if hind else .079,.147,.063),COAT,16)
+	b.tube(Vector3.ZERO,joint,.097 if hind else .066,.058,COAT,14)
+	b.ellipsoid(joint,Vector3(.065,.066,.051),COAT,14)
+	b.tube(joint,knee,.058,.030,COAT,14)
+	b.ellipsoid(knee,Vector3(.039,.055,.032),COAT,12)
 	return b.finish()
 
 func lower_leg(hind:bool)->ArrayMesh:
 	var b=Builder.new()
 	var ankle=Vector3(.067 if hind else -.017,-.36,0)
 	var toe=ankle+Vector3(.043,-.074,0)
-	b.tube(Vector3.ZERO,ankle,.032,.017,BELLY)
-	b.tube(ankle,toe,.023,.021,HOOF)
-	b.ellipsoid(toe+Vector3(.018,-.005,0),Vector3(.051,.026,.026),HOOF)
+	b.tube(Vector3.ZERO,ankle,.031,.016,BELLY,12)
+	b.ellipsoid(ankle,Vector3(.025,.032,.022),COAT,12)
+	b.tube(ankle,toe,.022,.020,COAT.darkened(.18),12)
+	for side in [-1.,1.]:
+		b.ellipsoid(toe+Vector3(.016,-.004,side*.012),Vector3(.042,.023,.0115),HOOF,12)
 	return b.finish()
 
 func bird_body()->ArrayMesh:
@@ -91,12 +133,11 @@ func wing(side:int)->ArrayMesh:
 	var slate=Color("#626f73")
 	b.tri(root,front,back,slate)
 	b.tri(root,back,Vector3(-.14,0,0),slate)
-	b.tri(front,tip,back,slate)
-	for i in 6:
-		var t=i/6.
-		var a=front.lerp(back,t)
-		var end=tip+Vector3(-.18*t,0,-side*.16*t)
-		b.tri(a,end,front.lerp(back,t+.16),Color("#404d54").lerp(slate,t))
+	for i in 9:
+		var t=i/8.
+		var a=front.lerp(back,t*.80)
+		var end=tip+Vector3(-.24*t,-.036*sin(PI*t),-side*.29*pow(t,1.35))
+		Fauna.flight_feather(b,a,end,.041,Color("#414d50").lerp(slate,t))
 	return b.finish()
 
 func build(seed_value:int)->void:
@@ -106,7 +147,9 @@ func build(seed_value:int)->void:
 	coat_material.roughness=.93
 	coat_material.cull_mode=BaseMaterial3D.CULL_DISABLED
 	var pelt=ShaderMaterial.new()
-	pelt.shader=preload("res://atlas/local_pelt.gdshader")
+	pelt.shader=preload("res://atlas/country_pelt.gdshader")
+	var spotted:ShaderMaterial=pelt.duplicate()
+	spotted.set_shader_parameter("spots",true)
 	var base=torso()
 	var heads=[head(false),head(true)]
 	var ups=[upper_leg(false),upper_leg(true)]
@@ -119,15 +162,18 @@ func build(seed_value:int)->void:
 		body.position=homes[i]
 		body.rotation.y=rng.randf_range(-1.5,1.5)
 		body.scale=Vector3.ONE*[1.08,.9,.64,.95,.72][i]
-		model(body,base).material_override=pelt
+		model(body,base).material_override=spotted
 		var neck=model(body,heads[1 if i==0 else 0])
+		neck.material_override=pelt
 		neck.position=Vector3(.34,.93,0)
 		var legs=[]
 		for hind in [0,1]:
 			for side in [-1,1]:
 				var hip=model(body,ups[hind])
+				hip.material_override=pelt
 				hip.position=Vector3(-.43 if hind else .27,.82,side*.094)
 				var ankle=model(hip,lows[hind])
+				ankle.material_override=pelt
 				ankle.position=Vector3(-.092 if hind else .028,-.36,0)
 				legs.append([hip,ankle])
 		animals.append([body,homes[i],neck,legs,rng.randf_range(0,TAU)])

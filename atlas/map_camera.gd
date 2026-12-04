@@ -4,6 +4,20 @@ const MAX_ALTITUDE := 500000.
 const EYE_HEIGHT := 1.68
 const MIN_ALTITUDE := .01
 const STEP := .78
+const LOOK_SENSITIVITY := .0045
+const WALK_PITCH_LIMIT := 1.50
+const ORBIT_PITCH_MIN := .07
+const ORBIT_PITCH_MAX := 1.568
+
+# Project a drag onto a horizontal plane through the point being inspected.
+# At shallow angles a small vertical drag covers more ground than a horizontal one.
+static func ground_drag(camera:Camera3D, pixels:Vector2, range_m:float) -> Vector3:
+	var basis := camera.global_basis
+	var right := Vector3(basis.x.x,0.,basis.x.z).normalized()
+	var back := right.cross(Vector3.UP)
+	var screen_height := maxf(camera.get_viewport().get_visible_rect().size.y,1.)
+	var per_pixel := 2.*range_m*tan(deg_to_rad(camera.fov)*.5)/screen_height
+	return -(right*pixels.x + back*pixels.y/maxf(.15,absf(basis.z.y)))*per_pixel
 
 static func ease_distance(current:float,wanted:float,weight:float)->float:
 	return exp(lerpf(log(current),log(wanted),weight))

@@ -63,6 +63,9 @@ func run() -> void:
 	effects.present(.4,local,camera,0.)
 	check(effects.drop_material.get_shader_parameter("snow") and effects.rain.emitting and is_inf(effects.next_strike),
 		"Snow must keep its own particles and cancel further thunder scheduling")
+	var front := camera.global_position-camera.global_basis.z*4.
+	check(absf(effects.rain.global_position.y-front.y)<effects.rain.emission_box_extents.y and effects.rain.preprocess>0.,
+		"A new snow shower must fill eye level immediately")
 	check_pcm()
 	effects.free()
 	toggle.free()

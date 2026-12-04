@@ -213,6 +213,10 @@ func test_weather_and_sky() -> void:
 	var old_time:float = globe.calendar
 	press_button(globe,"寻找海上风暴")
 	check(globe.weather_switch.button_pressed and globe.grid_hour==old_time,"Storm finder must display the weather map for the current time")
+	globe.find_land_weather("积雪中降雪")
+	var snowy:Dictionary=atlas.weather_on_globe(globe.focus,globe.calendar)
+	check(not snowy.marine and Weather.precipitation_kind(snowy)==4 and snowy.snow>=.40,
+		"Snow finder must select a current land snowfall with an existing snowpack")
 	for condition in ["微风","绵绵细雨","雷暴"]:
 		globe.find_land_weather(condition)
 		var forecast := atlas.weather_on_globe(globe.focus,globe.calendar) as Dictionary
@@ -296,12 +300,20 @@ func test_continuous_zoom()->void:
 	var surface:float=maxf(country.land.drawn_height_at(point.x,point.y),country.bridge_height(point,true))
 	check(absf(country.camera.position.y-surface-.01)<.002,"Centimetre camera must remain above the drawn surface")
 	check(country.scale_bar.visible and "毫米" in country.scale_bar.reading,"Close inspection must display a measurable scale")
+	# The player has turned around on foot. A north-up globe should continue
+	# from the outgoing camera pose when the outward zoom reaches orbit.
+	country.heading=2.3
+	country.flight_elevation=.17
+	country.overhead_view=false
+	var departure:Array[Basis]=[]
+	country.closed.connect(func(): departure.append(country.camera.basis))
 	for i in 100: wheel(MOUSE_BUTTON_WHEEL_DOWN)
 	check(atlas.country==country and country.exit_pending,"Fast outward zoom must wait for the upper camera handoff")
 	for i in 16:
 		if atlas.planet!=null: break
 		atlas._process(.09)
 	check(atlas.planet!=null and atlas.country==null,"Outward zoom must return to the globe at the same scale")
+	check(departure.size()==1 and departure[0].z.y>.999 and departure[0].y.z<-.999,"High-altitude terrain must align progressively with the north-up globe")
 	if atlas.planet!=null: check(atlas.planet.origin.distance_to(destination)<.0001,"The globe must return to Jiangnan")
 
 func test_city_inspection()->void:

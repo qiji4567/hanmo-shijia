@@ -4,6 +4,7 @@
 
 | 文件 | 来源、加工与分发条件 |
 | --- | --- |
+| `atlas/regional_relief_1m.bin` | NOAA NGDC，Amante 与 Eakins（2009），ETOPO1 Ice Surface，1 弧分节点高程。截取东经 73°–133°、北纬 14°–54°的 3601×2401 个节点，北向上，以米为单位的小端 int16，使用 zlib 压缩。NOAA 允许免费使用与再分发。[数据、许可及原始报告引用](https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.html) |
 | `atlas/planet_summer.jpg` | NASA Earth Observatory，Reto Stöckli。Blue Marble Next Generation 的 2004 年 7 月全球月合成地表、地形及水深图，从 21600×10800 重采样为 14400×7200。[项目及署名](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/) · [原始影像](https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/july/world.topo.bathy.200407.3x21600x10800.jpg) |
 | `atlas/planet_clouds.jpg` | NASA Goddard Space Flight Center，Reto Stöckli、Robert Simmon。Blue Marble 2002 的 MODIS 全球合成云层，游戏中用于云体和云影。[项目及署名](https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/) · [原始云图](https://assets.science.nasa.gov/content/dam/science/esd/eo/content-feature/bluemarble/images/cloud_combined_2048.jpg) |
 | `atlas/planet_relief.png` | 从下列 ETOPO 全球高程重排为以西经 180° 为左边缘的北向上灰度图，供全球地表光照和海底水深着色使用。[示例数据](https://github.com/matplotlib/basemap/tree/develop/doc/examples) · [随附许可](atlas/Basemap-examples-LICENSE.txt) |

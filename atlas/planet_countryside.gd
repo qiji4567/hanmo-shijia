@@ -46,13 +46,18 @@ func move_target(dest:Vector2)->void:
 		sailing=land.is_marine(dest.x,dest.y)
 		if sailing and not boat.mesh: build_boat()
 		boat.visible=sailing
-	if target.length()>32000.:
-		var map:Vector2=land.to_map(target)
-		land.set_anchor(map)
-		target=Vector2.ZERO
-		center=target
 
 func present(dt:float,local:Dictionary,season:int,hour:float,running:bool,sky_name:String)->void:
+	if center.length_squared()>32000.*32000.:
+		var target_map:Vector2=land.to_map(target)
+		var center_map:Vector2=land.to_map(center)
+		var forward:Vector2=Vector2(-sin(heading),-cos(heading))
+		var look_map:Vector2=land.to_map(center+forward*1000.)
+		land.set_anchor(center_map)
+		target=land.from_map(target_map)
+		center=Vector2.ZERO
+		var new_forward:Vector2=land.from_map(look_map)
+		heading=atan2(-new_forward.x,-new_forward.y)
 	super.present(dt,local,season,hour,running,sky_name)
 	fauna_elapsed += dt
 	vegetation.present_fauna(land,fauna_elapsed,season*6+3,hour,float(local.get("precip",0.)),camera)

@@ -172,9 +172,21 @@ func setup_stage() -> void:
 		light.shadow_bias=.035
 
 func frame_figure() -> void:
-	var height:=1.39 if close_view else .84
+	var height:=.84
+	lens.size=2.12
+	if close_view and preview:
+		var head:Node3D=preview.get_meta("head")
+		var stature:=preview.global_basis.y.length()
+		height=head.global_position.y-.11*stature
+		lens.size=.78*stature
+		# Leave room for the widest headwear when the figure turns.
+		for child in head.get_children():
+			var part:=child as MeshInstance3D
+			if not part or not part.mesh: continue
+			var bounds:=part.get_aabb().size
+			var width:=maxf(bounds.x*part.global_basis.x.length(),bounds.z*part.global_basis.z.length())
+			lens.size=maxf(lens.size,width*1.34)
 	lens.look_at_from_position(Vector3(.23,height+.28,-3.5),Vector3(0,height,0))
-	lens.size=.83 if close_view else 2.12
 
 func open() -> void:
 	if resident.item_count==0: return
@@ -199,6 +211,7 @@ func select_resident(i:int) -> void:
 	preview_arms=figure.arms
 	turntable.add_child(preview)
 	turntable.rotation.y=.13
+	frame_figure()
 	identity.text="%d 岁　·　%s居民" % [person.age,townsfolk.settlement_name]
 	show_outfit(current)
 

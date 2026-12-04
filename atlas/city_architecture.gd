@@ -232,6 +232,10 @@ func _tri(tool:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,ua:Vector2,ub:Vector2,u
 		tool.add_vertex(v[0])
 
 func _hip_roof(f:Transform3D,width:float,depth:float,rise:float,kind:String)->void:
+	if _land!=null:
+		var right:=Vector2(f.basis.x.x,f.basis.x.z)
+		_land.weather_roofs.append({"center":f.origin,"axis":right.normalized(),"rise":rise*f.basis.y.length(),
+			"half":Vector2(width*right.length(),depth*f.basis.z.length())*.5})
 	var tool:=_surface_for(kind)
 	var ridge=maxf(.26,width*.5-depth*.35)
 	for edge in 4:

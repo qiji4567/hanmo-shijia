@@ -27,6 +27,7 @@ var observer_at:=Vector2.INF
 var observer_resident:=-1
 var household_count:=0
 var core_count:=0
+var household_demographics:=PackedInt32Array()
 var current_time:=0.
 var current_hour:=10.
 var wardrobe_cache:=ConfigFile.new()
@@ -52,6 +53,25 @@ const STREET_LIFE := {
 }
 
 const SHIFTS = {"摊主":[7,18],"农人":[5,18],"脚夫":[6,20],"渡工":[6,19],"书吏":[8,17]}
+const VOICES := [
+	["热络爽快","来，近些说。"], ["安静寡言","嗯，我听着。"], ["细致周全","容我想仔细些。"],
+	["直率干练","我直说吧。"], ["好奇爱问","咦，原来是你。"], ["温和耐心","别急，慢慢说。"],
+	["谨慎自持","有事便在这里说吧。"], ["诙谐随和","哈哈，正巧碰上。"]]
+const INTERESTS := [
+	["喜欢听故事","要是你听过什么新鲜故事，下回讲给我吧。"],
+	["留意草木","我还想去看看门外那株树长了几片新叶。"],
+	["喜欢听曲","街上要是有人奏曲，我总想多听一会儿。"],
+	["爱琢磨器物","我看见新做的器用，总要多瞧一眼。"],
+	["记性好","街上这些来往的人，我见过一次就大都记得。"],
+	["爱观天色","我常看看云走得快不快，猜一猜会不会下雨。"],
+	["爱看热闹","哪里热闹，我便想站远一点瞧瞧。"],
+	["喜欢独处","街上一清静，我才坐得住。"]]
+
+static func life_stage(age:int)->String:
+	if age<=2: return "幼儿"
+	if age<12: return "孩童"
+	if age<18: return "少年"
+	return "老人" if age>=60 else "成人"
 
 static func on_shift(role:String,hour:float)->bool:
 	var shift:Array=SHIFTS.get(role,[6,19])
@@ -71,24 +91,12 @@ func piece(actor:Node3D,mesh:Mesh,material:String,p:Vector3,size3:Vector3)->Mesh
 		actor.add_child(part)
 	return part
 
-func build(place_name:String,ground,rank:int=-1,seed_value:int=190,layout:Dictionary={})->void:
-	land=ground
-	world_seed=seed_value
-	if rank < 0: rank=Places.tier(place_name)
-	settlement_rank=rank
-	if layout.is_empty(): layout=CityLayout.make(rank)
-	city_layout=layout
-	household_count=layout.lots.size() if rank>=Places.Rank.COUNTY else 0
-	core_count=[8,12,17,22,28,34,42][rank]
-	for n in household_count:
-		var door:Vector2=layout.lots[n].entrance
-		var block:=Vector2i((door/BLOCK_METRES).floor())
-		if not block_homes.has(block): block_homes[block]=[]
-		block_homes[block].append(n)
+func prepare_figure_materials()->void:
+	if not mats.is_empty(): return
 	ball.radial_segments=20
 	ball.rings=12
 	var colors={"indigo":"#3d5360","reed":"#87735c","madder":"#744d40","hemp":"#9c8c70",
-		"skin":"#ba9173","hair":"#302c28","sash":"#584a3a","shoe":"#524734"}
+		"skin":"#ba9173","sash":"#584a3a"}
 	for k in colors:
 		var m=StandardMaterial3D.new()
 		m.albedo_color=Color(colors[k])
@@ -100,7 +108,24 @@ func build(place_name:String,ground,rank:int=-1,seed_value:int=190,layout:Dictio
 	wicker.set_shader_parameter("pigment",Color("#b89556"))
 	wicker.set_shader_parameter("finish",2)
 	mats["wicker"]=wicker
-	settlement_name = place_name
+
+func build(place_name:String,ground,rank:int=-1,seed_value:int=190,layout:Dictionary={})->void:
+	land=ground
+	world_seed=seed_value
+	if rank < 0: rank=Places.tier(place_name)
+	settlement_rank=rank
+	if layout.is_empty(): layout=CityLayout.make(rank)
+	city_layout=layout
+	household_count=layout.lots.size()
+	core_count=[8,12,17,22,28,34,42][rank]
+	settlement_name=place_name
+	build_household_demographics()
+	for n in household_count:
+		var door:Vector2=layout.lots[n].entrance
+		var block:=Vector2i((door/BLOCK_METRES).floor())
+		if not block_homes.has(block): block_homes[block]=[]
+		block_homes[block].append(n)
+	prepare_figure_materials()
 	if FileAccess.file_exists(Wardrobe.SAVE_PATH): wardrobe_cache.load(Wardrobe.SAVE_PATH)
 	for i in core_count:
 		var record := assign_resident(i, layout)
@@ -115,29 +140,37 @@ static func snapshot(i:int,record:Dictionary)->Dictionary:
 	var job:Dictionary=record.job
 	var person:Dictionary=record.profile
 	return {"index":i,"name":person.name,"age":person.age,"sex":person.sex,"relation":person.relation,
+		"variant":person.variant,"stage_of_life":life_stage(person.age),"personality":person.personality,
+		"voice":person.voice,"interest":person.interest,
 		"kin":record.get("kin",-1),"identity":record.identity,"role":job.role,
 		"job_id":job.id,"job_title":job.title,"duty":job.duty,"facility_id":record.site.id,
 		"workplace":record.site.name,"home":record.home,"work_position":record.work_position,
 		"home_position":record.home_position,"shift":job.shift,"product":job.product,"target":job.target}
 
-func outfit_for(i:int)->int:
+func outfit_for(i:int,role_override:="")->int:
 	var key:=hash([world_seed,settlement_name,i,"衣"])
 	var person:=resident_profile(i)
-	var role:String=assignments[i].job.role if i<assignments.size() else ""
-	if i>=core_count+household_count: role=street_residents[i-core_count-household_count].job.role
-	var cut:int=[0,2,2,9][key%4] if person.variant==0 else [3,7,1,8][key%4]
+	var role:=role_override
+	if role.is_empty():
+		if i<assignments.size(): role=assignments[i].job.role
+		elif i>=core_count+household_count: role=street_residents[i-core_count-household_count].job.role
+	var female:bool=person.variant==1
+	var cut:int=[3,2,9,4][key%4] if female else [0,1,5,9][key%4]
 	var dye:int=[0,4,5,6,9,2][key%6]
 	var edge:int=[0,1,3,6,8][key%5]
 	var belt:int=key%2
-	if person.age<15: cut=2
-	if person.age>=60: cut=1 if person.variant==0 else 7
+	if role in ["脚夫","农人","渡工","饼师","木匠","陶工","洒扫人"]: cut=9 if female or key%2 else 0
+	elif role in ["摊主","掌柜","行商","走街货郎","年轻行商"]: cut=3 if female else [1,5,8][key%3]
+	if person.age<=2: cut=0
+	elif person.age<18: cut=[2,3][key%2] if female else [0,9][key%2]
+	elif person.age>=65: cut=[2,9][key%2] if female else [0,1][key%2]
 	if role in ["郡守","县令","州牧","京县令","乡啬夫"]:
 		cut=6
 		dye=8
 		edge=0
 		belt=8
 	elif role in ["乐伎","琴师"]:
-		cut=7 if person.variant==1 else 1
+		cut=[4,7][key%2] if female else 1
 		dye=8 if person.variant==1 else 0
 		belt=6
 	var default_outfit:=Wardrobe.encode(PackedInt32Array([cut,dye,0 if key%5 else 1,edge,belt]))
@@ -145,7 +178,7 @@ func outfit_for(i:int)->int:
 	return clampi(int(wardrobe_cache.get_value(wardrobe_section(),str(i),old_outfit)),1,Wardrobe.TOTAL)
 
 func dress_actor(i:int,record:Dictionary)->Array:
-	var figure:=make_resident(i,record.job.role,outfit_for(i))
+	var figure:=make_resident(i,record.job.role,outfit_for(i,record.job.role))
 	if record.job.role=="饼师" and record.job.stage==3:
 		piece(figure.arms[1],box,"reed",Vector3(0,-.51,-.068),Vector3(.093,.12,.015))
 	figure.actor.set_meta("resident_index",i)
@@ -157,6 +190,48 @@ func dress_actor(i:int,record:Dictionary)->Array:
 			record.dough=Workwear.dough(self)
 	record.lantern=figure.lantern
 	return [figure.actor,record.home_position,record.work_position,figure.legs,figure.arms,record.job.role]
+
+func build_household_demographics()->void:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=hash([world_seed,settlement_name,"户籍年龄"])
+	household_demographics.resize(household_count)
+	# Large cities contain at least one resident of either sex at every age. A
+	# seeded shuffle scatters them among the other households and streets.
+	for i in household_count:
+		if household_count>=200 and i<200:
+			household_demographics[i]=i
+			continue
+		var draw:=rng.randi_range(0,99)
+		var age:int
+		if draw<24: age=rng.randi_range(1,17)
+		elif draw<82: age=rng.randi_range(18,59)
+		elif draw<98: age=rng.randi_range(60,79)
+		else: age=rng.randi_range(80,100)
+		household_demographics[i]=(age-1)*2+rng.randi_range(0,1)
+	for i in range(household_count-1,0,-1):
+		var j:=rng.randi_range(0,i)
+		var demographic:=household_demographics[i]
+		household_demographics[i]=household_demographics[j]
+		household_demographics[j]=demographic
+
+static func make_profile(full_name:String,sex:int,age:int,key:int,relation:="")->Dictionary:
+	if relation.is_empty():
+		if age<18:
+			relation="幼年" if age<12 else "未成年"
+		elif age<23:
+			relation="未嫁" if sex else "未娶"
+		elif age>=85:
+			relation="独居" if key%4==0 else ("守寡" if sex else "丧偶")
+		elif age>=55 and key%5==0:
+			relation="守寡" if sex else "丧偶"
+		else:
+			relation=["已婚","已婚","独居","未嫁" if sex else "未娶"][key%4]
+	var voice:=posmod(hash([key,"性情"]),VOICES.size())
+	var interest:=posmod(hash([key,"喜好"]),INTERESTS.size())
+	var personality:="%s · %s"%[VOICES[voice][0],INTERESTS[interest][0]]
+	if age<=2: personality=["喜欢看看四周","认生时先躲一躲","听见人声就抬头","安静时爱玩衣角"][key%4]
+	return {"name":full_name,"variant":sex,"sex":"女" if sex else "男","relation":relation,"age":age,
+		"form":key%5,"hair":(key/43)%4,"tone":(key/31)%6,"voice":voice,"interest":interest,"personality":personality}
 
 func resident_profile(i:int) -> Dictionary:
 	if i>=core_count+household_count and i<population_size():
@@ -172,13 +247,14 @@ func resident_profile(i:int) -> Dictionary:
 		var ends:=["实","芳","衡","桢","岚","谦","舒","允","昭","秀","达","琪","逸","清","瑜","方"]
 		var code:=(salt+i*1031)%(family.size()*stems.size()*ends.size())
 		full_name=family[code%16]+stems[code/16%16]+ends[code/256%16]
-	var sex:=i%2 if i<core_count else (key/347)%2
+	var sex:=i%2
 	var age:=20+key%49
 	if i==2: age=39+key%17
-	var relation:String=["已婚","已婚","独居","未嫁" if sex else "未娶"][key%4]
-	if age>=56 and key%4==3: relation="守寡" if sex else "丧偶"
-	return {"name":full_name,"variant":sex,"sex":"女" if sex else "男","relation":relation,
-		"age":age,"form":key%5,"hair":(key/43)%4,"tone":(key/31)%6}
+	if i>=core_count and i<core_count+household_count:
+		var demographic:=household_demographics[i-core_count]
+		sex=demographic%2
+		age=demographic/2+1
+	return make_profile(full_name,sex,age,key)
 
 func build_street_residents()->void:
 	for site:Dictionary in city_layout.sites:
@@ -197,8 +273,7 @@ func build_street_residents()->void:
 			var names:=["桑婶","桑小禾","陆仲木","阿满","许采蘩","沈伯安"] if site.id=="market" else ["陈和","宋春岚"]
 			if site.id=="music": names=["秦阿兰","李文谦"]
 			if site.id=="guesthouse": names=["陶素秋","张长林"]
-			var profile:={"name":names[slot],"age":row[0],"variant":row[1],"sex":"女" if row[1] else "男",
-				"relation":row[4],"form":key%5,"hair":key%4,"tone":key/7%6}
+			var profile:=make_profile(names[slot],row[1],row[0],key,row[4])
 			var house_slot:=0 if site.id=="market" and slot==1 else slot
 			var home:Vector2=origin+side*12.
 			var home_label:="%s附近住家"%site.name
@@ -285,7 +360,7 @@ func assign_resident(i:int,layout:Dictionary) -> Dictionary:
 		# the manager's closing handover are staffed in every town with a house.
 		job=Jobs.describe(Jobs.encode(trade,hall_desk,rng.randi_range(0,4),1 if hall_desk<3 else 2,3,rng.randi_range(0,4)))
 	var home:Dictionary=layout.lots[rng.randi_range(0,layout.lots.size()-1)]
-	if household_count>0:
+	if settlement_rank>=Places.Rank.COUNTY and household_count>0:
 		var near:=nearby_homes(site.entrance)
 		if not near.is_empty(): home=layout.lots[near[rng.randi_range(0,mini(11,near.size()-1))]]
 	var household:=int(str(home.id).trim_prefix("home_"))+1
@@ -344,7 +419,8 @@ func talk_to(i:int,listener_position:Variant=null)->Dictionary:
 	if state.is_empty(): return {"available":false,"name":"","status":"","text":"查无此人。"}
 	var reply:={"name":state.name,"status":state.status,"available":false,"text":""}
 	if state.status=="休息":
-		reply.text="%s已回%s歇息，下一班是%s。"%[state.name,state.home,state.shift]
+		reply.text="%s这会儿在%s休息。"%[state.name,state.home]
+		if state.job_id>0: reply.text+="下一班是%s。"%state.shift
 		return reply
 	if listener_position is Vector3 and listener_position.distance_to(state.position)>6.:
 		reply.text="还隔着一段路，走近%s便可交谈。"%state.name
@@ -354,6 +430,9 @@ func talk_to(i:int,listener_position:Variant=null)->Dictionary:
 		conversation_index=i
 		conversation_position=listener_position
 		conversation_until=current_time+4.5
+	if state.age<=2:
+		reply.text=["啊……","唔，唔。","呀！","咿……"][state.voice%4]
+		return reply
 	if state.job_id==0:
 		var family:=""
 		if state.kin>=0:
@@ -372,6 +451,10 @@ func talk_to(i:int,listener_position:Variant=null)->Dictionary:
 	else:
 		reply.text="我在%s当%s，正%s。%s这班要办%d批，已经办了%d批。"%[
 			state.workplace,state.role,state.action,state.product,state.target,state.quantity]
+	var greeting:String=VOICES[state.voice][1]
+	if state.age<8: greeting=["你来啦！","嗯……","你看！","我知道啦！"][state.voice%4]
+	reply.text=greeting+reply.text
+	if state.job_id==0: reply.text+=INTERESTS[state.interest][1]
 	return reply
 
 func population_size()->int:
@@ -431,6 +514,9 @@ func household_assignment(id:int,listing_only:=false)->Dictionary:
 	var n:=id-core_count
 	var home:Dictionary=city_layout.lots[n]
 	var door:Vector2=home.entrance
+	var person:=resident_profile(id)
+	if person.age<18 or person.age>=65:
+		return household_life(id,person,home,listing_only)
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=hash([world_seed,settlement_name,n,"坊民"])
 	var nearby:=nearby_homes(door)
@@ -442,10 +528,10 @@ func household_assignment(id:int,listing_only:=false)->Dictionary:
 	var job:=Jobs.assign(trade,rng,shift)
 	var number:=int(str(neighbor.id).trim_prefix("home_"))+1
 	var workplace:="第%d户门前%s"%[number,"街道" if job.motion in ["carry","patrol"] else "家作"]
-	var person:=resident_profile(id)
 	if listing_only:
 		return {"index":id,"name":person.name,"role":job.role,"workplace":workplace,
-			"age":person.age,"sex":person.sex,"relation":person.relation}
+			"age":person.age,"sex":person.sex,"relation":person.relation,"stage_of_life":life_stage(person.age),
+			"personality":person.personality}
 	var route:=CityLayout.route(city_layout,door,station)
 	var return_route:=route.duplicate()
 	return_route.reverse()
@@ -455,26 +541,55 @@ func household_assignment(id:int,listing_only:=false)->Dictionary:
 		"phase":rng.randf_range(0.,45.),"station":station,"facing":(station-Vector2(neighbor.building)).normalized(),
 		"commute":path_data(route),"duty_path":path_data(return_route)}
 
-func make_resident(i:int,role:String,outfit:int) -> Dictionary:
-	var person := resident_profile(i)
+func household_life(id:int,person:Dictionary,home:Dictionary,listing_only:bool)->Dictionary:
+	var n:=id-core_count
+	var door:Vector2=home.entrance
+	var role:=life_stage(person.age)
+	if person.age>=65: role="居家长者"
+	var place_name:="第%d户门前"%(n+1)
+	if listing_only:
+		return {"index":id,"name":person.name,"role":role,"workplace":place_name,
+			"age":person.age,"sex":person.sex,"relation":person.relation,"stage_of_life":life_stage(person.age),
+			"personality":person.personality}
+	var activities:Array
+	if person.age==1: activities=["在门前坐着看人","坐在门槛边玩衣角","在家门口晒暖"]
+	elif person.age<12: activities=["在门口等玩伴","在家门口看行人","在门前数来往的车马"]
+	elif person.age<18: activities=["在家门前背新学的字","在门边等家里人","在门边看看来往的人"]
+	else: activities=["在家门口晒暖","在门前歇腿","在门边看街坊往来"]
+	var action_text:String=activities[posmod(hash([world_seed,settlement_name,n,"起居"]),activities.size())]
+	var start_hour:=9 if person.age<=2 or person.age>=85 else 7
+	var end_hour:=16 if person.age<=2 or person.age>=85 else 18
+	var job:={"id":0,"role":role,"title":role,"duty":"","shift":"%02d:00–%02d:00"%[start_hour,end_hour],
+		"product":"","action":action_text,"target":0,"motion":"idle","stage":0,"duty_index":0,"start":start_hour,"end":end_hour}
+	var facing:=Vector2(door-home.building).normalized()
+	var station:=door+Vector2(facing.y,-facing.x)*1.35
+	return {"job":job,"profile":person,"identity":"坊居人户 · "+role,"household_life":true,
+		"home":"第%d户民居"%(n+1),"home_position":world_point(door),"work_position":world_point(station),
+		"site":{"id":home.id,"name":place_name},"phase":float(n%27),"station":station,"facing":facing,"lantern":null}
+
+func make_resident(i:int,role:String,outfit:int,profile_override:Dictionary={}) -> Dictionary:
+	var person := resident_profile(i) if profile_override.is_empty() else profile_override
 	var actor := Node3D.new()
 	actor.name = role+str(i+1)
 	actor.set_meta("kitchen_sleeves",role in ["饼师","庖人"])
+	var age:int=person.age
 	var female:bool=person.variant==1
-	var child:bool=person.age<15
-	var elder:bool=person.age>=60
+	var growth:=clampf((age-1)/17.0,0.0,1.0)
+	var elder_fraction:=smoothstep(60.,100.,age)
 	var breadth:float = [.94,1.00,1.08,.97,1.03][person.form]
 	var stature:float = [.97,1.00,.96,1.045,.93][person.form]
 	if female:
-		breadth*=.91
-		stature*=.965
-	if child:
-		breadth*=.68
-		stature*=.69+.018*(int(person.age)-9)
-	elif elder:
-		stature*=.965
+		breadth*=lerpf(1.,.91,smoothstep(10.,18.,age))
+		stature*=lerpf(1.,.965,smoothstep(10.,18.,age))
+	if age<18:
+		breadth*=lerpf(.52,1.,growth)
+		stature*=lerpf(.445,.64,(age-1)/4.) if age<=5 else lerpf(.64,1.,(age-5)/13.)
+	elif age>=60:
+		stature*=lerpf(.987,.895,elder_fraction)
+		breadth*=lerpf(1.,.94,elder_fraction)
 	actor.scale = Vector3(breadth,stature,breadth)
-	actor.set_meta("elder",elder)
+	actor.set_meta("elder_bend",lerpf(.035,.14,elder_fraction) if age>=60 else 0.)
+	actor.set_meta("seated",age==1)
 	var complexion := Color(["#be9073","#c99979","#af8468","#b48a73","#cd9f82","#a5795d"][person.tone])
 	var head := Node3D.new()
 	actor.add_child(head)
@@ -483,11 +598,11 @@ func make_resident(i:int,role:String,outfit:int) -> Dictionary:
 	head.position=Vector3(0,1.523,0)
 	var face_scale:=Vector3(1.+.034*(int(person.form)-2),1.,1.)
 	if female: face_scale.x*=1.04
-	if child:
-		face_scale*=Vector3(1.18,1.16,1.15)
-		head.position.y+=.016
+	if age<18:
+		face_scale*=Vector3(lerpf(.70,1.,growth)/breadth,lerpf(.66,1.,growth)/stature,lerpf(.775,1.,growth)/breadth)
+		head.position.y+=.025*(1.-growth)
 	head.scale=face_scale
-	preload("res://atlas/resident_head.gd").build(head,person,complexion,ball,box)
+	preload("res://atlas/resident_head.gd").build(head,person,complexion,ball)
 	Workwear.dress_worker(actor,head,role,person.form)
 	var legs := []
 	var arms := []
@@ -496,12 +611,12 @@ func make_resident(i:int,role:String,outfit:int) -> Dictionary:
 		actor.add_child(leg)
 		leg.position=Vector3(side*.095,.65,0)
 		piece(leg,Wardrobe.make_trousers(),"reed",Vector3.ZERO,Vector3.ONE)
-		piece(leg,ball,"shoe",Vector3(0,-.555,.008),Vector3(.113,.173,.131))
-		piece(leg,ball,"shoe",Vector3(0,-.606,-.041),Vector3(.133,.089,.253))
+		Workwear.attach_shoe(leg,age)
 		legs.append(leg)
 		var arm := Node3D.new()
 		actor.add_child(arm)
 		arm.position=Vector3(side*.175,1.318,0)
+		arm.scale.y=lerpf(.80,1.,growth)
 		Workwear.attach_arm(arm,side,complexion,role=="饼师")
 		arm.rotation.z=side*.035
 		arms.append(arm)
@@ -519,8 +634,7 @@ func make_resident(i:int,role:String,outfit:int) -> Dictionary:
 			piece(actor,hamper,"wicker",base,Vector3(.35,.27,.36))
 			piece(actor,ball,"hemp",base+Vector3.UP*.24,Vector3(.26,.13,.27))
 	elif role in ["书吏","乡啬夫","县令","郡守","州牧","京县令"]:
-		piece(head,ball,"hair",Vector3(0,.133,.012),Vector3(.201,.112,.191))
-		piece(head,ball,"hair",Vector3(0,.196,.046),Vector3(.143,.121,.142))
+		Workwear.clerk_cap(head)
 		piece(arms[1],box,"reed",Vector3(.02,-.44,-.09),Vector3(.15,.22,.055))
 	elif role=="织工" or role=="绣工":
 		piece(arms[1],ball,"hemp",Vector3(0,-.48,-.09),Vector3(.22,.10,.14))
@@ -589,7 +703,9 @@ func evaluate_resident(record:Dictionary,state:Dictionary,a:Array,t:float,hour:f
 	var action:String=job.action
 	var walking:=false
 	var visiting:bool=job.id==0
-	if visiting: status="逛街" if status=="当值" else "休息"
+	var domestic:bool=record.get("household_life",false)
+	if visiting:
+		status=("起居" if domestic else "逛街") if status=="当值" else "休息"
 	if status=="赴工" or status=="收工归舍":
 		var path:Dictionary=record.commute
 		var distance:float=path.length*phase.fraction
@@ -614,11 +730,11 @@ func evaluate_resident(record:Dictionary,state:Dictionary,a:Array,t:float,hour:f
 		walking=step<length
 		if walking: action="巡街" if job.motion=="patrol" else "沿街运送"+str(job.product)
 		else: action="驻足查验" if job.motion=="patrol" else "清点交货"
-	elif visiting:
+	elif visiting and not domestic and state.age<60:
 		var stroll:=sin((t+record.phase)*.53)
 		var tangent:=Vector2(direction.y,-direction.x)
 		position2+=tangent*stroll*.53
-		if absf(stroll)<.76 and state.age<60:
+		if absf(stroll)<.76:
 			walking=true
 			direction=tangent*signf(cos((t+record.phase)*.53))
 	var point:=world_point(position2)
@@ -641,10 +757,11 @@ func evaluate_resident(record:Dictionary,state:Dictionary,a:Array,t:float,hour:f
 	if not a.is_empty():
 		var actor:Node3D=a[0]
 		actor.position=point
+		if actor.get_meta("seated",false): actor.position.y-=.36*actor.scale.y
 		actor.visible=status!="休息" and (camera==null or point.distance_squared_to(camera.position)<450.*450.)
 		if direction.length_squared()>.01: actor.rotation.y=atan2(-direction.x,-direction.y)
 		actor.rotation.x=-.075-.035*sin(t*2.) if not walking and motion in ["knead","rinse","slice"] else 0.
-		if actor.get_meta("elder",false): actor.rotation.x-=.036
+		actor.rotation.x-=float(actor.get_meta("elder_bend",0.))
 		if record.lantern: record.lantern.visible=status=="当值" and (hour>=19. or hour<6.)
 		if actor.visible: gesture(a,job,motion,t+record.phase,walking)
 		if actor.visible and state.index==conversation_index and t<conversation_until:
@@ -666,6 +783,7 @@ func evaluate_resident(record:Dictionary,state:Dictionary,a:Array,t:float,hour:f
 					dough.position=Vector3(loaf.x,record.board_y+thickness*.49,loaf.y)
 					dough.rotation.y=actor.rotation.y
 					dough.scale=Vector3(.269+.034*press,thickness,.179+.045*press)
+		if actor.visible: Wardrobe.sync_sleeves(a[4])
 	# During rest the ledger shows the last completed shift. Heading to work
 	# starts the next shift's counter; pausing or seeking the clock is idempotent.
 	var done:=floori(phase.fraction*job.target) if status=="当值" else (0 if status=="赴工" else int(job.target))
@@ -682,6 +800,7 @@ func gesture(person:Array,job:Dictionary,motion:String,t:float,walking:bool)->vo
 	var wave:=sin(t*rate)
 	var head:Node3D=person[0].get_meta("head")
 	var looking_down:=not walking and motion in ["knead","slice","rinse","write","stitch","weave","play"]
+	var seated:bool=person[0].get_meta("seated",false)
 	head.rotation.x=(-.225+.039*cos(t*rate)) if looking_down else -.035+.022*sin(t*1.6)
 	head.rotation.y=.035*sin(t*.74) if looking_down else .11*sin(t*.56)
 	for j in 2:
@@ -696,6 +815,12 @@ func gesture(person:Array,job:Dictionary,motion:String,t:float,walking:bool)->vo
 		var leg:Node3D=person[3][j]
 		leg.rotation.x=step*.26 if walking else (-1.29 if motion=="play" else .012*(1-2*j))
 		leg.position.y=.65+maxf(0.,-step)*.043 if walking else .65
+		if seated:
+			leg.rotation.x=-1.32
+			leg.rotation.y=(2*j-1)*.19
+			arm.rotation.x=.14+.10*sin(t*1.9+j)
+			elbow.rotation.x=.68
+			continue
 		if walking:
 			arm.rotation.x=-step*.21
 			elbow.rotation.x=.25-.12*step

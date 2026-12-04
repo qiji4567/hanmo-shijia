@@ -28,6 +28,7 @@ const TILE_BUILD_BUDGET_USEC := 4200
 const DIVE_FINISH_HEIGHT := 2.08
 var land = Land.new()
 var places = Places.new()
+var place_font:Font
 var road_view = RoadView.new()
 var camera := Camera3D.new()
 var atmosphere := Environment.new()
@@ -55,6 +56,7 @@ var elevation := .75
 var on_foot := false
 var seed_value := 190
 var tiles := {}
+var previous_tiles := {}
 var pending:Array[Vector2i] = []
 var last_cell := UNLOADED_TILE
 var building_cell := UNLOADED_TILE
@@ -71,8 +73,6 @@ var hud_timer := 0.
 var active := true
 var boat := MeshInstance3D.new()
 var sailing := false
-var walking_into_town := false
-var zooming_into_town := false
 var effects = preload("res://atlas/ground_weather.gd").new()
 var flight_weather := FlightWeather.new()
 var rain:CPUParticles3D = effects.rain
@@ -86,8 +86,9 @@ var flight_elevation := .55
 var camera_from := Transform3D.IDENTITY
 var camera_blend := 0.
 var overhead_view := false
+var connects_to_globe := false
+var globe_alignment := 0.
 var exit_pending := false
-var town_entry_pending := false
 var foot_entry_pending := false
 var queued_close_height := MapCamera.EYE_HEIGHT
 var rebase_pending := false
@@ -100,6 +101,7 @@ var dive_start_pitch := .54
 func build(relief, map_point:Vector2, map_distance:float, yaw:float, pitch:float, seed_number:int, font:Font, cities:Array, radius_metres:float=0.) -> void:
 	seed_value = seed_number
 	city_list = cities
+	place_font = font
 	add_child(land)
 	land.setup(relief,map_point,seed_value)
 	target = land.from_map(map_point)
@@ -109,6 +111,7 @@ func build(relief, map_point:Vector2, map_distance:float, yaw:float, pitch:float
 	radius = radius_metres if radius_metres>0. else maxf(4.,map_distance*land.scale_m.x)
 	exit_radius = 5.4*land.scale_m.x
 	view_radius = radius
+	globe_alignment = globe_alignment_target()
 	add_child(places)
 	places.build(land,relief,font,cities)
 	add_child(road_view)
@@ -212,7 +215,7 @@ func select_sky(mode:int) -> void:
 	move_camera()
 	update_help()
 
-func toggle_foot(allow_town_entry:bool=true,through_wheel:bool=false) -> void:
+func toggle_foot(through_wheel:bool=false) -> void:
 	stop_dive()
 	var previous := camera.transform
 	if not through_wheel: chart.set_mode(0)
@@ -220,7 +223,6 @@ func toggle_foot(allow_town_entry:bool=true,through_wheel:bool=false) -> void:
 	subject_height=.3
 	inspection_height=MapCamera.EYE_HEIGHT
 	view_inspection_height=inspection_height
-	town_entry_pending=false
 	foot_entry_pending=false
 	queued_close_height=MapCamera.EYE_HEIGHT
 	exit_pending=false
@@ -231,24 +233,16 @@ func toggle_foot(allow_town_entry:bool=true,through_wheel:bool=false) -> void:
 		elevation = flight_elevation if through_wheel else .55
 		radius = 4. if through_wheel else 48.
 	else:
-		var place_index:int = places.nearest(target)
-		if allow_town_entry and places.distance_to_place(target,place_index)<=22.:
-			walking_into_town = true
-			visit_requested.emit(place_index)
-			walking_into_town = false
-			return
-		# An aerial focus can land on a roof. Start the walker outside its walls.
-		var tile = tiles.get(tile_at(target))
-		if tile!=null and tile[0].blocks_walker(target.x,target.y):
-			var road:Vector3 = tile[0].anchors.get("road",Vector3.INF)
-			if road.is_finite(): target=Vector2(road.x,road.z)
-		center = target
+		# Wheel descent ends at the surface actually under the camera. A distant
+		# pan destination or a building's predefined road anchor can be far away.
+		if through_wheel: target=center
+		center=target
 		on_foot = true
 		sailing = land.habitat_at(target.x,target.y)=="water" and not is_finite(bridge_height(target))
 		if sailing:
 			if not boat.mesh: build_boat()
 			boat.show()
-		flight_elevation=elevation
+		flight_elevation=clampf(asin(clampf(previous.basis.z.y,-1.,1.)),MapCamera.ORBIT_PITCH_MIN,MapCamera.ORBIT_PITCH_MAX) if chart.mode==0 else orbit_pitch()
 		elevation = -.07
 		radius = 2.
 		view_radius = radius
@@ -347,7 +341,6 @@ func look_at_site(spot:Vector2,range_m:float,yaw:float,pitch:float) -> void:
 	view_inspection_height=MapCamera.EYE_HEIGHT
 	camera_blend=0.
 	exit_pending=false
-	town_entry_pending=false
 	foot_entry_pending=false
 	queued_close_height=MapCamera.EYE_HEIGHT
 	subject_height=1.3
@@ -395,6 +388,44 @@ func build_boat() -> void:
 func tile_at(point:Vector2) -> Vector2i:
 	return Vector2i((point/CELL).round())
 
+func rebase(point:Vector2,routes:Array) -> void:
+	var old_grid:Vector2i=land.grid_offset
+	land.setup(land.relief,point,seed_value)
+	var cells:Vector2i=land.grid_offset-old_grid
+	var shift:=Vector2(cells)*CELL
+	var offset:=Vector3(shift.x,0.,shift.y)
+	target-=shift
+	center-=shift
+	camera_from.origin-=offset
+	camera.position-=offset
+	boat.position-=offset
+	# Keep every visible patch in place while its local collision coordinates
+	# and procedural detail are loaded in the new frame.
+	for key:Vector2i in previous_tiles.keys(): release_previous_tile(key)
+	for key:Vector2i in tiles:
+		for layer:Node3D in tiles[key]: layer.position-=offset
+		previous_tiles[key-cells]=tiles[key]
+	tiles.clear()
+	clear_tiles()
+	places.hide()
+	places.queue_free()
+	places=Places.new()
+	add_child(places)
+	places.build(land,land.relief,place_font,city_list)
+	road_view.hide()
+	road_view.queue_free()
+	road_view=RoadView.new()
+	add_child(road_view)
+	road_view.setup(land,places,routes)
+	first_tile_update=true
+	rebase_pending=false
+
+func release_previous_tile(key:Vector2i)->void:
+	for layer:Node3D in previous_tiles[key]:
+		layer.hide()
+		layer.queue_free()
+	previous_tiles.erase(key)
+
 func clear_tiles() -> void:
 	for key:Vector2i in tiles.keys(): remove_tile(key)
 	discard_tile_build()
@@ -440,6 +471,8 @@ func update_tiles() -> void:
 		last_cell = cell
 		detail_active = show_detail
 		pending.clear()
+		for key:Vector2i in previous_tiles.keys():
+			if not show_detail or not tile_in_range(key,cell): release_previous_tile(key)
 		for key:Vector2i in tiles.keys():
 			if not show_detail or not tile_in_range(key,cell): remove_tile(key)
 		if not show_detail or not tile_in_range(building_cell,cell): discard_tile_build()
@@ -479,6 +512,7 @@ func update_tiles() -> void:
 	settlement.show()
 	ecology.show()
 	tiles[key] = [settlement,ecology,life]
+	if previous_tiles.has(key): release_previous_tile(key)
 	building_settlement = null
 	building_ecology = null
 	building_cell = UNLOADED_TILE
@@ -494,17 +528,11 @@ func move_target(dest:Vector2) -> void:
 		return
 	if on_foot:
 		var tile = tiles.get(tile_at(dest))
-		if tile != null and tile[0].blocks_walker(dest.x,dest.y): return
+		if tile != null and tile[0].blocks_walker(dest.x,dest.y) and not tile[0].blocks_walker(target.x,target.y): return
 		var water:bool=land.habitat_at(dest.x,dest.y)=="water"
 		if sailing and not water: return
 		if not sailing and water and not is_finite(bridge_height(dest)): return
 	target = dest
-	if on_foot and not sailing:
-		var index:int = places.nearest(dest)
-		if places.distance_to_place(dest,index)<=22. and places.distance_to_place(center,index)>22.:
-			walking_into_town = true
-			visit_requested.emit(index)
-			walking_into_town = false
 
 func bridge_height(point:Vector2,include_roads:bool=false)->float:
 	var deck:float=road_view.surface_height(point) if include_roads else road_view.deck_height(point)
@@ -519,7 +547,13 @@ func bridge_height(point:Vector2,include_roads:bool=false)->float:
 
 func orbit_pitch()->float:
 	if diving: return dive_pitch
-	return lerpf(elevation,1.57075,smoothstep(85000.,MapCamera.MAX_ALTITUDE,view_radius)) if overhead_view else elevation
+	return lerpf(elevation,1.57075,globe_alignment)
+
+func orbit_heading()->float:
+	return lerp_angle(heading,0.,globe_alignment)
+
+func globe_alignment_target()->float:
+	return smoothstep(85000.,MapCamera.MAX_ALTITUDE*.88,view_radius) if overhead_view else 0.
 
 func toggle_dive()->void:
 	if diving: stop_dive()
@@ -531,7 +565,6 @@ func start_dive()->void:
 	observed=null
 	subject_height=.3
 	exit_pending=false
-	town_entry_pending=false
 	foot_entry_pending=false
 	dive_start_pitch=orbit_pitch()
 	dive_pitch=dive_start_pitch
@@ -543,6 +576,8 @@ func start_dive()->void:
 func stop_dive()->void:
 	if not diving: return
 	diving=false
+	heading=orbit_heading()
+	globe_alignment=0.
 	overhead_view=false
 	elevation=dive_pitch
 	radius=view_radius
@@ -563,7 +598,7 @@ func descend(dt:float)->void:
 	view_radius=radius
 	if dive_height<=DIVE_FINISH_HEIGHT and can_land_from_zoom():
 		stop_dive()
-		toggle_foot(false,true)
+		toggle_foot(true)
 
 func camera_altitude()->float:
 	if on_foot: return view_inspection_height
@@ -575,9 +610,10 @@ func move_camera() -> void:
 	var ground_height:float = land.drawn_height_at(center.x,center.y) if inspecting else land.height_at(center.x,center.y)
 	if on_foot and not sailing: ground_height=maxf(ground_height,bridge_height(center,true))
 	var aim := Vector3(center.x,ground_height+subject_height,center.y)
-	var back := Vector3(sin(heading),0,cos(heading))
+	var bearing:=orbit_heading()
+	var back := Vector3(sin(bearing),0,cos(bearing))
 	camera.near = clampf(view_radius*.00006,.07,75.)
-	camera.far = maxf(12000.,view_radius*9.)
+	camera.far = maxf(Land.SKYLINE_RANGE*1.3,view_radius*9.)
 	if on_foot:
 		camera.near = clampf(view_inspection_height*.12,.001,.07)
 		camera.position = Vector3(center.x,ground_height+view_inspection_height,center.y)
@@ -622,13 +658,13 @@ func surface_hit(pixel:Vector2) -> Variant:
 		dist = dist*1.45+camera.near
 	return null
 
-func zoom(inward:bool, pixel:Vector2,through_input:bool=false) -> void:
+func zoom(inward:bool, _pixel:Vector2,through_input:bool=false) -> void:
 	stop_dive()
 	if on_foot:
 		if inward or inspection_height<MapCamera.EYE_HEIGHT:
 			inspection_height=MapCamera.step_height(inspection_height,inward)
 			update_help()
-		else: toggle_foot(true,true)
+		else: toggle_foot(true)
 		return
 	if foot_entry_pending:
 		if inward or queued_close_height<MapCamera.EYE_HEIGHT:
@@ -637,33 +673,18 @@ func zoom(inward:bool, pixel:Vector2,through_input:bool=false) -> void:
 		foot_entry_pending=false
 	if inward:
 		exit_pending=false
-		if radius < 1200.:
-			var index:int = places.nearest(target)
-			if index>=0 and places.distance_to_place(target,index)<=140.:
-				town_entry_pending=through_input and view_radius>1400.
-				if not town_entry_pending: enter_town_during_zoom(index)
-				return
 		if radius <= 4.1:
 			foot_entry_pending=through_input and not can_land_from_zoom()
-			if not foot_entry_pending: toggle_foot(true,true)
+			if not foot_entry_pending: toggle_foot(true)
 			return
-		if chart.mode==0 and pixel.distance_to(get_viewport().get_visible_rect().size*.5)>8.:
-			var hit = surface_hit(pixel)
-			if hit != null and center.distance_to(hit)<view_radius*2.: move_target(target.lerp(hit,.23))
 		radius = maxf(4.,radius*MapCamera.STEP)
 	else:
-		town_entry_pending=false
+		if connects_to_globe: overhead_view=true
 		radius /= MapCamera.STEP
 		if radius >= exit_radius:
 			radius=exit_radius
-			if through_input and view_radius<exit_radius*.95: exit_pending=true
+			if through_input: exit_pending=true
 			else: closed.emit()
-
-func enter_town_during_zoom(index:int)->void:
-	town_entry_pending=false
-	zooming_into_town=true
-	visit_requested.emit(index)
-	zooming_into_town=false
 
 func can_land_from_zoom()->bool:
 	return view_radius<=5.3 and (city_list.is_empty() or tiles.has(tile_at(target)))
@@ -679,14 +700,17 @@ func _unhandled_input(event:InputEvent) -> void:
 		stop_dive()
 		if chart.mode>0: chart.drag(event.relative)
 		else:
-			heading -= event.relative.x*.005
+			heading = (heading if on_foot else orbit_heading())-event.relative.x*MapCamera.LOOK_SENSITIVITY
 			if not on_foot:
 				elevation=orbit_pitch()
+				globe_alignment=0.
 				overhead_view=false
-			elevation = clampf(elevation+event.relative.y*(-.004 if on_foot else .004),-1.25 if on_foot else .12,1.568)
+			var pitch_delta:float=event.relative.y*MapCamera.LOOK_SENSITIVITY
+			elevation = clampf(elevation-pitch_delta,-MapCamera.WALK_PITCH_LIMIT,MapCamera.WALK_PITCH_LIMIT) if on_foot else clampf(elevation+pitch_delta,MapCamera.ORBIT_PITCH_MIN,MapCamera.ORBIT_PITCH_MAX)
 	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT and (not on_foot or inspection_height<MapCamera.EYE_HEIGHT):
 		var span:=view_inspection_height if on_foot else view_radius
-		move_target(target+Vector2(-event.relative.x,-event.relative.y).rotated(-heading)*span*.0014)
+		var pan:=MapCamera.ground_drag(camera,event.relative,span)
+		move_target(target+Vector2(pan.x,pan.z))
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			zoom(event.button_index==MOUSE_BUTTON_WHEEL_UP,event.position,true)
@@ -711,7 +735,7 @@ func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, s
 	if motion.length_squared()>.01:
 		var speed := (4.2 if Input.is_physical_key_pressed(KEY_SHIFT) else 1.65) if on_foot else maxf(5.,view_radius*.65)
 		if on_foot: speed *= view_inspection_height/MapCamera.EYE_HEIGHT
-		move_target(target+motion.normalized().rotated(-heading)*dt*speed)
+		move_target(target+motion.normalized().rotated(-heading if on_foot else -orbit_heading())*dt*speed)
 	var weight := 1.-exp(-12.*dt)
 	if observed:
 		var animal=observed.get_ref()
@@ -727,24 +751,21 @@ func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, s
 	flight_weather.set_column(dt,local,maxf(0.,land.base_height(map_center)))
 	if diving: descend(dt)
 	else: view_radius = MapCamera.ease_distance(view_radius,radius,weight)
+	globe_alignment=lerpf(globe_alignment,globe_alignment_target(),weight)
 	view_inspection_height=MapCamera.ease_distance(view_inspection_height,inspection_height,weight)
 	if absf(view_inspection_height-inspection_height)<.00005: view_inspection_height=inspection_height
 	camera_blend=maxf(0.,camera_blend-dt*5.)
-	if exit_pending and view_radius>=exit_radius*.95:
+	if exit_pending and view_radius>=exit_radius*.998 and (not connects_to_globe or globe_alignment>=.998):
+		view_radius=exit_radius
+		move_camera()
 		exit_pending=false
 		closed.emit()
 		return
-	if town_entry_pending and view_radius<=1400.:
-		var index:int=places.nearest(target)
-		if index>=0 and places.distance_to_place(target,index)<=140.:
-			enter_town_during_zoom(index)
-			return
-		town_entry_pending=false
 	if foot_entry_pending and can_land_from_zoom():
 		var close_height:=queued_close_height
-		toggle_foot(true,true)
+		toggle_foot(true)
 		if on_foot: inspection_height=close_height
-	if not city_list.is_empty() and not on_foot and view_radius<1200. and target.length_squared()>32768.*32768. and not rebase_pending:
+	if not city_list.is_empty() and view_radius<1200. and center.length_squared()>32768.*32768. and not rebase_pending:
 		rebase_pending=true
 		rebase_requested.emit()
 	var heavens := local if local.has("sun_dir") else Almanac.sample(season*6*Almanac.TERM_HOURS+hour,34.0,103.0)
@@ -755,7 +776,7 @@ func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, s
 	effects.present(dt,local,camera,0. if on_foot else altitude)
 	flight_weather.present(dt,camera,altitude,land.projected_origin,center,heavens,effects.wind,effects.flash)
 	local["surface_wind"] = effects.wind
-	road_view.update_view(center,view_radius)
+	road_view.update_view(center,view_radius,local)
 	land.set_conditions(season,local)
 	update_tiles()
 	places.update_view(center,view_radius,not diving)
@@ -763,10 +784,11 @@ func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, s
 		tile[1].present(dt,season,hour,local)
 		tile[2].present(dt,season,hour,local)
 	sun.shadow_enabled = view_radius < 450.
+	sun.shadow_opacity = 1.-.60*smoothstep(.45,.96,local.cloud)
 	Almanac.illuminate(atmosphere,sun,heavens,local.cloud,effects.flash,effects.bolt_azimuth)
 	Almanac.set_sky_position(atmosphere,altitude)
 	var above_weather:=smoothstep(600.,12500.,altitude)
-	var ground_haze:float = (.000035+.000052*local.humidity)*(1.-above_weather)
+	var ground_haze:float = (.000009+.000042*pow(float(local.humidity),2.))*(1.-above_weather)
 	var local_extinction:float = .000008+.00019*local.fog+.00010*local.precip+ground_haze
 	var aerial_extinction:float = (.018+.074*local.fog+.035*local.precip)/maxf(altitude,1.)
 	atmosphere.fog_density=lerpf(local_extinction,aerial_extinction,above_weather)

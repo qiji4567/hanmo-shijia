@@ -114,7 +114,7 @@ func test_outer_resident() -> void:
 	for i in book.roster.item_count:
 		var id:int = book.roster.get_item_metadata(i)
 		var person:Dictionary = town.townsfolk.resident_state(id)
-		if id>=town.townsfolk.core_count and person.status!="休息" and absf(person.position.z)>2000.:
+		if id>=town.townsfolk.core_count and person.job_id>0 and person.status!="休息" and absf(person.position.z)>2000.:
 			book.roster.select(i)
 			book.roster.item_selected.emit(i)
 			selected=id
@@ -149,6 +149,35 @@ func test_town_edges() -> void:
 		var displacement := Vector3(corner.x-town.target.x,0.,corner.y-town.target.z)
 		town.translate_target(displacement)
 		check(atlas.district==town and town.local_point().distance_to(corner)<.05, "Both northern corners must stay playable past the old ±2 km edge")
+
+func test_resident_demographics() -> void:
+	var folk=town.townsfolk
+	var demographics:={}
+	var personalities:={}
+	var examples:={}
+	for i in folk.population_size():
+		var p:Dictionary=folk.resident_profile(i)
+		demographics[Vector2i(p.age,p.variant)]=true
+		personalities[p.personality]=true
+		if p.age in [1,17,100]: examples[Vector2i(p.age,p.variant)]=i
+	check(demographics.size()==200,"Luoyang should have both sexes at each age from 1 to 100")
+	check(personalities.size()>30,"Independent temperament and interests should give the register varied personalities")
+	if not check(examples.size()==6,"Sample residents at ages 1, 17 and 100 must be present"): return
+	book.open_book()
+	for pair:Vector2i in examples:
+		var i:int=examples[pair]
+		var resident:Dictionary=folk.resident_state(i)
+		check(resident.job_id==0 and resident.personality==folk.resident_profile(i).personality,"Young and very old residents have a daily life with stable personalities instead of scheduled jobs")
+		check(resident.age>=18 or resident.relation in ["幼年","未成年"],"Minors cannot be listed as married or single adults")
+		book.open_person(i)
+		check(book.person_portrait.is_visible_in_tree(),"The photo entry is available for every selected person")
+		book.show_portrait()
+		var photo:=book.portrait_image.texture as AtlasTexture
+		if check(photo!=null,"The photo dialog should load the exact age plate"):
+			check(photo.atlas.resource_path.ends_with("age_%03d.jpg"%pair.x) and is_equal_approx(photo.region.position.x,photo.region.size.x*pair.y),
+				"The photo selection must match the resident's exact age and sex")
+		book.portrait_dialog.hide()
+	book.hide()
 
 func test_street_leisure() -> void:
 	var leisure=town.leisure
@@ -208,6 +237,7 @@ func run() -> void:
 	if not failed: test_venues_and_route()
 	if not failed: test_outer_resident()
 	if not failed: test_street_leisure()
+	if not failed: test_resident_demographics()
 	if not failed: test_town_edges()
 	if not failed:
 		press(town,"返回全国")
@@ -218,5 +248,5 @@ func run() -> void:
 		for field in ["name","identity","role","job_id","home","workplace","home_position"]:
 			check(again[field]==identity[field],"Returning to the city changed the resident's "+field)
 	if not failed:
-		print("PASS Luoyang register, street directions, outer households, 100000th job, proximity dialogue, city extents, modal keys and stable return")
+		print("PASS Luoyang register, 200 age/sex combinations, portraits, street directions, households, jobs, dialogue, city extents and stable return")
 	quit(1 if failed else 0)

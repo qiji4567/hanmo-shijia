@@ -3,6 +3,8 @@ extends ColorRect
 const Jobs = preload("res://atlas/city_jobs.gd")
 const StreetMap = preload("res://atlas/city_street_map.gd")
 const PAGE := 24
+const PORTRAIT_PATH := "res://art/tang_portraits/age_%03d.jpg"
+const QIN_PORTRAIT := "res://art/luoyang_qin_alan.png"
 const SERVICES := {
 	"market":"粮食、器用和布帛在这里装卸、称量、成交。",
 	"workshop":"各家工匠在临街作坊加工器用，门前可以看见当班的人。",
@@ -31,6 +33,12 @@ var person_info:=Label.new()
 var person_action:Button
 var person_job:Button
 var person_kin:Button
+var person_portrait:Button
+var portrait_dialog:AcceptDialog
+var portrait_image:TextureRect
+var portrait_caption:Label
+var portrait_original:Button
+var showing_original:=false
 var person_page:=Label.new()
 var previous:Button
 var following:Button
@@ -123,7 +131,7 @@ func setup(district,font:Font)->void:
 	action(venue_buttons,"步行引路",guide_venue)
 	var people:=page("居民名册")
 	var filter_row:=row(people)
-	search_name.placeholder_text="姓名、行当、地点、未娶、孩童…"
+	search_name.placeholder_text="姓名、年龄、行当、性情…"
 	search_name.clear_button_enabled=true
 	search_name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	filter_row.add_child(search_name)
@@ -142,6 +150,7 @@ func setup(district,font:Font)->void:
 	person_action=action(people_buttons,"看此人当下在做什么",watch_person)
 	person_job=action(people_buttons,"查此人岗位",func():show_job(town.townsfolk.resident_state(selected_person).job_id); tabs.current_tab=2)
 	person_kin=action(people_buttons,"查看亲人",func():open_person(town.townsfolk.resident_state(selected_person).kin))
+	person_portrait=action(people_buttons,"看照片",show_portrait)
 	var jobs:=page("百业岗位")
 	var intro:=Label.new()
 	intro.text="全剧本岗位簿　·　%d 个基础行当，%d 种岗位配置"%[Jobs.TRADES.size(),Jobs.TOTAL]
@@ -185,7 +194,10 @@ func open_book()->void:
 func _input(event:InputEvent)->void:
 	if is_visible_in_tree() and event is InputEventKey and event.keycode==KEY_ESCAPE and event.pressed:
 		get_viewport().set_input_as_handled()
-		hide()
+		if portrait_dialog and portrait_dialog.visible:
+			portrait_dialog.hide()
+		else:
+			hide()
 
 func select_venue(index:int)->void:
 	if index<0 or index>=town.city_layout.sites.size(): return
@@ -235,12 +247,20 @@ func search_roster(value:String)->void:
 	query=value.strip_edges()
 	matches.clear()
 	if not query.is_empty():
+		var age_term:=query.trim_suffix("岁").strip_edges()
+		var age_query:=query.ends_with("岁") and age_term.is_valid_int()
 		for i in town.townsfolk.population_size():
 			var p:=listing(i)
-			var age:String="孩童" if p.age<15 else ("老人" if p.age>=60 else "成人")
+			if age_query:
+				if p.age==int(age_term): matches.append(i)
+				continue
+			var life:String=p.stage_of_life
+			var child:=" 未成年" if p.age<18 else ""
 			var single:=" 单身" if p.relation in ["未娶","未嫁","独居","丧偶","守寡"] else ""
 			var official:=" 官员" if p.role in ["郡守","县令","州牧","京县令","乡啬夫"] else ""
-			if query in ("%s %s %s %s %s %s%s%s"%[p.name,p.role,p.workplace,p.sex,p.relation,age,single,official]) or query==str(i+1):
+			var person_text:="%s %s %s %s %d岁 %s %s %s%s%s%s"%[
+				p.name,p.role,p.workplace,p.sex,p.age,p.relation,life,p.personality,child,single,official]
+			if query in person_text or query==str(i+1):
 				matches.append(i)
 	current_page=0
 	refresh_roster()
@@ -285,13 +305,71 @@ func select_person(index:int)->void:
 	update_person(person)
 
 func update_person(p:Dictionary)->void:
-	person_info.text="%s　%s · %d 岁 · %s\n%s　｜　%s\n%s　·　住处 %s"%[
-		p.name,p.sex,p.age,p.relation,p.role,p.action,p.workplace,p.home]
+	person_info.text="%s　%s · %d 岁 · %s\n%s　｜　%s\n%s　·　住处 %s\n性情　%s"%[
+		p.name,p.sex,p.age,p.relation,p.role,p.action,p.workplace,p.home,p.personality]
 	if p.job_id>0: person_info.text+="\n%s　｜　%s　·　%d / %d 批"%[p.status,p.shift,p.quantity,p.target]
 	else: person_info.text+="\n%s　｜　出门时段 %s"%[p.status,p.shift]
 	person_job.visible=p.job_id>0
 	person_kin.visible=p.kin>=0
 	person_action.text="查看住处" if p.status=="休息" else "到现场看此人"
+
+func show_portrait()->void:
+	if not person_portrait.is_visible_in_tree(): return
+	var person:Dictionary=town.townsfolk.resident_state(selected_person)
+	if person.is_empty(): return
+	if not portrait_dialog:
+		portrait_dialog=AcceptDialog.new()
+		portrait_dialog.ok_button_text="返回名册"
+		portrait_dialog.theme=theme
+		portrait_dialog.transient=true
+		portrait_dialog.exclusive=true
+		add_child(portrait_dialog)
+		var column:=VBoxContainer.new()
+		column.add_theme_constant_override("separation",8)
+		portrait_dialog.add_child(column)
+		portrait_image=TextureRect.new()
+		portrait_image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+		portrait_image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		column.add_child(portrait_image)
+		portrait_caption=Label.new()
+		portrait_caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		portrait_caption.add_theme_font_size_override("font_size",14)
+		column.add_child(portrait_caption)
+		portrait_original=portrait_dialog.add_button("专属立绘",true,"original")
+		portrait_dialog.custom_action.connect(func(_id:StringName):
+			showing_original=not showing_original
+			update_portrait(town.townsfolk.resident_state(selected_person)))
+	showing_original=false
+	update_portrait(person)
+	portrait_dialog.size=Vector2i.ZERO
+	portrait_dialog.popup_centered()
+
+func update_portrait(person:Dictionary)->void:
+	var special:bool=town.town_name=="洛阳" and person.name=="秦阿兰" and person.facility_id=="music"
+	portrait_original.visible=special and ResourceLoader.exists(QIN_PORTRAIT)
+	portrait_original.text="同龄参考照" if showing_original else "专属立绘"
+	portrait_dialog.title="%s · %s · %d 岁"%[person.name,person.sex,person.age]
+	var photo:Texture2D
+	if showing_original and portrait_original.visible:
+		photo=load(QIN_PORTRAIT)
+		portrait_caption.text="秦阿兰专属立绘 · 洛阳乐坊"
+	else:
+		var path:=PORTRAIT_PATH%person.age
+		if ResourceLoader.exists(path):
+			var plate:Texture2D=load(path)
+			if plate:
+				var half:=plate.get_width()*.5
+				var tile:=AtlasTexture.new()
+				tile.atlas=plate
+				tile.region=Rect2(half*person.variant,0.,half,plate.get_height())
+				tile.filter_clip=true
+				photo=tile
+		portrait_caption.text="AI 生成的唐风参考照 · %s · %d 岁"%[person.sex,person.age] if photo else "同龄参考照暂未收录"
+	portrait_image.texture=photo
+	var viewport_size:=get_viewport_rect().size
+	var ratio:=float(photo.get_width())/photo.get_height() if photo else .889
+	var height:=minf(620.,minf(viewport_size.y*.74,viewport_size.x*.82/ratio))
+	portrait_image.custom_minimum_size=Vector2(height*ratio,height)
 
 func watch_person()->void:
 	hide()

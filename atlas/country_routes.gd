@@ -85,10 +85,12 @@ func _gate(rank:int,delta:Vector2) -> Vector2:
 	var key := ("east" if delta.x>0. else "west") if absf(delta.x)>absf(delta.y) else ("south" if delta.y>0. else "north")
 	return Layout.landmarks(rank).gates[key]
 
-func update_view(center:Vector2,radius:float) -> void:
+func update_view(center:Vector2,radius:float,weather:Dictionary={}) -> void:
 	if links.is_empty(): return
 	ink.set_shader_parameter("tangent_origin",center)
 	ink.set_shader_parameter("view_distance",radius)
+	ink.set_shader_parameter("snow",weather.get("snow",0.))
+	ink.set_shader_parameter("wet",weather.get("wetness",0.))
 	var scale := maxf(1.35,radius)
 	var level := pow(1.65,floorf(log(scale)/log(1.65)))
 	var next_stride := maxf(1.25,level*.060)

@@ -5,9 +5,11 @@ const W := 421
 const H := 241
 const STEP := 0.4
 const METRES_PER_UNIT := 620.0
+const DEM_WIDTH := 3601
+const DEM_HEIGHT := 2401
+static var regional_heights := PackedByteArray()
 
 var hydro: PackedByteArray
-var source_heights: PackedByteArray
 var world_heights: PackedByteArray
 var heights := PackedFloat32Array()
 var noise := FastNoiseLite.new()
@@ -17,7 +19,23 @@ func idx(x: float, z: float) -> int:
 	return clampi(roundi(z / STEP + 120), 0, H-1) * W + clampi(roundi(x / STEP + 210), 0, W-1)
 
 func metres_at(x: float, z: float) -> float:
-	return maxf(0,source_heights.decode_s16(2*idx(x,z)))
+	return maxf(0.,signed_metres(x,z))
+
+func signed_metres(x:float,z:float) -> float:
+	if absf(x)>=84. or absf(z)>=48.:
+		return world_metres(x,z)
+	# ETOPO1 has grid nodes at whole arc minutes and row zero at 54° north.
+	var u := (x/2.8+30.)*60.
+	var v := (z/2.4+20.)*60.
+	var col := clampi(floori(u),0,DEM_WIDTH-2)
+	var row := clampi(floori(v),0,DEM_HEIGHT-2)
+	var north := 2*(row*DEM_WIDTH+col)
+	var south := north+2*DEM_WIDTH
+	var a := lerpf(regional_heights.decode_s16(north),regional_heights.decode_s16(north+2),u-col)
+	var b := lerpf(regional_heights.decode_s16(south),regional_heights.decode_s16(south+2),u-col)
+	var regional := lerpf(a,b,v-row)
+	var edge := maxf(smoothstep(82.4,84.,absf(x)),smoothstep(46.4,48.,absf(z)))
+	return lerpf(regional,world_metres(x,z),edge) if edge>0. else regional
 
 func elevation(x: float, z: float) -> float:
 	# Interpolate on the same diagonal as the terrain triangles.
@@ -63,8 +81,11 @@ func level_lakes() -> void:
 
 func build(map_seed: int) -> ArrayMesh:
 	hydro = FileAccess.get_file_as_bytes("res://atlas/hydro.bin")
-	source_heights = FileAccess.get_file_as_bytes("res://atlas/elevation_i16.bin")
-	assert(source_heights.size() == W*H*2 and hydro.size() == W*H)
+	if regional_heights.is_empty():
+		var packed := FileAccess.get_file_as_bytes("res://atlas/regional_relief_1m.bin")
+		regional_heights = packed.decompress(DEM_WIDTH*DEM_HEIGHT*2,FileAccess.COMPRESSION_DEFLATE)
+	world_heights=FileAccess.get_file_as_bytes("res://atlas/world_heights_i16.bin")
+	assert(regional_heights.size()==DEM_WIDTH*DEM_HEIGHT*2 and world_heights.size()==1080*540*2 and hydro.size()==W*H)
 	noise.seed=map_seed
 	noise.frequency=.12
 	noise.fractal_octaves=3
@@ -78,9 +99,9 @@ func build(map_seed: int) -> ArrayMesh:
 	bands.resize(W*H)
 	indices.resize((W-1)*(H-1)*6)
 	for k in W*H:
-		var metre := source_heights.decode_s16(2*k)
 		var x := (k%W-210)*STEP
 		var z := (floori(k/float(W))-120)*STEP
+		var metre := signed_metres(x,z)
 		var n := noise.get_noise_2d(x,z)
 		# The seed adds small ridge variation without displacing major landforms.
 		var ridge := smoothstep(250.,3300.,metre)
@@ -141,8 +162,6 @@ func world_metres(x:float,z:float)->float:
 	return lerpf(south_h,north_h,v-floorf(v))
 
 func add_surroundings(mesh:ArrayMesh,edge_normals:PackedVector3Array)->void:
-	world_heights=FileAccess.get_file_as_bytes("res://atlas/world_heights_i16.bin")
-	assert(world_heights.size()==1080*540*2)
 	# Every vertex of the playable border is shared geometrically with the
 	# first ring. Spacing grows towards the horizon, where detail is subpixel.
 	var border:=PackedInt32Array()

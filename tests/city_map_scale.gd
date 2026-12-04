@@ -58,14 +58,16 @@ func run() -> void:
 		countryside.sailing = false
 		visits.clear()
 		countryside.move_target(origin+gates[name]+outwards*18.)
-		check(visits == [0], "Walking up to the distant "+name+" gate must enter the town")
+		check(visits.is_empty() and countryside.target.distance_to(origin+gates[name]+outwards*18.)<.01, "Walking up to the "+name+" gate must retain the countryside and position")
 		countryside.on_foot = false
 		countryside.target = origin+gates[name]-outwards*80.
 		countryside.center = countryside.target
 		countryside.radius = 900.
 		visits.clear()
 		countryside.zoom(true,root.get_visible_rect().size*.5)
-		check(visits == [0], "Zooming into outer quarters at "+name+" gate must load the district")
+		check(visits.is_empty(), "Inspecting the "+name+" gate must retain the countryside")
+		countryside.enter_place()
+		check(visits==[0], "Explicit town entry must work at the "+name+" gate")
 		visits.clear()
 		countryside.toggle_foot(false)
 		countryside.move_target(countryside.target+outwards*1.)

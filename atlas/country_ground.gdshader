@@ -32,15 +32,10 @@ void vertex(){
 }
 
 float hash2(vec2 p){
-	vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
-	q+=dot(q,q.yzx+33.33);
-	return fract((q.x+q.y)*q.z);
+	return terrain_grain_hash(p);
 }
 float value_noise(vec2 p){
-	vec2 i=floor(p), f=fract(p);
-	f=f*f*(3.-2.*f);
-	return mix(mix(hash2(i),hash2(i+vec2(1,0)),f.x),
-		mix(hash2(i+vec2(0,1)),hash2(i+1.),f.x),f.y);
+	return terrain_noise(p);
 }
 
 vec4 cubic_weights(float t){
@@ -206,10 +201,11 @@ void fragment(){
 			vec2 precise=eye_offset+mod(eye_ground,8.);
 			float pebbles=smoothstep(.52,.70,value_noise(precise/.075))*rock;
 			float micro_gravel=terrain_granules(precise,footprint)*mix(.64,1.,bare);
+			float sand=mineral_grain(precise,footprint)*bare;
 			earth*=1.+(fleck-.46)*fine*.32;
 			earth=mix(earth,vec3(.25,.239,.218),pebbles*fine*.29);
-			earth*=1.+micro_gravel*.33;
-			detail_bump=(fleck*.002+pebbles*.004)*fine+micro_gravel*.00063;
+			earth*=1.+micro_gravel*.33+vec3(.24,.29,.35)*sand;
+			detail_bump=(fleck*.002+pebbles*.004)*fine+micro_gravel*.00063+sand*.00013;
 		}
 		float broad_bump=smoothstep(.00025,.003,footprint)*(luma*.038+soil_light*.017+tufts*.038);
 		NORMAL=terrain_bump(NORMAL,VERTEX,(broad_bump*close+detail_bump)*(1.-water));
@@ -225,9 +221,17 @@ void fragment(){
 	vec2 mesh_slope=terrain_normal.xz/max(.28,terrain_normal.y);
 	vec2 grade=hillshade_slope(mesh_slope,geo_uv,world_xz,max(rock,smoothstep(.04,.23,length(mesh_slope))),footprint);
 	NORMAL=aerial_land_normal(NORMAL,VIEW_MATRIX,grade,ground_pos.xz-tangent_origin,footprint);
-	float fallen_snow=aerial_snow_cover(snow*(.75+.25*meadow),ground_pos.y,footprint);
+	float fallen_snow=aerial_snow_cover(snow,ground_pos.y,footprint);
 	fallen_snow*=mix(1.,.70+.30*image_ice,aerial_ice);
-	earth=coat_and_shade(earth,satellite,grade,max(fallen_snow,alpine),footprint);
+	vec3 pack=terrain_snow(eye_offset+mod(eye_ground,256.),footprint,max(fallen_snow,alpine),
+		(1.-water)*(1.-.85*smoothstep(.34,1.15,length(grade))));
+	float distant_snow=smoothstep(.15,4.,footprint);
+	earth=mix(mix(earth,snow_reflectance(pack.z),pack.x),
+		coat_and_shade(earth,satellite,grade,pack.x,footprint),distant_snow);
+	if(pack.x>.001 && footprint<2.2){
+		vec3 snow_normal=normalize((VIEW_MATRIX*vec4(terrain_normal,0.)).xyz);
+		NORMAL=normalize(mix(NORMAL,terrain_bump(snow_normal,VERTEX,pack.y),pack.x));
+	}
 	vec3 surface=earth;
 	if(water>.001){
 		float drift=value_noise(p*.08)*4.+value_noise(p*.25)*1.7;
@@ -245,6 +249,6 @@ void fragment(){
 	// Palette constants describe linear reflectance. Compatibility lights and
 	// writes its colour in sRGB; convert once after blending the materials.
 	ALBEDO=OUTPUT_IS_SRGB ? pow(max(surface,vec3(0.)),vec3(.55))*.90 : surface;
-	ROUGHNESS=mix(.94-.13*wet,.16+.18*water_rain,water);
+	ROUGHNESS=mix(mix(.94-.13*wet,.90,pack.x),.16+.18*water_rain,water);
 	SPECULAR=mix(.13,.36,water);
 }

@@ -3,7 +3,7 @@ extends Node3D
 const Weather = preload("res://atlas/world_weather.gd")
 const Synthesis = preload("res://atlas/weather_synthesis.gd")
 const SPEED_OF_SOUND := 343.
-const DROP_COUNTS := [160,160,420,800,420]
+const DROP_COUNTS := [160,160,420,800,760]
 static var sound_enabled := true
 
 var rain := CPUParticles3D.new()
@@ -23,6 +23,8 @@ var thunder_at := INF
 var strike_distance := 0.
 var rng := RandomNumberGenerator.new()
 var precipitation := 0
+var roofs:Array[Dictionary]=[]
+var last_roof_check:=Vector3.INF
 
 func _ready() -> void:
 	drop_material.shader = preload("res://atlas/precipitation.gdshader")
@@ -71,7 +73,7 @@ func present(dt:float, local:Dictionary, camera:Camera3D, view_range:float) -> v
 	wind = base*(.87+.23*gust + strength*.57*gust)
 	wind += base.orthogonal()*(.06+.09*strength)*sin(clock*.89)
 	var close := 1.-smoothstep(15.,175.,view_range)
-	update_rain(camera,close,kind,rate)
+	update_rain(camera,close,kind,rate,local.get("daylight",1.))
 	update_strikes(camera,close,strength if kind==2 else 0.)
 	if not sound_enabled or not is_visible_in_tree(): return
 	var wet := rate if kind==2 else 0.
@@ -92,28 +94,58 @@ func mix_loop(channel:AudioStreamPlayer, name:String, gain:float, dt:float, pitc
 	channel.volume_db = linear_to_db(maxf(.0001,level))
 	if gain<=.002 and level<=.001: channel.stop()
 
-func update_rain(camera:Camera3D, close:float, kind:int, rate:float) -> void:
+func update_rain(camera:Camera3D, close:float, kind:int, rate:float, daylight:float) -> void:
 	var profile := 0
 	if kind==4: profile = 4
 	elif kind==2: profile = 1 if rate<.24 else (3 if rate>.62 else 2)
+	var snow := profile==4
+	# Start flakes inside the frustum even on the first frame of a snow shower.
+	# Their world-space trajectories persist when the observer turns or walks.
+	rain.global_position = camera.global_position-camera.global_basis.z*4.+Vector3.UP*(1.9 if snow else 5.2)
+	rain.direction = Vector3(wind.x*(.37 if snow else .083),-1.,wind.y*(.37 if snow else .083)).normalized()
 	if profile!=precipitation:
 		precipitation = profile
-		var snow := profile==4
 		rain.amount = DROP_COUNTS[profile]
-		drops.size = [Vector2.ZERO,Vector2(.008,.094),Vector2(.011,.205),Vector2(.017,.31),Vector2(.032,.034)][profile]
-		rain.gravity = Vector3(0.,-1.5 if snow else -12.,0.)
-		var speed := float([1.,2.7,5.4,7.5,1.1][profile])
+		rain.emission_box_extents = Vector3(7.,3.2,7.) if snow else Vector3(8.,2.8,9.)
+		rain.lifetime = 4. if snow else 2.2
+		rain.preprocess = 1.1 if snow else 0.
+		rain.spread = 12. if snow else 5.
+		drops.size = [Vector2.ZERO,Vector2(.008,.094),Vector2(.011,.205),Vector2(.017,.31),Vector2(.027,.029)][profile]
+		rain.gravity = Vector3(0.,-.17 if snow else -12.,0.)
+		var speed := float([1.,2.7,5.4,7.5,1.5][profile])
 		rain.initial_velocity_min = speed*.76
 		rain.initial_velocity_max = speed*1.32
 		drop_material.set_shader_parameter("snow",snow)
 		if profile>0: rain.restart()
 	rain.emitting = profile>0 and close>.02
 	if not rain.emitting: return
+	if not roofs.is_empty() and camera.global_position.distance_squared_to(last_roof_check)>.36:
+		select_roof(camera.global_position)
 	var right := camera.global_basis.x
-	rain.global_position = camera.global_position+Vector3.UP*5.2-camera.global_basis.z*4.
-	rain.direction = Vector3(wind.x*.083,-1.,wind.y*.083).normalized()
 	drop_material.set_shader_parameter("lean",clampf(-wind.dot(Vector2(right.x,right.z))*.066,-1.3,1.3))
-	drop_material.set_shader_parameter("opacity",lerpf(.20,.73,rate)*sqrt(close))
+	drop_material.set_shader_parameter("daylight",daylight)
+	drop_material.set_shader_parameter("opacity",lerpf(.68 if snow else .20,.94 if snow else .73,rate)*sqrt(close))
+
+func select_roof(eye:Vector3)->void:
+	last_roof_check=eye
+	var closest:=10.
+	var shelter:Dictionary={}
+	for roof in roofs:
+		var center:Vector3=roof.center
+		if eye.y>center.y+float(roof.rise)+8.: continue
+		var offset:=Vector2(eye.x-center.x,eye.z-center.z)
+		var right:Vector2=roof.axis
+		var half_size:Vector2=roof.half
+		var edge:=(Vector2(offset.dot(right),offset.dot(right.orthogonal())).abs()-half_size)
+		var distance:=maxf(edge.x,edge.y)
+		if distance<closest:
+			closest=distance
+			shelter=roof
+	drop_material.set_shader_parameter("shelter_half",shelter.get("half",Vector2.ZERO))
+	if not shelter.is_empty():
+		drop_material.set_shader_parameter("shelter_center",shelter.center)
+		drop_material.set_shader_parameter("shelter_axis",shelter.axis)
+		drop_material.set_shader_parameter("shelter_rise",shelter.rise)
 
 func update_strikes(camera:Camera3D, close:float, strength:float) -> void:
 	if strength>.53 and close>.03:
