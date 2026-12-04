@@ -4,6 +4,7 @@ const Chapters = preload("res://atlas/ecosystem_chapters.gd")
 const Populations = preload("res://atlas/field_populations.gd")
 const Species = preload("res://atlas/field_species.gd")
 const Geography = preload("res://atlas/planet_geography.gd")
+const EcologySim = preload("res://atlas/ecosystem_sim.gd")
 var failed := false
 
 func check(ok:bool, reason:String) -> void:
@@ -22,7 +23,7 @@ func run() -> void:
 	for site in Chapters.SITES:
 		check(place_names.has(site.place), "Missing globe destination for "+site.name)
 		check(place_names[site.place].kind == "生境", "Globe place should remain a habitat destination: "+site.place)
-		check(site.species.size() >= 4, "Chapter needs a food-web slice: "+site.name)
+		check(site.species.size() >= 6, "Chapter cast should expand beyond the first slice: "+site.name)
 		for id in site.species:
 			check(Species.ENTRIES.has(id), "Missing observation entry for "+id)
 			check(Species.Fauna.ANIMALS.has(id), "Missing fauna profile for "+id)
@@ -31,9 +32,12 @@ func run() -> void:
 				"Chapter species needs food and group notes: "+id)
 			var biomes:Array = Populations.CHAPTER_BIOMES.get(id, [])
 			check(not biomes.is_empty(), "Chapter species needs biome tags: "+id)
+			check(Populations.RANGES.has(id) or id in ["deer", "boar"],
+				"Chapter species needs range: "+id)
 		var near:Dictionary = Chapters.site_near(site.position, 0.5)
 		check(near.get("id","") == site.id, "site_near failed for "+site.name)
-		var pool:Array = Populations.global_pool("非洲" if site.id=="serengeti" else "亚洲", "", site.position, biomes_for(site)[0])
+		var region := region_for(site)
+		var pool:Array = Populations.global_pool(region, "", site.position, biomes_for(site)[0])
 		var hit := false
 		for id in site.species:
 			if id in pool:
@@ -49,13 +53,49 @@ func run() -> void:
 	var ne := Chapters.site_by_place("东北虎豹林区")
 	check(not ne.is_empty() and "amur_tiger" in ne.species, "Northeast chapter should list Amur tiger")
 	var serengeti_pool := Populations.global_pool("非洲", "", Vector2(34.83, -2.33), "plain")
-	for id in ["buffalo", "lion", "hyena", "zebra", "wildebeest"]:
+	for id in ["buffalo", "lion", "hyena", "zebra", "wildebeest", "giraffe", "cheetah", "warthog", "vulture"]:
 		check(id in serengeti_pool, "Serengeti plain pool lacks "+id)
+	check_ecology_sim()
 	check_chapter_pool_rotation()
 	await check_kanha_stays_global()
 	if not failed:
-		print("PASS ten ecosystem chapters, globe places, observation notes and chapter fauna pools")
+		print("PASS ten ecosystem chapters, expanded casts, ecology sim and chapter fauna pools")
 	quit(int(failed))
+
+func region_for(site:Dictionary) -> String:
+	match str(site.id):
+		"serengeti":
+			return "非洲"
+		"kanha", "ne_tiger":
+			return "亚洲"
+		"yellowstone", "katmai", "monterey", "saguaro":
+			return "北美洲"
+		"barro", "pantanal":
+			return "南美洲"
+		"svalbard":
+			return "欧洲"
+	return "亚洲"
+
+func check_ecology_sim() -> void:
+	var wind_fail:Dictionary = EcologySim.simulate_waterside(11, true, false)
+	check(wind_fail.stage == "fail" or wind_fail.success == false, "Wind to prey should often abort the hunt")
+	check(float(wind_fail.energy_spent) >= 0.0, "Failed approaches still track spent energy")
+	var kill:Dictionary = EcologySim.simulate_waterside(3, false, false)
+	check(kill.balanced, "Population ledger must balance begin+births+in-deaths-out")
+	if kill.success:
+		check(int(kill.deaths) >= 1 and int(kill.carcasses) >= 1, "Successful kill registers carcass and death")
+		check(str(kill.owner) in ["lion", "hyena"], "Contest should assign carcass owner")
+	var lion_keeps:Dictionary = EcologySim.simulate_waterside(3, false, true)
+	if lion_keeps.success:
+		check(str(lion_keeps.owner) == "lion", "Without hyenas contest should leave ownership with lion")
+	var sim = EcologySim.new()
+	sim.reset({"id":"serengeti","species":["buffalo","lion"]}, 1)
+	sim.ensure_ledger("buffalo", 10)
+	sim.ledger.buffalo.births = 2
+	sim.ledger.buffalo.deaths = 1
+	sim.ledger.buffalo.emigrated = 1
+	sim._balance_ledger()
+	check(int(sim.ledger.buffalo.end) == 10, "Ledger end equals begin+births-deaths-emigrated")
 
 func check_chapter_pool_rotation() -> void:
 	var saguaro := Chapters.site_by_place("萨瓜罗仙人掌林")

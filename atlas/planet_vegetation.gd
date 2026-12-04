@@ -4,6 +4,7 @@ const Botany = preload("res://atlas/botany.gd")
 const CountryBotany = preload("res://atlas/country_botany.gd")
 const Populations = preload("res://atlas/field_populations.gd")
 const Chapters = preload("res://atlas/ecosystem_chapters.gd")
+const EcologySim = preload("res://atlas/ecosystem_sim.gd")
 const Geography = preload("res://atlas/planet_geography.gd")
 const METRES_PER_DEGREE := 111195.08
 const TILE := 160.0
@@ -14,6 +15,8 @@ static var geography:RefCounted
 var materials := {}
 var chunks := {}
 var fauna := {}
+var ecology = EcologySim.new()
+var ecology_site_id := ""
 var pending: Array[Vector2i] = []
 var last_cell := Vector2i(-1,-1)
 var last_anchor := Vector2.INF
@@ -55,6 +58,8 @@ func clear_chunks() -> void:
 	for chunk:Node3D in chunks.values(): chunk.queue_free()
 	chunks.clear()
 	fauna.clear()
+	ecology_site_id = ""
+	ecology.reset({}, 0)
 	pending.clear()
 	last_cell = Vector2i(-1,-1)
 
@@ -139,9 +144,39 @@ func place_fauna(land, chunk:Node3D, key:Vector2i, seed_value:int) -> void:
 			records.append_array(group)
 	if not records.is_empty(): fauna[key] = records
 
-func present_fauna(land, elapsed:float, term:int, hour:float, rain:float, camera:Camera3D) -> void:
+func present_fauna(land, elapsed:float, term:int, hour:float, rain:float, camera:Camera3D, dt:float = 1.0 / 60.0) -> void:
 	for key in fauna:
 		Populations.present(chunks[key],land,fauna[key],elapsed,term,hour,rain,camera,in_chunk)
+	_tick_ecology(land, term, hour, dt)
+
+func _tick_ecology(land, term:int, hour:float, dt:float) -> void:
+	if fauna.is_empty():
+		return
+	var records: Array = []
+	var site := {}
+	for key in fauna:
+		records.append_array(fauna[key])
+		if site.is_empty() and chunks.has(key):
+			var centre := Vector2(chunks[key].position.x, chunks[key].position.z)
+			var map: Vector2 = land.to_map(centre)
+			site = Chapters.site_near(
+				Vector2(wrapf(103.+map.x/2.8,-180.,180.), 34.-map.y/2.4), 3.0)
+	if site.is_empty():
+		if ecology_site_id != "":
+			ecology_site_id = ""
+			ecology.reset({}, 0)
+		return
+	var site_id := str(site.get("id", ""))
+	if site_id != ecology_site_id:
+		ecology_site_id = site_id
+		ecology.reset(site, hash(site_id))
+	ecology.tick(records, hour, term, dt)
+	ecology.feed_scavengers(records)
+
+func observation_extra(kind: String) -> String:
+	if ecology_site_id == "" or ecology.chapter.is_empty():
+		return ""
+	return ecology.observation_extra(kind)
 
 func update_conditions(latitude: float, season: int, weather: Dictionary) -> void:
 	var wind:Vector2 = weather.get("surface_wind",weather.get("wind",Vector2.ZERO))

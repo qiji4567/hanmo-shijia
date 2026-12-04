@@ -51,6 +51,14 @@ func move_target(dest:Vector2)->void:
 		if sailing and not boat.mesh: build_boat()
 		boat.visible=sailing
 
+func update_help() -> void:
+	super.update_help()
+	if observed == null or observed_kind == "":
+		return
+	var extra: String = vegetation.observation_extra(observed_kind)
+	if extra != "":
+		help.text += "\n" + extra
+
 func present(dt:float,local:Dictionary,season:int,hour:float,running:bool,sky_name:String)->void:
 	if center.length_squared()>32000.*32000.:
 		var target_map:Vector2=land.to_map(target)
@@ -64,7 +72,9 @@ func present(dt:float,local:Dictionary,season:int,hour:float,running:bool,sky_na
 		heading=atan2(-new_forward.x,-new_forward.y)
 	super.present(dt,local,season,hour,running,sky_name)
 	fauna_elapsed += dt
-	vegetation.present_fauna(land,fauna_elapsed,season*6+3,hour,float(local.get("precip",0.)),camera)
+	vegetation.present_fauna(land,fauna_elapsed,season*6+3,hour,float(local.get("precip",0.)),camera,dt)
+	if observed != null:
+		update_help()
 	var p:Vector2=land.to_map(center)
 	var lon:=wrapf(103.+p.x/2.8,-180,180)
 	var lat:=34.-p.y/2.4
