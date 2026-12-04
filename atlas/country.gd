@@ -14,6 +14,7 @@ const Land = preload("res://atlas/country_land.gd")
 const Settlements = preload("res://atlas/country_settlement.gd")
 const Ecology = preload("res://atlas/country_ecology.gd")
 const FieldSpecies = preload("res://atlas/field_species.gd")
+const Ecosystem = preload("res://atlas/ecosystem_chapters.gd")
 const WorldWeather = preload("res://atlas/world_weather.gd")
 const Constellations = preload("res://atlas/constellation_view.gd")
 const Life = preload("res://atlas/country_life.gd")
@@ -201,9 +202,13 @@ func update_help() -> void:
 		var entry:Array = FieldSpecies.ENTRIES[observed_kind]
 		var population := ""
 		if observed_population>0:
-			var fish:bool = observed_kind=="fish" or FieldSpecies.Fauna.ANIMALS.get(observed_kind,{}).get("form")=="fish"
+			var fish:bool = observed_kind=="fish" or FieldSpecies.Fauna.ANIMALS.get(observed_kind,{}).get("form") in ["fish","shrimp"]
 			population = "　·　%s %d %s" % ["眼前族群" if observed_population>1 else "独行",observed_population,"尾" if fish else "只"]
+		var term := int(weather.get("term_index", last_season*6+3))
+		var note := Ecosystem.observation_lines(observed_kind, term)
 		help.text = "%s%s\n%s" % [entry[0],population,entry[1]]
+		if note != "":
+			help.text += "\n"+note
 	wildlife_button.text = "观察下一种" if observed != null else "观察生物"
 	dive_button.visible=diving or (not on_foot and view_radius>15.)
 	dive_button.text="停止俯冲" if diving else "俯冲"

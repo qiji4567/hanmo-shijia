@@ -68,7 +68,7 @@ func run() -> void:
 	check(insect.body.position.y<.02,"Butterfly should rest after sunset")
 	Species.animate(insect,1.,21,12.,0.)
 	check(not insect.body.visible,"Butterfly should be absent during the winter solstice")
-	if not failed: print("PASS seven habitat destinations, population sizes, observation camera and insect phenology")
+	if not failed: print("PASS habitat destinations, population sizes, observation camera and insect phenology")
 	atlas.free()
 	await create_timer(.15).timeout
 	quit(int(failed))

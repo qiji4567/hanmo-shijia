@@ -3,6 +3,7 @@ extends Node3D
 const Botany = preload("res://atlas/botany.gd")
 const CountryBotany = preload("res://atlas/country_botany.gd")
 const Populations = preload("res://atlas/field_populations.gd")
+const Chapters = preload("res://atlas/ecosystem_chapters.gd")
 const Geography = preload("res://atlas/planet_geography.gd")
 const METRES_PER_DEGREE := 111195.08
 const TILE := 160.0
@@ -109,8 +110,11 @@ func place_fauna(land, chunk:Node3D, key:Vector2i, seed_value:int) -> void:
 	rng.seed = hash([seed_value,key,"global fauna"])
 	var records: Array[Dictionary] = []
 	var used := {}
+	var chapter_here := Chapters.site_near(
+		Vector2(wrapf(103.+land.to_map(centre).x/2.8,-180.,180.),34.-land.to_map(centre).y/2.4), 3.0)
+	var budget := 4 if not chapter_here.is_empty() else 2
 	for offset:Vector2 in [Vector2.ZERO,Vector2(-38,-38),Vector2(38,38),Vector2(38,-38),Vector2(-38,38)]:
-		if used.size()>=2: break
+		if used.size()>=budget: break
 		var point := centre+offset
 		var map:Vector2 = land.to_map(point)
 		var lonlat := Vector2(wrapf(103.+map.x/2.8,-180.,180.),34.-map.y/2.4)
@@ -121,7 +125,9 @@ func place_fauna(land, chunk:Node3D, key:Vector2i, seed_value:int) -> void:
 		var pool := Populations.global_pool(region,geo.island,lonlat,biome)
 		for id in used: pool.erase(id)
 		if pool.is_empty(): continue
-		var id:String = pool[rng.randi_range(0,pool.size()-1)]
+		# Named ecosystem chapters keep a stable food-web order instead of a random draw.
+		var chapter := Chapters.site_near(lonlat, 3.0)
+		var id:String = pool[0] if not chapter.is_empty() else pool[rng.randi_range(0,pool.size()-1)]
 		var group := Populations.place(chunk,land,id,offset,biome,rng,in_chunk)
 		if not group.is_empty():
 			used[id] = true

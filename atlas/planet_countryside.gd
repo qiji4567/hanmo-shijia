@@ -13,7 +13,6 @@ func _init()->void:
 func build_ui(font:Font)->void:
 	super.build_ui(font)
 	village_button.hide()
-	wildlife_button.hide()
 	enter_button.hide()
 	for node in controls.find_children("*","Button",true,false):
 		if node.text=="返回舆图": node.text="返回地球"

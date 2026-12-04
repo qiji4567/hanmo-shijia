@@ -851,6 +851,11 @@ func land_from_planet(location:Vector2,through_zoom:bool)->void:
 	if country!=null: close_country(false)
 	var p:=map_point(location)
 	var in_campaign:=absf(p.x)<83.95 and absf(p.y)<47.95
+	# Ecosystem chapters outside the Chinese field stops keep global terrain even
+	# when their lon/lat falls inside the rectangular campaign map frame.
+	var chapter:Dictionary = preload("res://atlas/ecosystem_chapters.gd").site_near(location, 1.25)
+	if in_campaign and not chapter.is_empty() and not chapter.has("field_region"):
+		in_campaign = false
 	if in_campaign:
 		focus=relief.lonlat(location.x,location.y)
 		select_free_view()

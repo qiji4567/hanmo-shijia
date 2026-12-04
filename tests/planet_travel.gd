@@ -198,9 +198,20 @@ func test_global_wildlife(caption:String, expected:String) -> void:
 		var member:Node3D = candidates[expected][0]
 		var point := member.global_position
 		country.target = Vector2(point.x,point.z)
-		press_button(country,"观察生物")
-		check(country.observed_kind==expected and country.observed_population>1 and "族群" in country.help.text,
+		# Cycle until the requested species is focused; nearby herds may sort first.
+		for _i in 8:
+			if not press_button(country, "观察下一种" if country.observed != null else "观察生物"):
+				break
+			if country.observed_kind == expected:
+				break
+		var solitary:bool = country.observed_population <= 1
+		var census_ok:bool = country.observed_population > 0 and (
+			("独行" in country.help.text) if solitary else ("族群" in country.help.text))
+		check(country.observed_kind==expected and census_ok,
 			caption+" must offer the local population and show its count")
+		if not preload("res://atlas/ecosystem_chapters.gd").note_for(expected).is_empty():
+			check("食物关系" in country.help.text or "群体关系" in country.help.text,
+				caption+" observation should include ecological notes")
 
 func test_weather_and_sky() -> void:
 	if atlas.planet == null: map_key()
@@ -381,6 +392,10 @@ func run() -> void:
 		await test_ground_border()
 	if not failed:
 		test_global_wildlife("塞伦盖蒂草原","zebra")
+		test_global_wildlife("塞伦盖蒂草原","wildebeest")
+		test_global_wildlife("卡纳季风林","chital")
+		test_global_wildlife("卡纳季风林","tiger")
+		test_global_wildlife("黄石河谷","bison")
 		test_global_wildlife("北美大平原","bison")
 		test_global_wildlife("澳洲东部疏林","kangaroo")
 		test_global_wildlife("马达加斯加岛","lemur")
