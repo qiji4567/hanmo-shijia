@@ -422,7 +422,7 @@ static func site_near(lonlat: Vector2, within_deg: float = 2.5) -> Dictionary:
 static func note_for(id: String) -> Dictionary:
 	return SPECIES_NOTES.get(id, {})
 
-static func observation_lines(id: String, term: int = -1) -> String:
+static func observation_lines(id: String, term: int = -1, site: Dictionary = {}) -> String:
 	var note: Dictionary = note_for(id)
 	if note.is_empty():
 		return ""
@@ -438,20 +438,23 @@ static func observation_lines(id: String, term: int = -1) -> String:
 	if note.has("activity"):
 		lines.append(str(note.activity))
 	if term >= 0:
-		var seasonal := season_hint(id, term)
+		var seasonal := season_hint(id, term, site)
 		if seasonal != "":
 			lines.append("物候　%s" % seasonal)
 	return "\n".join(lines)
 
-static func season_hint(id: String, term: int) -> String:
+static func season_hint(id: String, term: int, site: Dictionary = {}) -> String:
 	# term index follows Almanac.TERMS (立春=0 … 大寒=23).
-	var site := {}
-	for entry in SITES:
-		if id in entry.species:
-			site = entry
-			break
-	if site.is_empty():
-		return ""
+	if site.is_empty() or not (id in site.get("species", [])):
+		var matches: Array = []
+		for entry in SITES:
+			if id in entry.species:
+				matches.append(entry)
+		if matches.size() == 1:
+			site = matches[0]
+		else:
+			# Shared species (bear, coyote, macaw…) need the visited site; skip wrong copy.
+			return ""
 	match str(site.id):
 		"serengeti":
 			return "当地雨季倾向" if term >= 6 and term <= 14 else "当地旱季倾向；迁徙群可能已离开南部短草原"

@@ -73,6 +73,15 @@ func check_chapter_cast_pools() -> void:
 	for id in yellowstone.species:
 		if Populations.fits_biome(id, "plain"):
 			check(id in ys_pool, "Yellowstone cast member missing from plain pool: "+id)
+	var katmai := Chapters.site_by_place("布鲁克斯鲑鱼河")
+	var bear_ys := Chapters.season_hint("brown_bear", 12, yellowstone)
+	var bear_km := Chapters.season_hint("brown_bear", 12, katmai)
+	check(bear_ys != "" and bear_km != "" and bear_ys != bear_km,
+		"Shared species must use the visited chapter's phenology, not the first cast match")
+	check(Chapters.season_hint("brown_bear", 12) == "",
+		"Ambiguous phenology without a site must stay blank")
+	for id in ["amur_tiger", "amur_leopard", "siberian_roe", "deer", "black_bear", "sable", "river_otter", "boar"]:
+		check(id in Species.POOLS.woodland, "Northeast field woodland pool needs "+id)
 
 func region_for(site:Dictionary) -> String:
 	match str(site.id):

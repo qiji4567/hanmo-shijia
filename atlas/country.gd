@@ -205,7 +205,10 @@ func update_help() -> void:
 			var fish:bool = observed_kind=="fish" or FieldSpecies.Fauna.ANIMALS.get(observed_kind,{}).get("form") in ["fish","shrimp"]
 			population = "　·　%s %d %s" % ["眼前族群" if observed_population>1 else "独行",observed_population,"尾" if fish else "只"]
 		var term := int(weather.get("term_index", last_season*6+3))
-		var note := Ecosystem.observation_lines(observed_kind, term)
+		var map:Vector2 = land.to_map(target)
+		var lonlat := Vector2(wrapf(103.+map.x/2.8,-180.,180.),34.-map.y/2.4)
+		var site:Dictionary = Ecosystem.site_near(lonlat, 3.0)
+		var note := Ecosystem.observation_lines(observed_kind, term, site)
 		help.text = "%s%s\n%s" % [entry[0],population,entry[1]]
 		if note != "":
 			help.text += "\n"+note

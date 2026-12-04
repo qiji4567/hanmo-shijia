@@ -137,7 +137,7 @@ const ENTRIES = {
 	"harris_hawk": ["栗翅鹰","可与其他成鸟合作育幼并驱赶灌丛中的猎物。",4,0.25],
 }
 const POOLS = {
-	"woodland":["boar","mushroom","pheasant","muntjac","macaque","tit","amur_tiger","amur_leopard","siberian_roe"],
+	"woodland":["boar","mushroom","pheasant","muntjac","macaque","tit","amur_tiger","amur_leopard","siberian_roe","deer","black_bear","sable","river_otter"],
 	"plain":["hare","vetch","butterfly","sparrow","quail","weasel"],
 	"highland":["pika","alpine","blue_sheep","yak","snowcock"],
 	"arid":["fox","tamarisk","gazelle","jerboa","sandgrouse"],
