@@ -41,7 +41,7 @@ const CHAPTER_BIOMES := {
 	"boar":["woodland","plain"], "amur_tiger":["woodland"], "amur_leopard":["woodland"], "siberian_roe":["woodland","plain"],
 	"deer":["woodland","plain"], "bison":["plain","highland","woodland"], "elk":["plain","highland","woodland"],
 	"wolf":["plain","woodland","highland"], "raven":["plain","woodland","highland"], "coyote":["plain","arid"],
-	"sockeye":["fresh","sea"], "brown_bear":["shore","fresh","woodland"], "bald_eagle":["shore","fresh"],
+	"sockeye":["fresh","sea"], "brown_bear":["shore","fresh","woodland","plain","highland"], "bald_eagle":["shore","fresh"],
 	"gull":["shore","sea"], "agouti":["woodland"], "howler":["woodland"], "ocelot":["woodland"],
 	"macaw":["woodland"], "capybara":["shore","fresh","plain"], "jaguar":["shore","woodland","plain"],
 	"caiman":["shore","fresh"], "jabiru":["shore","fresh"], "kelp":["sea"], "urchin":["sea"],
@@ -90,7 +90,7 @@ const RANGES := {
 	"amur_tiger":Rect2(128,40,10,10), "amur_leopard":Rect2(128,40,10,10), "siberian_roe":Rect2(120,38,22,16),
 	"bison":Rect2(-133,24,57,41), "pronghorn":Rect2(-127,18,30,38), "prairie_dog":Rect2(-115,21,24,34),
 	"elk":Rect2(-125,35,40,25), "wolf":Rect2(-125,35,45,30), "raven":Rect2(-125,35,45,30),
-	"coyote":Rect2(-125,25,45,35), "brown_bear":Rect2(-170,50,40,20), "bald_eagle":Rect2(-170,45,45,25),
+	"coyote":Rect2(-125,25,45,35), "brown_bear":Rect2(-170,44,70,30), "bald_eagle":Rect2(-170,45,45,25),
 	"sockeye":Rect2(-170,52,30,16),
 	"caribou":Rect2(-172,46,119,37), "muskox":Rect2(-169,57,147,27),
 	"macaw":Rect2(-81,-21,35,33), "guanaco":Rect2(-78,-56,17,49), "capybara":Rect2(-82,-40,49,52),
@@ -127,9 +127,11 @@ static func fits_biome(id:String, biome:String) -> bool:
 static func global_pool(region:String, island:String, lonlat:Vector2, biome:String) -> Array:
 	var chapter := Chapters.site_near(lonlat, 3.0)
 	if not chapter.is_empty():
+		# Chapter cast is authoritative at the named site; do not drop listed
+		# species solely because a coarse continental RANGES box misses the pin.
 		var focused: Array = []
 		for id in chapter.species:
-			if fits_biome(id, biome) and in_range(id, lonlat):
+			if fits_biome(id, biome):
 				focused.append(id)
 		if not focused.is_empty():
 			return focused

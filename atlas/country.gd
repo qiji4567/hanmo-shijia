@@ -321,8 +321,13 @@ func collect_wildlife(candidates:Dictionary) -> void:
 
 func add_specimens(candidates:Dictionary,specimens:Array[Dictionary]) -> void:
 	for specimen in specimens:
-		if specimen.body.visible:
-			add_candidate(candidates,specimen.id,specimen.body,specimen.population,specimen.spread)
+		if specimen.get("dead", false) or not specimen.body.visible:
+			continue
+		var living := 0
+		for peer in specimens:
+			if peer.id == specimen.id and not peer.get("dead", false) and peer.body.visible:
+				living += 1
+		add_candidate(candidates,specimen.id,specimen.body,living if living>0 else specimen.population,specimen.spread)
 
 func add_candidate(candidates:Dictionary,kind:String,subject:Node3D,population:int,spread:float,school:Array=[]) -> void:
 	var p := subject.global_position

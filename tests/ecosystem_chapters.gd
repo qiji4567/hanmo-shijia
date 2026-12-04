@@ -56,11 +56,23 @@ func run() -> void:
 	for id in ["buffalo", "lion", "hyena", "zebra", "wildebeest", "giraffe", "cheetah", "warthog", "vulture"]:
 		check(id in serengeti_pool, "Serengeti plain pool lacks "+id)
 	check_ecology_sim()
+	check_chapter_cast_pools()
 	check_chapter_pool_rotation()
 	await check_kanha_stays_global()
 	if not failed:
 		print("PASS ten ecosystem chapters, expanded casts, ecology sim and chapter fauna pools")
 	quit(int(failed))
+
+func check_chapter_cast_pools() -> void:
+	var yellowstone := Chapters.site_by_place("黄石河谷")
+	var ys_pool: Array = Populations.global_pool("北美洲", "", yellowstone.position, "plain")
+	check("brown_bear" in ys_pool, "Yellowstone plain pool should keep listed brown_bear")
+	var svalbard := Chapters.site_by_place("斯瓦尔巴峡湾")
+	var sv_pool: Array = Populations.global_pool("欧洲", "", svalbard.position, "plain")
+	check("caribou" in sv_pool, "Svalbard pool should keep listed caribou despite North-American range box")
+	for id in yellowstone.species:
+		if Populations.fits_biome(id, "plain"):
+			check(id in ys_pool, "Yellowstone cast member missing from plain pool: "+id)
 
 func region_for(site:Dictionary) -> String:
 	match str(site.id):
@@ -112,6 +124,25 @@ func check_ecology_sim() -> void:
 		check(str(sim.hunt.get("stage", "")) != stage_after_first,
 			"Crossing into the next clock hour should advance the hunt")
 	body.free()
+	# Freed quarry must abort rather than killing another buffalo.
+	var orphan = EcologySim.new()
+	orphan.reset({"id":"serengeti","species":["buffalo","lion"]}, 4)
+	orphan.habitat.cover = 0.7
+	var hunter_body := Node3D.new()
+	var live_prey := Node3D.new()
+	var gone_prey := Node3D.new()
+	var orphan_records: Array = [
+		{"id":"lion","body":hunter_body,"condition":1.0,"energy":1.0,"age_stage":"adult","population":1},
+		{"id":"buffalo","body":gone_prey,"condition":0.4,"energy":1.0,"age_stage":"juvenile","population":2},
+		{"id":"buffalo","body":live_prey,"condition":1.0,"energy":1.0,"age_stage":"adult","population":2},
+	]
+	orphan._try_start_hunt(orphan_records, 18.0)
+	gone_prey.free()
+	orphan._advance_hunt(orphan_records, 19.0)
+	check(str(orphan.hunt.get("stage", "")) == "fail", "Hunt must fail when quarry body was freed")
+	check(not orphan_records[2].get("dead", false), "Surviving buffalo must not be killed as a substitute")
+	hunter_body.free()
+	live_prey.free()
 
 func check_chapter_pool_rotation() -> void:
 	var saguaro := Chapters.site_by_place("萨瓜罗仙人掌林")

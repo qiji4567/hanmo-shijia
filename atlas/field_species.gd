@@ -545,7 +545,7 @@ static func animate(record:Dictionary, time:float, term:int, hour:float, rain:fl
 		var gull := k == "gull"
 		var bird := k not in ["butterfly","dragonfly"]
 		var over_sea:bool = record.get("biome","")=="sea"
-		var nocturnal_flyer := k == "longnose_bat"
+		var nocturnal_flyer := k in ["longnose_bat", "fruit_bat", "elf_owl"]
 		var active := gull or over_sea or nocturnal_flyer and (hour<6. or hour>=19.) \
 			or (not nocturnal_flyer and hour>=6. and hour<19. and rain<.55)
 		var orbit := (2.4 if bird else .17) if active else 0.

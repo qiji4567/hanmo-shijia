@@ -207,6 +207,11 @@ func _advance_hunt(records: Array, hour: float) -> void:
 	if hunt.is_empty():
 		return
 	var stage: String = hunt.stage
+	if stage in ["arrive", "approach", "chase", "kill"] and not _hunt_actors_present():
+		hunt.stage = "fail"
+		hunt.success = false
+		hunt.log.append("猎物或捕食者离开现场，本次捕猎中止")
+		return
 	match stage:
 		"arrive":
 			hunt.stage = "approach"
@@ -244,6 +249,15 @@ func _advance_hunt(records: Array, hour: float) -> void:
 			if hour < float(hunt.hour) or hour - float(hunt.hour) > 10.0:
 				hunt.clear()
 
+func _hunt_actors_present() -> bool:
+	var prey_ref: WeakRef = hunt.get("prey_ref", null)
+	var predator_ref: WeakRef = hunt.get("predator_ref", null)
+	if prey_ref == null or predator_ref == null:
+		return false
+	var prey_body = prey_ref.get_ref()
+	var predator_body = predator_ref.get_ref()
+	return prey_body != null and predator_body != null and is_instance_valid(prey_body) and is_instance_valid(predator_body)
+
 func _spend_predator_energy(records: Array, amount: float) -> void:
 	hunt.energy_spent = float(hunt.get("energy_spent", 0.0)) + amount
 	for record in records:
@@ -252,21 +266,30 @@ func _spend_predator_energy(records: Array, amount: float) -> void:
 
 func _register_kill(records: Array) -> void:
 	var prey_id: String = hunt.prey_id
+	var prey_ref: WeakRef = hunt.get("prey_ref", null)
+	var quarry_body = prey_ref.get_ref() if prey_ref != null else null
+	if quarry_body == null or not is_instance_valid(quarry_body):
+		hunt.success = false
+		hunt.stage = "fail"
+		hunt.log.append("猎物已不在场，无法登记尸体")
+		return
 	var removed := false
 	for record in records:
 		if removed:
 			break
 		if record.get("dead", false):
 			continue
-		if record.id != prey_id or not record.get("body", null):
-			continue
-		var prey_ref: WeakRef = hunt.get("prey_ref", null)
-		if prey_ref != null and prey_ref.get_ref() != null and record.body != prey_ref.get_ref():
+		if record.id != prey_id or record.get("body", null) != quarry_body:
 			continue
 		record.dead = true
 		record.condition = 0.0
 		record.body.visible = false
 		removed = true
+		var remaining := maxi(0, int(record.get("population", 1)) - 1)
+		record.population = 0
+		for other in records:
+			if other.id == prey_id and not other.get("dead", false):
+				other.population = remaining
 		ensure_ledger(prey_id, 1)
 		ledger[prey_id].deaths += 1
 		ledger[prey_id].end = maxi(0, int(ledger[prey_id].end) - 1)
@@ -281,6 +304,10 @@ func _register_kill(records: Array) -> void:
 			"hour": hunt.hour,
 		})
 		break
+	if not removed:
+		hunt.success = false
+		hunt.stage = "fail"
+		hunt.log.append("未找到对应猎物个体，捕猎中止")
 
 func _resolve_contest(records: Array) -> void:
 	if carcasses.is_empty():
