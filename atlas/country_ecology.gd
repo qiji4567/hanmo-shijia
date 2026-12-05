@@ -3,6 +3,9 @@ extends Node3D
 # Each patch is 512 metres wide. Recreated tiles use the same seed and sample
 # the same ground as the camera, roads and fields.
 const Botany = preload("res://atlas/botany.gd")
+const Fauna = preload("res://atlas/country_fauna.gd")
+const Geo = preload("res://atlas/map_geography.gd")
+const HABITATS = preload("res://atlas/habitat_atlas.gd").LABELS
 const Builder = preload("res://atlas/local_mesh_builder.gd")
 const Wildlife = preload("res://atlas/local_wildlife.gd")
 const CountryBotany = preload("res://atlas/country_botany.gd")
@@ -24,9 +27,12 @@ var herd: Array = []
 var birds: Array = []
 var fish: Array = []
 var elapsed := 0.0
-var climate_key := Vector3i(-1,-1,-1)
+var fauna: Fauna
+var last_world_hour := -1.0
+var climate_key := Vector4i(-1,-1,-1,-1)
 var world_seed := 0
 var world_cell := Vector2i.ZERO
+var field_plants = preload("res://atlas/field_observations.gd").new()
 var grass_cells := {}
 var grass_queue: Array[Vector2i] = []
 var grass_focus := Vector2i(9999,9999)
@@ -154,14 +160,19 @@ func build(land, cell:Vector2i, seed_value:int, town) -> void:
 				(row + random.randf_range(0.25,0.75)) * 512.0/9.0 - 256.0)
 			var biome := habitat(centre)
 			if biome == "water":
-				if not land.has_method("is_marine") or not land.is_marine(position.x+centre.x,position.z+centre.y):
+				if not land.fish_species_at(position.x+centre.x,position.z+centre.y).is_empty():
 					pools.append(centre)
 				continue
 			if biome == "shore":
 				banks.append(centre)
-			elif biome in ["plain","woodland"]:
+			elif biome in ["plain","woodland","steppe"]:
 				grazing.append(centre)
 			plant_patch(centre,biome,cover)
+	var plant_types := {"trees":"阔叶树", "pines":"松树", "shrubs":"灌丛", "reeds":"芦苇", "grass":"野草", "flowers":"野花"}
+	for key in plant_types:
+		field_plants.add_plant_batch(plant_types[key], cover[key])
+	if settlement != null and "farm_state" in settlement:
+		preload("res://atlas/field_crop.gd").register(field_plants,settlement.field_crops,settlement.farm_state)
 	var wood: Array = cover.trees + cover.pines + cover.shrubs
 	var crowns: Array = cover.trees + cover.shrubs
 	scatter("tree_trunk",shapes.bark,crowns,self,0,530)
@@ -193,8 +204,46 @@ func build(land, cell:Vector2i, seed_value:int, town) -> void:
 	if not pools.is_empty() and (not banks.is_empty() or random.randf() < 0.18):
 		pools.sort_custom(near_origin)
 		make_school(pools)
+	var longitude := Geo.CLOCK_LONGITUDE
+	if land.has_method("to_map"):
+		longitude = Geo.longitude(land.to_map(Vector2(position.x,position.z)).x)
+	for i in herd.size():
+		_tag(herd[i],"鹿",i,herd[i].home,longitude)
+		herd[i].watering = _water_access(herd[i].home,pools)
+	for i in birds.size(): _tag(birds[i],"水鸟",i,birds[i].roost,longitude)
+	for i in fish.size():
+		var ring: Vector3 = fish[i].ring.position
+		_tag(fish[i],fish[i].species,i,Vector2(ring.x,ring.z),longitude)
 	elapsed = random.randf_range(0.0,65.0)
 	present(0,0,10,{})
+
+func _tag(animal:Dictionary,species:String,index:int,home:Vector2,longitude:float) -> void:
+	animal.id = Fauna.make_id(world_seed,world_cell,species,index)
+	animal.get("ring",animal.body).set_meta("animal_id",animal.id)
+	animal.species = species
+	animal.clock_offset = (longitude-Geo.CLOCK_LONGITUDE)/15.+sin(float(animal.phase))*.20
+	animal.habitat_label = HABITATS.get(habitat(home),"此地")
+	animal.activity = ""
+
+# Follow a dry, walkable line towards a freshwater cell and stop on the last bank.
+func _water_access(home:Vector2,pools:Array[Vector2]) -> Vector2:
+	var nearest := Vector2.INF
+	var reach := 125.
+	for pool in pools:
+		var d := home.distance_to(pool)
+		if d>reach: continue
+		var last := home
+		var steps := maxi(1,ceili(d/2.))
+		for i in range(1,steps+1):
+			var p := home.lerp(pool,float(i)/steps)
+			if habitat(p)=="water":
+				if not ground.fish_species_at(position.x+p.x,position.z+p.y).is_empty():
+					nearest = last
+					reach = d
+				break
+			if not available(p) or absf(height(p)-height(last))>1.: break
+			last = p
+	return nearest
 
 func near_origin(a:Vector2,b:Vector2) -> bool:
 	return a.length_squared() < b.length_squared()
@@ -232,6 +281,7 @@ func plant_patch(centre:Vector2,biome:String,cover:Dictionary) -> void:
 		cover["pines" if pine else "trees"].append(pose)
 	var barren := biome in ["arid","highland"]
 	var litter := random.randi_range(5,15)
+	if biome == "steppe": litter *= 2
 	for i in litter:
 		var point := centre + Vector2(random.randfn(0,8),random.randfn(0,8))
 		if not available(point) or habitat(point) != biome:
@@ -242,7 +292,7 @@ func plant_patch(centre:Vector2,biome:String,cover:Dictionary) -> void:
 			kind = "reeds"
 		elif (barren and i % 3 != 0) or i == 1:
 			kind = "rock"
-		elif i % 7 == 0 and biome != "highland":
+		elif i % 7 == 0 and biome not in ["highland","steppe"]:
 			kind = "shrubs"
 			size = random.randf_range(0.65,1.6)
 		elif not barren and i % 4 == 1:
@@ -284,7 +334,7 @@ func ground_route(p:Vector2, heading:Vector2) -> bool:
 	var low := height(p)
 	for i in range(-4,5):
 		var point := p + heading * float(i)
-		if not available(point) or not habitat(point) in ["woodland","plain"] or absf(height(point)-low)>2.0:
+		if not available(point) or not habitat(point) in ["woodland","plain","steppe"] or absf(height(point)-low)>2.0:
 			return false
 	return true
 
@@ -326,7 +376,13 @@ func make_flock(banks:Array[Vector2]) -> void:
 			part(bird,"feet")
 			var left := part(bird,"left")
 			var right := part(bird,"right")
-			birds.append({"body":bird,"left":left,"right":right,"roost":roost,
+			var feeding := roost
+			for side in 8:
+				var candidate := roost + Vector2.from_angle((side+i)*TAU/8.) * 4.
+				if available(candidate) and habitat(candidate) == "shore":
+					feeding = candidate
+					break
+			birds.append({"body":bird,"left":left,"right":right,"roost":roost,"feeding":feeding,
 				"phase":random.randf_range(0.0,0.65) + i*0.28,"alert":0.0})
 		if not birds.is_empty():
 			return
@@ -338,15 +394,18 @@ func make_school(pools:Array[Vector2]) -> void:
 			var direction := Vector2.from_angle(random.randf()*TAU)
 			if habitat(p) != "water" or habitat(p + direction*0.9) != "water":
 				continue
-			if ground.has_method("is_marine") and ground.is_marine(position.x+p.x,position.z+p.y):
+			var species: String = ground.fish_species_at(position.x+p.x,position.z+p.y)
+			if species.is_empty():
 				continue
 			var body := part(self,"carp")
+			if species == "青海湖裸鲤":
+				body.scale = Vector3(.86,.56,.72)
 			var ring := part(self,"ripple")
 			ring.material_override = shapes.foam
 			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			body.rotation.y = -direction.angle()
 			ring.position = Vector3(p.x,ground.water_height_at(position.x+p.x,position.z+p.y)+0.035,p.y)
-			fish.append({"body":body,"ring":ring,"dir":direction,"phase":random.randf_range(0,14)})
+			fish.append({"body":body,"ring":ring,"species":species,"dir":direction,"phase":random.randf_range(0,14)})
 		if not fish.is_empty():
 			return
 
@@ -394,73 +453,141 @@ func close_grass() -> void:
 	scatter("grass",grass_material,grass,patch,0,52)
 	grass_cells[tile] = patch
 
-func present(dt:float, season_index:int, hour:float, weather:Dictionary) -> void:
-	var season := clampi(season_index,0,3)
+func present(dt:float, season_index:int, hour:float, weather:Dictionary, absolute_hour := -1.0, observer_present := true) -> void:
+	var season := clampi(weather.get("foliage_season",season_index),0,3)
 	var snow := clampf(weather.get("snow",0.0),0.0,1.0)
 	var damp := clampf(weather.get("wetness",0.0),0.0,1.0)
-	var key := Vector3i(season,roundi(snow*20),roundi(damp*20))
+	var blade_water := float(weather.get("blade_water",0.))
+	var key := Vector4i(season,roundi(snow*20),roundi(damp*20),roundi(blade_water*20))
 	if key != climate_key:
 		climate_key = key
 		deciduous.visible = season != 3
 		leaf_material.set_shader_parameter("season_tint",LEAF_COLORS[season])
 		for mat in [grass_material,flower_material]:
 			mat.set_shader_parameter("tint",HERB_COLORS[season])
+		for mat in [grass_material,flower_material,reed_material]:
+			mat.set_shader_parameter("blade_water",blade_water)
 		for mat in [grass_material,flower_material,rock_material,leaf_material,pine_material,reed_material]:
 			mat.set_shader_parameter("snow",snow)
 		for mat in [grass_material,flower_material,rock_material,leaf_material,pine_material]:
 			mat.set_shader_parameter("damp",damp)
 	close_grass()
-	elapsed += dt
+	last_world_hour = absolute_hour
+	var persistent := fauna!=null and absolute_hour>=0.
+	if persistent:
+		# Re-entering a tile or loading the save at this instant yields the same pose.
+		elapsed = fposmod(absolute_hour,24.*7.)*20.
+	else:
+		elapsed += dt
 	var observer := Vector2.INF
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
-	if camera != null:
+	if camera != null and observer_present:
 		var eye := to_local(camera.global_position)
 		if maxf(absf(eye.x),absf(eye.z)) < 273.0 and absf(eye.y-height(Vector2(eye.x,eye.z)))<3.0:
 			observer = Vector2(eye.x,eye.z)
-	var daylight := smoothstep(4.5,7.0,hour) * (1.0-smoothstep(17.5,20.5,hour))
 	for animal in herd:
 		var phase:float = animal.phase
 		var step := elapsed * 0.095 + phase
 		var run := cos(step)
 		var dir:Vector2 = animal.dir
 		var home:Vector2 = animal.home
-		var threatened := observer.distance_squared_to(home) < 13.0*13.0
-		animal.alert = move_toward(animal.alert,1.0 if threatened else 0.0,dt*(0.73 if threatened else 0.15))
+		var local: float = fposmod(absolute_hour+float(animal.clock_offset),24.) if persistent else hour
+		var water_trip := 0.
+		var watering: Vector2 = animal.watering
+		if watering.is_finite():
+			water_trip = smoothstep(11.,11.3,local)*(1.-smoothstep(11.50,11.8,local))
+			water_trip += smoothstep(20.5,20.8,local)*(1.-smoothstep(21.,21.3,local))
+		var catchup := persistent and fauna.catching_up(animal.id,"鹿",absolute_hour,animal.clock_offset)
+		if catchup: water_trip = 0.
+		var base: Vector2 = home.lerp(watering,water_trip) if water_trip>0. else home
+		var threatened := observer.distance_squared_to(base) < 13.*13.
 		if threatened: animal.retreat = 1.0 if (home-observer).dot(dir)>0.0 else -1.0
+		if persistent:
+			if threatened: fauna.disturb(animal.id,"鹿",absolute_hour,animal.clock_offset,animal.retreat)
+			animal.alert = fauna.alarm(animal.id,"鹿",absolute_hour)
+			if animal.alert>0.: animal.retreat = fauna.encounters[animal.id].direction
+		else:
+			animal.alert = move_toward(animal.alert,1.0 if threatened else 0.0,dt*(0.73 if threatened else 0.15))
 		var alert:float = animal.alert
 		var retreat:float = animal.retreat
+		var rest := 0. if catchup else Wildlife.bedding(local,0.)*(1.-alert)*(1.-water_trip)
+		var feeding := (local>=4.5 and local<11.) or (local>=14.75 and local<20.5)
 		# The endpoints are validated on dry, unoccupied terrain when the herd is placed.
-		var spot := home + dir * lerpf(sin(step)*3.8,retreat*4.0,alert)
+		var spot := base.lerp(home + dir * lerpf(sin(step)*3.8*(1.-rest),retreat*4.0,alert),maxf(1.-water_trip,alert))
 		var body:Node3D = animal.body
-		body.position = Vector3(spot.x,height(spot),spot.y)
+		body.position = Vector3(spot.x,height(spot)-.51*body.scale.y*rest,spot.y)
 		# Slow turns at the end of each short graze, with diagonal leg pairs.
-		body.rotation.y = -dir.angle() + PI * smoothstep(-0.18,0.18,-lerpf(run,retreat,alert))
-		animal.head.rotation.z = lerpf(-0.35-daylight*(0.39+0.27*sin(elapsed*0.66+phase)),0.19,alert)
+		body.rotation.y = -dir.angle() + PI * smoothstep(-0.18,0.18,-lerpf(run,retreat,alert))*(1.-rest)
+		animal.head.rotation.z = lerpf(lerpf(-.85-.27*sin(elapsed*.66+phase),-.22,rest),.19,alert)
+		if alert>.01: animal.activity = "抬头避让"
+		elif water_trip>=.999: animal.activity = "到水边饮水"
+		elif water_trip>.01: animal.activity = "沿草坡往返水边"
+		elif rest>.7: animal.activity = "卧息反刍"
+		elif catchup: animal.activity = "回草间补食"
+		elif feeding: animal.activity = "在草间觅食"
+		else:
+			animal.activity = "在草坡缓行"
+			animal.head.rotation.z = -.12
+		if water_trip>.01 and alert<.01:
+			var toward := home.direction_to(watering)
+			body.rotation.y = -toward.angle() + (PI if local>21. or (local>11.5 and local<20.) else 0.)
+			animal.head.rotation.z = -.96 if water_trip>=.999 else -.12
 		for i in 4:
-			animal.legs[i].rotation.z = (1.0 if i in [0,3] else -1.0) * 0.29 * sin(elapsed*2.2+phase) * absf(run)*(1.0-alert)
-	var flight := daylight * (1.0-smoothstep(0.35,0.8,float(weather.get("precip",0.0))))
+			var stride := (1.0 if i in [0,3] else -1.0) * .29 * sin(elapsed*2.2+phase) * absf(run)*(1.-alert)
+			animal.legs[i].rotation.z = lerpf(stride,1.18 if i<2 else -1.18,rest)
 	for bird in birds:
 		var f:float = elapsed*0.18 + bird.phase
 		var roost:Vector2 = bird.roost
-		var startled := observer.distance_squared_to(roost) < 10.0*10.0
-		bird.alert = move_toward(bird.alert,1.0 if startled else 0.0,dt*(1.1 if startled else 0.13))
-		var airborne := maxf(flight,bird.alert)
-		var spot := roost + Vector2(17*cos(f),11*sin(f)) * airborne
+		var h: float = fposmod(absolute_hour+float(bird.clock_offset),24.) if persistent else fposmod(hour+sin(float(bird.phase))*.20,24.)
+		var feed := smoothstep(6.,6.5,h)*(1.-smoothstep(11.,11.5,h)) + smoothstep(14.25,14.75,h)*(1.-smoothstep(18.5,19.,h))
+		var extra := persistent and fauna.catching_up(bird.id,"水鸟",absolute_hour,bird.clock_offset)
+		if extra: feed = 1.
+		var bank := roost.lerp(bird.feeding,feed)
+		var startled := observer.distance_squared_to(bank) < 10.0*10.0
+		if persistent:
+			if startled: fauna.disturb(bird.id,"水鸟",absolute_hour,bird.clock_offset,1.)
+			bird.alert = fauna.alarm(bird.id,"水鸟",absolute_hour)
+		else:
+			bird.alert = move_toward(bird.alert,1.0 if startled else 0.0,dt*(1.1 if startled else 0.13))
+		var airborne := maxf(sin(feed*PI),bird.alert)
+		var spot := bank + Vector2(17*cos(f),11*sin(f)) * airborne
 		var bird_body:Node3D = bird.body
 		bird_body.position = Vector3(spot.x,height(spot) + 0.32 + airborne*(7.0 + 0.65*sin(f*2.0)),spot.y)
 		bird_body.rotation.y = -atan2(11*cos(f),-17*sin(f))
+		var foraging := feed > .99 and airborne < .1
+		bird_body.rotation.z = -.42 * pow(maxf(0.,sin(3.*elapsed+bird.phase)),4.) if foraging else 0.
+		if bird.alert > .3: bird.activity = "受惊飞起"
+		elif airborne > .1: bird.activity = "在水岸盘飞"
+		elif foraging: bird.activity = "落回浅岸补食" if extra else "沿浅岸啄食"
+		else: bird.activity = "收翅歇在岸边"
 		var flap := lerpf(1.20,0.12+sin(elapsed*6.1+bird.phase)*0.56,airborne)
 		bird.left.rotation.x = -flap
 		bird.right.rotation.x = flap
 	for swimmer in fish:
-		var beat := fmod(elapsed + float(swimmer.phase),14.0 if season != 3 else 32.0)
+		var h: float = fposmod(absolute_hour+float(swimmer.clock_offset),24.) if persistent else fposmod(hour,24.)
+		var feeding := (h>=5. and h<9.) or (h>=17. and h<21.)
+		if persistent and fauna.catching_up(swimmer.id,swimmer.species,absolute_hour,swimmer.clock_offset): feeding = true
+		var deep := h<4. or h>=22.
+		var period := (14. if feeding else 27.) * (2. if season == 3 else 1.)
+		var beat := fmod(elapsed + float(swimmer.phase),period)
 		var body:MeshInstance3D = swimmer.body
 		var ring:MeshInstance3D = swimmer.ring
-		body.visible = beat < 1.0
-		ring.visible = beat < 3.0
+		var disturbed := false
+		if persistent:
+			if observer.distance_squared_to(Vector2(ring.position.x,ring.position.z))<6.*6.:
+				fauna.disturb(swimmer.id,swimmer.species,absolute_hour,swimmer.clock_offset,1.)
+			disturbed = fauna.alarm(swimmer.id,swimmer.species,absolute_hour)>0.
+			deep = deep or disturbed
+		body.visible = not deep and beat < 1.0
+		ring.visible = not deep and beat < 3.0
+		var dir:Vector2 = swimmer.dir
 		if body.visible:
-			var dir:Vector2 = swimmer.dir
 			body.position = ring.position + Vector3(dir.x*beat*0.9,-0.18 + sin(beat*PI)*0.22,dir.y*beat*0.9)
 			body.rotation.z = cos(beat*PI)*0.24
+		else:
+			var along := (.5+.5*sin((elapsed+float(swimmer.phase))*.29))*.9
+			body.position = ring.position + Vector3(dir.x*along,-.78 if deep else -.38,dir.y*along)
+		swimmer.activity = "破水翻身" if body.visible else ("涟漪未散" if ring.visible else "潜在水下")
+		if disturbed: swimmer.activity = "受惊潜入深水"
 		if ring.visible:
 			ring.scale = Vector3.ONE*(0.12 + beat*0.46)

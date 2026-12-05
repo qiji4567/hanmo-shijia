@@ -2,6 +2,9 @@ shader_type spatial;
 render_mode cull_disabled;
 uniform vec4 base_color : source_color = vec4(.6,.5,.35,1.);
 uniform int surface_kind = 0;
+#include "res://atlas/ground_weather.gdshaderinc"
+uniform float snow;
+uniform float wet;
 uniform sampler2D wood_scan : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D earth_scan : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 wp;
@@ -59,6 +62,13 @@ void fragment(){
 	ALBEDO=base_color.rgb*shade;
 	ROUGHNESS=surface_kind==1?.75:.94;
 	SPECULAR=surface_kind==1?.23:.12;
+	if(snow>.01 || wet>.01) {
+		float top=smoothstep(.32,.82,wn.y);
+		float shelter=detail*top-(surface_kind==5 ? .18 : .0);
+		float cover=snow_on_ground(snow,shelter)*top;
+		ALBEDO=mix(ALBEDO*(1.-.17*wet*top),vec3(.83,.87,.89)*(.94+.06*detail),cover);
+		ROUGHNESS=mix(ROUGHNESS-.20*wet*top,.91,cover);
+	}
 }
 
 

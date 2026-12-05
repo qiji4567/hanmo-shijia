@@ -1,0 +1,106 @@
+extends SceneTree
+
+const Slot = preload("res://life/save_slot.gd")
+const Session = preload("res://life/session.gd")
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func find_button(node: Node, caption: String) -> Button:
+	for child in node.find_children("*", "Button", true, false):
+		if child.text == caption:
+			return child
+	return null
+
+func run() -> void:
+	var atlas = preload("res://atlas/atlas.tscn").instantiate()
+	root.add_child(atlas)
+	find_button(atlas.atlas_ui, "人物生活").pressed.emit()
+	var panel = atlas.life_panel
+	assert(panel.choosing and not atlas.is_processing())
+	# Use a fresh test slot so the player's saves remain untouched.
+	var test_path := "user://test-households-%d.save" % OS.get_process_id()
+	panel.slot = Slot.new(test_path)
+	find_button(panel, "进入此局").pressed.emit()
+	var session = panel.session
+	assert(session.kind == "river" and session.world_seed == 190)
+	var people: Dictionary = session.model.actors()
+	var before: Dictionary = session.snapshot()
+	find_button(panel, people["fisher"]).pressed.emit()
+	assert(session.actor == "fisher" and session.model.state == before.state)
+	find_button(panel, session.model.actions("fisher")["protect"]).pressed.emit()
+	find_button(panel, "保存当前进度").pressed.emit()
+	var saved: Dictionary = session.snapshot()
+	assert(saved.state != before.state)
+	panel.perform("advance")
+	panel.save_game()
+	var latest: Dictionary = session.snapshot()
+	panel.select_menu()
+	panel.select_kind("estate")
+	panel.begin(191)
+	panel.load_game()
+	assert(panel.session.snapshot() == latest)
+	# A partial write must recover the previous generation, including role and cargo.
+	var broken := FileAccess.open(test_path, FileAccess.WRITE)
+	broken.store_string("partial")
+	broken.close()
+	panel.load_game()
+	assert(panel.session.snapshot() == saved and "备份" in panel.notice)
+	panel.set_actor("")
+	find_button(panel, "连续旁观").pressed.emit()
+	var stage = panel.session.model.state.duplicate(true)
+	panel.observation.timeout.emit()
+	assert(not panel.observation.is_stopped() and panel.session.model.state != stage)
+	panel.load_game()
+	assert(panel.observation.is_stopped())
+	panel.closed.emit()
+	assert(atlas.is_processing() and atlas.atlas_ui.visible and not atlas.life_layer.visible)
+	atlas.visit(25)
+	find_button(atlas.district.controls, "人物生活").pressed.emit()
+	assert(not atlas.district.controls.visible and not panel.choosing and panel.session.kind == "estate")
+	var tour := Session.new()
+	assert(tour.restore(panel.session.snapshot()))
+	assert(tour.visit_story("river") and tour.model.state == saved.state and tour.actor == saved.actor)
+	var legacy := saved.duplicate(true)
+	legacy.version = 1
+	legacy.erase("visited")
+	assert(tour.restore(legacy) and tour.model.state == saved.state)
+	find_button(panel, "返回桑田乡").pressed.emit()
+	assert(atlas.district.controls.visible and not atlas.atlas_ui.visible)
+	atlas.return_to_map()
+	atlas.visit(atlas.scenario.cities.find(atlas.roads.sites["会稽"]))
+	find_button(atlas.district.controls, "人物生活").pressed.emit()
+	assert(panel.session.kind == "coast" and not panel.choosing)
+	find_button(panel, "返回会稽").pressed.emit()
+	atlas.return_to_map()
+	find_button(atlas.atlas_ui, "人物生活").pressed.emit()
+	find_button(panel, "选择样局").pressed.emit()
+	find_button(panel, Session.TITLES["estate"]).pressed.emit()
+	find_button(panel, Session.TITLES["coast"]).pressed.emit()
+	find_button(panel, "进入此局").pressed.emit()
+	find_button(panel, panel.session.model.actors()["fisher"]).pressed.emit()
+	find_button(panel, panel.session.model.actions("fisher")["boat_raft"]).pressed.emit()
+	find_button(panel, panel.session.model.actions("fisher")["ground_flat"]).pressed.emit()
+	await process_frame
+	var shore: Dictionary = panel.session.model.state.duplicate(true)
+	assert(shore.stage == "grounds")
+	find_button(panel, "走访" + Session.LOCATIONS["river"]).pressed.emit()
+	find_button(panel, "保存当前进度").pressed.emit()
+	find_button(panel, "读档").pressed.emit()
+	assert(panel.session.kind == "river")
+	find_button(panel, "走访" + Session.LOCATIONS["coast"]).pressed.emit()
+	assert(panel.session.actor == "fisher" and panel.session.model.state == shore)
+	find_button(panel, "旁观").pressed.emit()
+	var before_tide: Dictionary = panel.session.model.state.duplicate(true)
+	find_button(panel, "连续旁观").pressed.emit()
+	panel.observation.timeout.emit()
+	assert(panel.session.model.state != before_tide)
+	find_button(panel, panel.session.model.actors()["fisher"]).pressed.emit()
+	assert(panel.observation.is_stopped())
+	find_button(panel, "返回全国图").pressed.emit()
+	assert(atlas.atlas_ui.visible)
+	for suffix in ["", ".bak", ".tmp"]:
+		if FileAccess.file_exists(test_path + suffix):
+			DirAccess.remove_absolute(test_path + suffix)
+	print("PASS national and town entries, coast observation, role switch, saved visits and backup recovery")
+	quit()

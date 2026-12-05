@@ -40,6 +40,20 @@ func run()->void:
 		folk.animate(4.5)
 		check(carrier.position.distance_to(old_pos)>1.0,"Carrier must walk along the market road")
 		check(merchant.position.is_equal_approx(stall),"Shopkeeper should remain at the stall")
+		var watch: Node3D = folk.people[4][0]
+		check(folk.people[4][5]=="更夫" and not watch.visible,"Night watchman should sleep after the dawn handover")
+		for hour in 24:
+			folk.street_evening.last_time = -1.
+			folk.animate(5.,float(hour))
+			if hour < 5 or hour >= 20:
+				check(watch.visible and watch.get_meta("activity")=="提灯巡夜","Night patrol missing at hour %s" % hour)
+			elif hour >= 6 and hour < 14:
+				check(not watch.visible,"Watchman lacks a daytime sleep period")
+			if hour == 2: check(not carrier.visible and not merchant.visible,"Day workers need an overnight sleep period")
+		if rank >= Places.Rank.COUNTY:
+			folk.street_evening.last_time = -1.
+			folk.animate(6.,10.)
+			check(folk.people[7][5]=="书吏" and folk.people[7][0].visible,"County office needs a separate daytime clerk")
 		model.free()
 	land.free()
 	if not failed: print("PASS seven settlement ranks, landmarks, populations and market activity")

@@ -159,3 +159,43 @@ func rock(seed_value:int)->ArrayMesh:
 
 
 
+
+# Camphor crowns rise above a straight bole. The broader banyan branches start
+# lower, send roots down from their shoulders and spread into a flatter crown.
+func evergreen_tree(banyan: bool, seed_value: int) -> Array:
+	random.seed = seed_value
+	bark.begin(Mesh.PRIMITIVE_TRIANGLES)
+	foliage.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var fork := Vector3(.03, .43 if banyan else .66, .02)
+	branch(Vector3.DOWN*.035, fork, .10 if banyan else .065, .054, 7)
+	for i in 12:
+		var theta := i * 2.39996 + random.randf_range(-.18, .18)
+		var out := Vector3(cos(theta), 0, sin(theta))
+		var side := Vector3(-out.z, 0, out.x)
+		var t := float(i)/11.
+		var reach := lerpf(.80, .28, t) if banyan else lerpf(.50, .12, t)
+		var crown_height := lerpf(.91, 1.17, t) if banyan else lerpf(1.04, 1.52, t)
+		var shoulder := fork + out * reach * .60 + Vector3.UP * (.27 + .17*t)
+		branch(fork, shoulder, .044, .026, 5)
+		if banyan and i % 3 == 0:
+			branch(shoulder, Vector3(shoulder.x+.01, 0, shoulder.z), .018, .012, 4)
+		for j in [-1, 0, 1]:
+			var tip: Vector3 = out * reach + side * j * .16 + Vector3.UP * crown_height
+			branch(shoulder, tip, .025, .006, 4)
+			var width := random.randf_range(.24, .34)
+			sprig(tip, side*width, (out*.82+Vector3.UP*.55)*width, Vector2.ZERO, .84 + .12*t)
+			sprig(tip+Vector3.UP*.075, out*width, (side*.67+Vector3.UP*.61)*width, Vector2.ZERO, .92)
+	return [bark.commit(), foliage.commit()]
+
+func distant_evergreen(banyan: bool) -> ArrayMesh:
+	foliage.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var width := .84 if banyan else .57
+	var height := .42 if banyan else .59
+	var base := .94 if banyan else 1.12
+	for i in 7:
+		var theta := i * TAU/7.
+		var out := Vector3(cos(theta), 0, sin(theta))
+		var side := Vector3(-out.z, 0, out.x)
+		sprig(Vector3.UP*base+out*width*.49, side*width*.73, Vector3.UP*height-out*width*.48, Vector2.ZERO, .88)
+	sprig(Vector3.UP*(base+height*.53), Vector3.RIGHT*width*.76, Vector3.BACK*width*.76, Vector2.ZERO, .95)
+	return foliage.commit()

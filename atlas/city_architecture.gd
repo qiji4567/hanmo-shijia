@@ -12,6 +12,12 @@ const PALETTES = {
 	"grain":["#c1a46c",0], "leaf":["#73774c",0]
 }
 
+# Front step transforms let residents meet outside the actual seed-generated rooms.
+var village_doors := {}
+var home_porches: Array[Transform3D] = []
+var hearth_sites: Array[Dictionary] = []
+var door_material: Material
+var exposed_surfaces: Array[ShaderMaterial] = []
 var _batches: Dictionary = {}
 var _shapes: Dictionary = {}
 var _materials: Dictionary = {}
@@ -21,8 +27,12 @@ var _rng := RandomNumberGenerator.new()
 
 func build(parent:Node3D, seed_value:int, town_name:="",land=null,rank:int=-1)->void:
 	_rng.seed=seed_value
+	village_doors.clear()
+	home_porches.clear()
+	hearth_sites.clear()
 	_batches.clear()
 	_materials.clear()
+	exposed_surfaces.clear()
 	_roof_tools.clear()
 	_solid=StaticBody3D.new()
 	_solid.name="WallsAndBuildings"
@@ -58,6 +68,9 @@ func build(parent:Node3D, seed_value:int, town_name:="",land=null,rank:int=-1)->
 		material.set_shader_parameter("earth_scan",earthen_texture)
 		material.set_shader_parameter("surface_kind",PALETTES[key][1])
 		_materials[key]=material
+		if key in ["tile","dark_tile","ridge","road","paving"]:
+			exposed_surfaces.append(material)
+	door_material = _materials["timber"]
 	for key in ["tile","dark_tile"]:
 		var builder=SurfaceTool.new()
 		builder.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -230,19 +243,48 @@ func _lattice(f:Transform3D,x:float,z:float,y:float,w:float,h:float)->void:
 	for i in range(1,4):
 		_box("timber",f,Vector3(x,y+h*(i/4.-.5),z+.12),Vector3(w-.12,.04,.05))
 
-func _hall(f:Transform3D,w:float,d:float,h:float,formal:=false,collide:=true)->void:
+func _hall(f:Transform3D,w:float,d:float,h:float,formal:=false,collide:=true,domestic:=false)->void:
 	var base=.50 if formal else .22
 	var veranda=1.15 if formal else .67
-	var cols=5 if formal else 3
+	var cols=5 if formal else (4 if domestic else 3)
 	var timber="vermillion" if formal else "timber"
 	_box("stone" if formal else "earth",f,Vector3(0,base*.5,0),Vector3(w+.40,base,d+veranda))
-	_box("lime" if formal else "earth",f,Vector3(0,base+h*.5,-veranda*.34),Vector3(w-.48,h,d-.68),collide)
+	var wall_center := Vector3(0,base+h*.5,-veranda*.34)
+	var wall := Vector3(w-.48,h,d-.68)
 	var front=(d-.68)*.5-veranda*.34+.02
 	var door_w=1.85 if formal else 1.25
-	_box(timber,f,Vector3(0,base+1.15,front+.06),Vector3(door_w,2.3,.17))
-	_box("ridge",f,Vector3(0,base+1.12,front+.16),Vector3(.049,2.22,.045))
+	if domestic:
+		# A shallow, dark entry lets a person pass behind the wall before the
+		# exterior actor is hidden. Keep private rooms closed to the walking camera.
+		var recess := .78
+		_box("earth",f,wall_center-Vector3.BACK*recess*.5,wall-Vector3.BACK*recess)
+		var side_width: float = (wall.x-door_w)*.5
+		for side in [-1.,1.]:
+			_box("earth",f,Vector3(side*(door_w+side_width)*.5,wall_center.y,front-recess*.5),Vector3(side_width,h,recess))
+		if h > 2.2:
+			_box("earth",f,Vector3(0,base+(h+2.2)*.5,front-recess*.5),Vector3(door_w,h-2.2,recess))
+		_box("timber",f,Vector3(0,base+1.1,front-recess+.03),Vector3(door_w,2.2,.055))
+		if collide: _collision(f,wall_center,wall)
+	else:
+		_box("lime" if formal else "earth",f,wall_center,wall,collide)
+		_box(timber,f,Vector3(0,base+1.15,front+.06),Vector3(door_w,2.3,.17))
+		_box("ridge",f,Vector3(0,base+1.12,front+.16),Vector3(.049,2.22,.045))
 	for side in [-1,1]:
 		_lattice(f,side*w*.33,front+.02,base+h*.55,w*.20,h*.39)
+	if domestic:
+		var porch := f.translated_local(Vector3(0,0,(d+veranda)*.5+1.05))
+		home_porches.append(porch)
+		var panes: Array[Transform3D] = []
+		for side in [-1.,1.]:
+			var glass := f.translated_local(Vector3(side*w*.33,base+h*.55,front+.127))
+			glass.basis = glass.basis.scaled_local(Vector3(w*.20-.16,h*.39-.14,.006))
+			panes.append(glass)
+		# A shallow oil cup under the eaves, on a small bracket beside the door.
+		var shelf := f.translated_local(Vector3(door_w*.5+.26,base+1.38,front+.32))
+		_box("timber",shelf,Vector3(0,-.08,-.04),Vector3(.34,.09,.43))
+		_part("clay","jar",shelf,Vector3.ZERO,Vector3(.22,.10,.19))
+		hearth_sites.append({"porch":porch, "panes":panes, "door":f.translated_local(Vector3(0,base,front+.06)), "wick":shelf*Vector3(.035,.09,.025),
+			"smoke":f*Vector3(-w*.22,base+h+d*.26-.12,-.70)})
 	for c in cols:
 		var x=w*(float(c)/(cols-1)-.5)
 		_column(f,x,(d+veranda)*.5-.16,base,h,.18 if formal else .12,formal,collide)
@@ -335,10 +377,14 @@ func _rural_centre(parent:Node3D,rank:int,town_name:String)->void:
 	for i in 4+rank*2:
 		var side := -1. if i%2==0 else 1.
 		var lot := _frame(side*_rng.randf_range(15.,24.),0.,-22.+16.*floori(i*.5),-side*1.20+_rng.randf_range(-.21,.21))
-		_hall(lot,_rng.randf_range(5.1,8.1),4.2,2.5)
+		if rank == Places.Rank.VILLAGE:
+			village_doors[["clinic","inn","tavern","gaming"][i]] = lot.translated_local(Vector3(0,0,3.7))
+		_hall(lot,_rng.randf_range(5.1,8.1),4.2,2.5,false,true,true)
 		_pottery(lot,Vector3(2.6,0,3.2),.65)
 		if rank>Places.Rank.VILLAGE: _yard_wall(lot*_frame(5.,0,1.,PI*.5),6.)
-	_hall(_frame(0,0,-32.),7.+rank*2.5,6.3,2.6+rank*.35)
+	if rank == Places.Rank.VILLAGE:
+		village_doors["entertainment"] = _frame(0,0,-27.2)
+	_hall(_frame(0,0,-32.),7.+rank*2.5,6.3,2.6+rank*.35,false,true,rank==Places.Rank.VILLAGE)
 	if rank==Places.Rank.TOWN:
 		for side in [-1.,1.]: _hall(_frame(side*33.,0,20.,PI),12.,5.,3.1)
 
@@ -370,7 +416,7 @@ func _neighbourhoods()->void:
 			var lot=_frame(x,0,z,angle)
 			var w=_rng.randf_range(7.0,9.3)
 			var d=_rng.randf_range(4.4,5.6)
-			_hall(lot,w,d,_rng.randf_range(2.45,3.10))
+			_hall(lot,w,d,_rng.randf_range(2.45,3.10),false,true,true)
 			var side=1. if x>0 else -1.
 			var wing=lot*_frame(side*6.7,0,2.4,-side*PI*.5)
 			_hall(wing,4.4,3.1,2.1)
@@ -482,4 +528,4 @@ func _outer_villages(land,rank:int)->void:
 				var f=_frame(x,y,z,PI*row+_rng.randf_range(-.12,.12))
 				var w=_rng.randf_range(5.3,9.1)
 				_box("earth",f,Vector3(0,-.45,0),Vector3(w+1.2,1.1,6.0))
-				_hall(f,w,4.5,_rng.randf_range(2.25,3.0))
+				_hall(f,w,4.5,_rng.randf_range(2.25,3.0),false,true,true)

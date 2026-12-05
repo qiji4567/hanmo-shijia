@@ -1,8 +1,12 @@
 shader_type spatial;
+uniform int crop_stage=2;
+uniform bool rice=false;
+uniform float field_water=.35;
 render_mode cull_disabled;
 
 uniform sampler2D biome : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform sampler2D hydro : repeat_disable, filter_linear_mipmap_anisotropic;
+uniform sampler2D river_names : repeat_disable, filter_nearest;
 uniform sampler2D world_biome : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D grass_scan : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D soil_scan : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -11,14 +15,19 @@ uniform vec2 detail_origin;
 uniform vec2 global_origin;
 uniform int season;
 uniform float wet;
+#include "res://atlas/ground_weather.gdshaderinc"
+#include "res://atlas/hazard_ground.gdshaderinc"
 uniform float snow;
+uniform float rain_rate;
 varying vec3 ground_pos;
 varying vec3 cover;
+varying float steppe_cover;
 varying vec3 terrain_normal;
 
 void vertex(){
 	ground_pos=VERTEX;
 	cover=COLOR.rgb;
+	steppe_cover=COLOR.a;
 	terrain_normal=NORMAL;
 }
 
@@ -71,7 +80,7 @@ void fragment(){
 	float slope=length(terrain_normal.xz)/max(.1,terrain_normal.y);
 	float foothill=smoothstep(.46,.69,basin+.16*green+min(.31,3.4*slope));
 	float regional=smoothstep(6.,85.,footprint);
-	float rolling=(1.-dry)*(1.-rock)*(1.-water);
+	float rolling=(1.-dry)*(1.-rock)*(1.-water)*(1.-steppe_cover);
 	// Kilometre-scale cultivated blocks follow broad valley axes. Field rows
 	// merge into the block's mean tone once their projected width is subpixel.
 	vec2 valley=mat2(vec2(.913,.408),vec2(-.408,.913))*ridge_km;
@@ -97,12 +106,13 @@ void fragment(){
 	float crop=hash2(block*9.+floor(plots));
 	vec2 edge=min(fract(plots),1.-fract(plots));
 	float inside=smoothstep(.008,.055,min(edge.x,edge.y));
-	float cultivation=(1.-forest)*(1.-dry)*(1.-rock)*smoothstep(.39,.65,broad)*(1.-water);
+	float cultivation=(1.-forest)*(1.-dry)*(1.-rock)*smoothstep(.39,.65,broad)*(1.-water)*(1.-steppe_cover);
 	vec3 crops=mix(vec3(.198,.219,.153),vec3(.291,.264,.174),crop);
-	if(season==2) crops=mix(vec3(.285,.232,.106),vec3(.401,.335,.151),crop);
-	if(season==3) crops=mix(vec3(.147,.114,.080),vec3(.252,.207,.133),crop);
+	if(crop_stage==4) crops=mix(vec3(.285,.232,.106),vec3(.401,.335,.151),crop);
+	if(crop_stage==0 || crop_stage==1 || crop_stage==5) crops=mix(vec3(.147,.114,.080),vec3(.252,.207,.133),crop);
 	// At human scale, planted geometry identifies the actual worked plots.
 	float aerial=smoothstep(.32,2.5,footprint)*(1.-smoothstep(12.,48.,footprint));
+	if(rice) crops=mix(crops,vec3(.12,.21,.19),field_water*(crop_stage <= 2 ? .48 : .12));
 	earth=mix(earth,crops,cultivation*inside*aerial*.48);
 	// Grey-green herbage, dry litter and exposed loam break up at different
 	// lengths. Rotate and warp the scans so stones do not form a square grid.
@@ -127,17 +137,37 @@ void fragment(){
 	float det=dot(dx,u);
 	NORMAL=normalize(abs(det)*NORMAL-sign(det)*(dFdx(micro)*u+dFdy(micro)*v)+NORMAL*.000001);
 	earth=mix(earth,vec3(.47,.399,.27),shore*.42);
+	vec2 map_position=UV*vec2(168.,96.)-vec2(84.,48.);
+	earth=parched_soil(earth,p,impact(drought_zone,map_position),meadow,footprint);
+	float loss=max(impact(pests_zone,map_position),impact(locust_zone,map_position));
+	earth=mix(earth,vec3(.36,.26,.13),loss*cultivation*blighted_rows(p));
+	float slip=impact(landslide_zone,map_position)*smoothstep(.06,.22,slope)*smoothstep(.48,.78,broad);
+	earth=mix(earth,loam,slip);
+	float rupture=impact(quake_zone,map_position);
+	if (rupture>0.) {
+		float fault=abs(fract((p.x+.23*p.y+1.8*sin(p.y*.19)+.3*sin(p.y*2.4))/99.+.5)-.5)*99.;
+		earth*=1.-.73*rupture*(1.-smoothstep(.12,.42,fault))*close;
+	}
 	earth*=1.-wet*.29;
 	float alpine=smoothstep(4200.,5400.,ground_pos.y+(broad-.5)*400.);
-	earth=mix(earth,vec3(.82,.85,.84),max(snow*(.68+.32*meadow),alpine));
+	float pack=max(snow_on_ground(snow,.60*meadow+.40*hollow),alpine);
+	pack=max(pack,impact(snowstorm_zone,map_position)*smoothstep(.42,.64,hollow));
+	float pool=pooled_water(wet,.65*hollow+.35*meadow,1.-smoothstep(.025,.12,slope))*(1.-pack)*close;
+	earth=mix(earth,vec3(.075,.122,.13),pool*.68);
+	earth=mix(earth,vec3(.82,.85,.84),pack);
 	float wave=sin(p.x*.36+p.y*.51+TIME*1.6+3.*value_noise(p/8.));
 	float glint=smoothstep(.75,.99,wave)*close*.035;
 	vec3 fresh=mix(vec3(.074,.217,.206),vec3(.158,.294,.24),broad);
+	float loess=step(.8,texture(river_names,(UV*(hydro_size-1.)+.5)/hydro_size).r)*smoothstep(.54,.61,UV.x)*waters.g*(1.-waters.b);
+	fresh=mix(fresh,mix(vec3(.275,.185,.094),vec3(.397,.296,.173),broad),loess*(.68+.24*wet));
 	vec3 sea=mix(vec3(.039,.126,.183),vec3(.091,.239,.25),1.-waters.a);
+	float flood=impact(flood_zone,map_position)*smoothstep(.19,.55,max(waters.b,waters.g))*(1.-smoothstep(.08,.2,slope))*waters.r;
+	earth=mix(earth,vec3(.20,.19,.105)+glint,flood*.82);
 	vec3 surface=mix(earth,mix(sea,fresh,inland)+glint,water);
+	surface+=rain_rings(p,rain_rate,TIME,footprint)*max(water,pool)*.18;
 	// Palette constants describe linear reflectance. Compatibility lights and
 	// writes its colour in sRGB; convert once after blending the materials.
 	ALBEDO=OUTPUT_IS_SRGB ? pow(max(surface,vec3(0.)),vec3(.55))*.90 : surface;
-	ROUGHNESS=mix(.94-.13*wet,.40,water);
-	SPECULAR=mix(.13,.39,water);
+	ROUGHNESS=mix(mix(.94-.13*wet,.18,pool),.40,water);
+	SPECULAR=mix(mix(.13,.60,pool),.39,water);
 }

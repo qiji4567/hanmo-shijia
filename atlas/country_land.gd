@@ -2,7 +2,7 @@ extends MeshInstance3D
 
 # Geographic positions are expressed in atlas units. A global sinusoidal
 # projection keeps longitudinal distances in metres at the local latitude.
-const DEG_M := 111195.08
+const DEG_M := preload("res://atlas/map_geography.gd").METRES_PER_DEGREE
 const GRID := 72
 const HYDRO = preload("res://atlas/coasts_and_rivers.png")
 const COVER = preload("res://atlas/surface_color.jpg")
@@ -28,9 +28,12 @@ func from_map(p:Vector2) -> Vector2:
 	return project(p)-projected_origin
 
 func to_map(p:Vector2) -> Vector2:
-	var northing := (projected_origin.y+p.y)/(DEG_M/2.4)
+	return unproject(projected_origin+p)
+
+static func unproject(p:Vector2) -> Vector2:
+	var northing := p.y/(DEG_M/2.4)
 	var parallel := maxf(.01,cos(deg_to_rad(34.-northing/2.4)))
-	return Vector2((projected_origin.x+p.x)/((DEG_M/2.8)*parallel),northing)
+	return Vector2(p.x/((DEG_M/2.8)*parallel),northing)
 
 func seed_for_cell(cell:Vector2i) -> int:
 	var key := cell+grid_offset
@@ -56,6 +59,7 @@ func setup(source, location:Vector2, seed_value:int) -> void:
 	ground.shader = preload("res://atlas/country_ground.gdshader")
 	ground.set_shader_parameter("biome",COVER)
 	ground.set_shader_parameter("hydro",HYDRO)
+	ground.set_shader_parameter("river_names",preload("res://atlas/major_rivers.png"))
 	ground.set_shader_parameter("world_biome",preload("res://atlas/world_surface.jpg"))
 	ground.set_shader_parameter("grass_scan",preload("res://atlas/surfaces/aerial_grass_rock.jpg"))
 	ground.set_shader_parameter("soil_scan",preload("res://atlas/surfaces/brown_mud_dry.jpg"))
@@ -110,6 +114,17 @@ func is_marine(x:float,z:float) -> bool:
 	var map := to_map(Vector2(x,z))
 	return hydro_at(map,base_height(map)).r < .5
 
+func fish_species_at(x:float,z:float) -> String:
+	var map := to_map(Vector2(x,z))
+	var base := base_height(map)
+	var hydro := hydro_at(map,base)
+	if hydro.r < .5 or water_amount(hydro) < .5: return ""
+	if preload("res://atlas/natural_world.gd").is_qinghai_lake(map,hydro):
+		return "青海湖裸鲤"
+	# Omit unmodelled high plateau fish assemblages from these lowland schools.
+	if base >= 3000.: return ""
+	return "鲤鱼"
+
 func surface_height(p:Vector2,map:Vector2,base:float,h:Color,n:float) -> float:
 	var e := smoothstep(180.,2400.,base)
 	var wp := p+projected_origin
@@ -139,7 +154,11 @@ func cover_at(map:Vector2,base:float,n:float) -> Color:
 	var sand := smoothstep(.012,.087,c.r-c.g)*smoothstep(.27,.60,c.r)
 	var arid := clampf(sand*(.44+1.27*inland)*basin,0.,1.)
 	var wooded := clampf(.37+n*.69+(c.g-c.r)*2.1 + smoothstep(220.,1450.,base)*.25,0.,1.)
-	return Color(wooded*(1.-arid)*(1.-high),arid,high,1.)
+	# The northern interior grades from bare basins into open grassland and
+	# then into woodland. Keep the ecotone continuous across terrain tiles.
+	var grass_belt := smoothstep(38.,43.,latitude) * smoothstep(98.,108.,longitude) * (1.-smoothstep(120.,125.,longitude))
+	var steppe := grass_belt*(1.-smoothstep(.36,.64,arid))*(1.-high)
+	return Color(wooded*(1.-arid)*(1.-high)*(1.-steppe*.81),arid,high,steppe)
 
 func habitat_at(x:float,z:float) -> String:
 	var map := to_map(Vector2(x,z))
@@ -152,6 +171,7 @@ func habitat_at(x:float,z:float) -> String:
 	var cover := cover_at(map,base,noise.get_noise_2d(wp.x,wp.y))
 	if cover.b>.55: return "highland"
 	if cover.g>.52: return "arid"
+	if cover.a>.48: return "steppe"
 	if cover.r>.56: return "woodland"
 	return "plain"
 
@@ -204,6 +224,7 @@ func refresh(center:Vector2,view_radius:float) -> void:
 	mesh = next
 
 func set_conditions(season:int,weather:Dictionary) -> void:
-	ground.set_shader_parameter("season",season)
+	ground.set_shader_parameter("season",weather.get("foliage_season",season))
 	ground.set_shader_parameter("wet",float(weather.get("wetness",0.)))
+	ground.set_shader_parameter("rain_rate",weather.get("precip",0.) if weather.get("kind",0)==2 else 0.)
 	ground.set_shader_parameter("snow",float(weather.get("snow",0.)))

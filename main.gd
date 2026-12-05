@@ -1,9 +1,17 @@
 extends Control
 
+signal atlas_requested
+
+var embedded := false
+var grain_view := false
+var campaign_slot = preload("res://campaign_save.gd").new()
+var campaign_message := ""
+
 var world = preload("res://world.gd").new()
 var active_lane := 1
 var selected := 0
 var playing := false
+var choosing_start := false
 
 var planning := false
 var path: Array = []
@@ -24,13 +32,15 @@ func draft() -> void:
 	refresh()
 
 func route_click(city: int) -> void:
+	notice = ""
 	if path.has(city):
 		path.resize(path.find(city)+1)
 	elif world.owner[path.back()]!=world.player or not world.adjacent(path.back(),city):
 		notice="先点已有路线撤回至该城，再选择相邻目的地。"
 	else:
-		path.append(city)
-		notice=""
+		notice = world.road_closure(path.back(), city, world.month + path.size())
+		if notice.is_empty():
+			path.append(city)
 	refresh()
 
 func dispatch() -> void:
@@ -82,7 +92,7 @@ func label(value: String,x: int,y: int,w: int,pt: int) -> void:
 	item.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	place(item,x,y,w,38)
 
-func button(value: String,x: int,y: int,w: int,action: Callable) -> void:
+func button(value: String,x: int,y: int,w: int,action: Callable) -> Button:
 	var item := Button.new()
 	item.text = value
 	item.add_theme_font_size_override("font_size",19)
@@ -97,17 +107,67 @@ func button(value: String,x: int,y: int,w: int,action: Callable) -> void:
 	hover.bg_color = Color("#546448")
 	item.add_theme_stylebox_override("hover",hover)
 	item.pressed.connect(action)
+	return item
 
 func panel(y: int,h: int) -> void:
 	var rect := ColorRect.new()
 	rect.color = Color(0.07,0.13,0.12,0.95)
 	place(rect,0,y,1200,h)
 
+func return_to_atlas() -> void:
+	if embedded:
+		atlas_requested.emit()
+	else:
+		get_tree().change_scene_to_file("res://atlas/atlas.tscn")
+
+func reset_controls() -> void:
+	choosing_start = false
+	planning = false
+	path = []
+	leader = 0
+	ratio = 60
+	rations = 2
+	active_lane = 1
+	notice = ""
+	campaign_message = ""
+
 func begin(side: int) -> void:
+	reset_controls()
+	grain_view = false
 	world = preload("res://world.gd").new()
 	world.player = side
 	selected = side
 	playing = true
+	refresh()
+
+func begin_grain_campaign() -> void:
+	reset_controls()
+	world = preload("res://world.gd").new()
+	world.start_grain_campaign()
+	selected = 0
+	grain_view = true
+	playing = true
+	refresh()
+
+func save_campaign() -> void:
+	campaign_slot.save_world(world)
+	campaign_message = campaign_slot.message
+	refresh()
+
+func load_campaign() -> void:
+	var loaded = campaign_slot.load_world()
+	if loaded != null:
+		reset_controls()
+		world = loaded
+		playing = true
+		selected = maxi(0, world.capital(world.player))
+		grain_view = not world.grain_campaign.is_empty()
+	campaign_message = campaign_slot.message
+	refresh()
+
+func toggle_grain_view() -> void:
+	grain_view = not grain_view
+	campaign_message = ""
 	refresh()
 
 func select_city(city: int) -> void:
@@ -118,6 +178,7 @@ func select_city(city: int) -> void:
 	refresh()
 
 func order(value: String) -> void:
+	campaign_message = ""
 	if value=="出征":
 		draft()
 		return
@@ -157,7 +218,7 @@ func battle_screen() -> void:
 	backdrop.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	place(backdrop,0,64,1200,430)
 	panel(480,280)
-	label("%s之战　·　第 %d / 5 轮" % [world.NAMES[b.target],b.round_no],420,12,720,23)
+	label("%s之战　·　第 %d / 5 轮" % [world.NAMES[b.target],b.round_no],461,12,273,20)
 	var names := ["左翼","中军","右翼"]
 	for i in 3:
 		var title := "%s　%s　%s" % ["◆" if active_lane==i else "◇",names[i],"敌军主攻" if b.enemy_lane==i else "交战"]
@@ -184,6 +245,15 @@ func refresh() -> void:
 	for item in get_children():
 		remove_child(item)
 		item.queue_free()
+	draw_campaign()
+	draw_navigation()
+
+func select_start(choosing: bool) -> void:
+	choosing_start = choosing
+	campaign_message = ""
+	refresh()
+
+func draw_campaign() -> void:
 	var map := TextureRect.new()
 	map.texture = preload("res://art/river.png")
 	map.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -192,16 +262,21 @@ func refresh() -> void:
 	panel(0,64)
 	label("汉末世家",28,8,300,34)
 	panel(480,280)
-	if not playing:
+	if not playing or choosing_start:
 		label("群雄逐鹿",45,495,750,38)
-		label("选择势力，从一城起家。经营粮田、招募部曲、培养家人，争夺道路相连的八城。",45,562,1100,22)
-		button("三维全国地图",690,650,260,func(): get_tree().change_scene_to_file("res://atlas/atlas.tscn"))
+		label("选曹操或袁术可从一城起家，争夺八城。选一州粮道，须在四季内从许县向陈留、颍川按期送粮。",45,562,1100,22)
+		button("一州粮道",615,650,260,begin_grain_campaign)
 		button("曹操　·　许县",45,650,260,begin.bind(0))
 		button("袁术　·　汝南",330,650,260,begin.bind(1))
+		if playing:
+			button("继续当前战役",900,650,252,select_start.bind(false))
 		return
-	label("%s势力　　%d 年 %d 月" % [world.FACTIONS[world.player],190+int(world.month/12.0),1+world.month%12],750,14,445,22)
+	label("%s势力　　%d 年 %d 月" % [world.FACTIONS[world.player],190+int(world.month/12.0),1+world.month%12],202,14,248,19)
 	if world.battle != null:
 		battle_screen()
+		return
+	if grain_view and not world.grain_campaign.is_empty():
+		draw_grain_campaign()
 		return
 	for edge in world.ROADS:
 		road(world.POS[edge[0]],world.POS[edge[1]])
@@ -216,7 +291,10 @@ func refresh() -> void:
 		planner()
 		return
 	if world.finished():
-		label("八城归一" if world.owner.count(world.player)==world.owner.size() else "城池尽失",45,500,1000,38)
+		var outcome: String = "八城归一" if world.owner.count(world.player)==world.owner.size() else "城池尽失"
+		if not world.grain_campaign.is_empty():
+			outcome = world.grain_campaign.result
+		label(outcome,45,500,1100,28)
 		label(world.log_text,45,567,1100,22)
 		button("重新选择势力",45,650,230,func(): playing=false; refresh())
 		return
@@ -230,7 +308,61 @@ func refresh() -> void:
 	for i in options.size():
 		button(options[i],30+164*i,675,148,order.bind(options[i]))
 
+func draw_navigation() -> void:
+	if playing and not choosing_start and world.battle == null and not planning:
+		button("选择开局",453,7,119,select_start.bind(true))
+		if not world.grain_campaign.is_empty():
+			button("军政与出征" if grain_view else "粮道账簿",582,7,144,toggle_grain_view)
+	if playing:
+		button("存档",740,7,96,save_campaign)
+	button("读档",848,7,96,load_campaign).disabled = not campaign_slot.available()
+	button("全国地图",958,7,206,return_to_atlas)
+	if not campaign_message.is_empty():
+		label(campaign_message,32,721,1130,16)
 
+func execute_grain_order(id: String) -> void:
+	campaign_message = world.grain_act(id)
+	refresh()
 
+func report_column(x: int, width: int) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	place(scroll,x,144,width,490)
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation",12)
+	scroll.add_child(content)
+	return content
 
+func report_text(content: VBoxContainer, value: String, color: Color) -> void:
+	var item := Label.new()
+	item.text = value
+	item.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	item.add_theme_font_size_override("font_size",20)
+	item.add_theme_color_override("font_color",color)
+	content.add_child(item)
 
+func draw_grain_campaign() -> void:
+	panel(64,696)
+	label("一州粮道",32,81,545,32)
+	label("转运账簿",642,81,530,28)
+	var operations := report_column(32,567)
+	report_text(operations,world.grain_summary(),Color("#f3e3bf"))
+	var choices: Dictionary = world.grain_actions()
+	var menu := HFlowContainer.new()
+	menu.add_theme_constant_override("h_separation",10)
+	menu.add_theme_constant_override("v_separation",8)
+	operations.add_child(menu)
+	for id in choices:
+		var option := Button.new()
+		option.text = choices[id]
+		option.add_theme_font_size_override("font_size",19)
+		option.custom_minimum_size = Vector2(124,44)
+		menu.add_child(option)
+		option.pressed.connect(execute_grain_order.bind(id))
+	var ledger := report_column(642,524)
+	report_text(ledger,world.grain_ledger(),Color("#d3d9c3"))
+	if world.finished():
+		button("重新选择势力",32,657,230,func(): playing=false; refresh())
+	else:
+		button("推进一月",32,657,200,order.bind("休养"))

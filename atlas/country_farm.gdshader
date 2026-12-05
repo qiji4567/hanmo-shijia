@@ -4,16 +4,28 @@ render_mode cull_disabled;
 // UV2.x selects the surface. UV2.y marks the tips of grain stalks.
 uniform sampler2D soil_scan : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D timber_scan : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
-uniform int season = 0;
+uniform int crop_stage = 2;
+uniform bool rice = false;
+uniform float field_water = .35;
+uniform float ditch_water = .35;
 uniform float wet = 0.0;
 uniform float snow = 0.0;
+uniform float crop_loss = 0.0;
+uniform float leaf_pests = 0.0;
+uniform float drought = 0.0;
+float eaten_patch(vec2 p) {
+	return smoothstep(-.30,.33,sin(p.y*.11+.7*sin(p.x*.13))+.64*cos(p.x*.27+p.y*.02));
+}
 varying vec3 point;
 varying vec3 face;
 varying float local_height;
 
 void vertex() {
-	if (UV2.x > 6.5 && UV2.y > 0.0) {
-		float growth = season == 3 ? .15 : (season == 0 ? .53 : 1.);
+	if (UV2.x > 6.5) {
+		float growth = crop_stage == 1 ? .23 : (crop_stage == 2 ? .70 : 1.0);
+		if (crop_stage == 5) growth = .22;
+		vec2 soil_point=(MODEL_MATRIX*vec4(VERTEX,1.)).xz;
+		growth*=1.-crop_loss*.82*eaten_patch(soil_point);
 		VERTEX.y *= growth;
 		VERTEX.x += (.07*sin(TIME*1.7 + INSTANCE_CUSTOM.r*6.28 + VERTEX.x) + .025*cos(TIME*3.1)) * UV2.y * growth;
 	}
@@ -55,19 +67,42 @@ void fragment() {
 		color *= .80+.43*aging;
 		color *= (kind < 3.5 ? .82+.13*grain : .65+.26*grain)*(1.+fade*(.14*ribs-.18*seam));
 		rough = kind < 3.5 ? .71 : .98;
-	} else if (kind > 5.5) {
-		vec3 green = mix(vec3(.18,.275,.072),vec3(.31,.39,.14),COLOR.g);
-		vec3 crop = season == 2 ? vec3(.51,.33,.094) : (season == 3 ? vec3(.32,.26,.15) : green);
+	} else if (kind > 5.2 && kind < 5.8) {
+		float ripple = .5+.5*sin(point.x*3.+point.z*7.+TIME);
+		color = mix(vec3(.15,.09,.043),vec3(.16,.25,.235)+ripple*.035,ditch_water);
+		rough = mix(.95,.19,ditch_water);
+	} else if (kind > 5.8) {
+		vec3 green = mix(vec3(.074,.23,.035),vec3(.19,.37,.07),COLOR.g);
+		vec3 crop = crop_stage == 4 ? vec3(.47,.38,.094) : (crop_stage == 5 ? vec3(.32,.23,.096) : green);
+		if (kind > 7.5 && kind < 8.5) crop = crop_stage == 4 ? vec3(.70,.51,.16) : vec3(.38,.46,.12);
+		float stripped=eaten_patch(point.xz)*crop_loss;
+		crop=mix(crop,vec3(.43,.34,.12),max(stripped,drought*.78));
 		if (kind < 6.5) {
 			float furrow = UV.y*1.75;
 			float row = .5+.5*cos(furrow*6.283);
 			row = mix(.5,row,1.-smoothstep(.2,.85,fwidth(furrow)));
-			float cover = season == 3 ? .15 : (season == 0 ? .45 : .85);
+			float cover = (crop_stage >= 2 && crop_stage <= 4) ? .64 : (crop_stage == 1 ? .14 : .04);
 			float clod = dot(texture(soil_scan,point.xz*.42).rgb,vec3(.3,.56,.14));
-			color = mix(vec3(.18,.123,.060)*(.7+clod),crop,(.18+.78*row)*cover);
+			float pool = smoothstep(.30,.77,field_water) * (rice ? .90 : .35) * (1.-row*.36);
+			float ripple = .5+.5*sin(point.z*8.+point.x*.8+sin(point.x*2.+TIME*.6)*.6+TIME*.9);
+			vec3 dirt = vec3(.19,.113,.054)*(.75+clod)*(.80+.22*row);
+			color = mix(dirt,vec3(.19,.29,.275)+ripple*.047,pool);
+			rough = mix(.95,.24,pool);
+			color = mix(color,crop,row*cover*(1.-stripped*.8));
 		} else {
+			if (crop_stage == 0 || (crop_stage == 5 && kind < 8.5)) discard;
+			if (kind > 7.5 && kind < 8.5 && crop_stage < 3) discard;
+			if (leaf_pests > 0. && UV2.y > .15) {
+				vec2 leaf_cell=vec2((point.x+.43*point.z)*29.,point.y*41.);
+				vec2 rim=fract(leaf_cell)-.5;
+				float cluster=fract(sin(dot(floor(leaf_cell),vec2(11.79,59.81)))*2853.);
+				float bite=1.-smoothstep(.12,.28,length(rim));
+				float detail=1.-smoothstep(.14,.6,max(fwidth(leaf_cell.x),fwidth(leaf_cell.y)));
+				if (cluster<stripped*leaf_pests*.55 && bite*detail>.55) discard;
+				crop=mix(crop,vec3(.36,.22,.07),bite*detail*stripped*leaf_pests*.65);
+			}
 			color = crop*mix(.65,1.25,UV2.y);
-			if (season == 2) color *= mix(.85,1.21,COLOR.r);
+			if (crop_stage == 4) color *= mix(.85,1.21,COLOR.r);
 		}
 	}
 	float snow_cover = clamp(snow * smoothstep(.38,.88,face.y),0.,1.);

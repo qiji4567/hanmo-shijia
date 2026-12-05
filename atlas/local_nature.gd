@@ -2,12 +2,20 @@ extends Node3D
 
 # Local metres: typical broadleaf 7–12 m, conifers 9–16 m, verge grasses
 # 12–50 cm. The national map has its own symbols and level of detail.
+const Region = preload("res://atlas/region_woodland.gd")
 const Botany=preload("res://atlas/botany.gd")
 const Builder=preload("res://atlas/local_mesh_builder.gd")
 const Wildlife=preload("res://atlas/local_wildlife.gd")
 const TILE_METRES=68.0
 var rng:=RandomNumberGenerator.new()
 var wildlife
+var town := ""
+var field_plants = preload("res://atlas/field_observations.gd").new()
+const GateStories = preload("res://atlas/gate_tree_stories.gd")
+var gate_tree_index := -1
+var gate_tree_species := ""
+const TREE_NAMES := ["阔叶树","阔叶树","松树","松树","柳树","柳树","樟树","榕树"]
+var evergreen_leaf := ShaderMaterial.new()
 var canopy:=ShaderMaterial.new()
 var needles:=ShaderMaterial.new()
 var deciduous_crowns:Node3D
@@ -147,6 +155,8 @@ func vegetation()->void:
 	canopy.shader=preload("res://atlas/local_leaves.gdshader")
 	canopy.set_shader_parameter("sprigs",preload("res://atlas/foliage_sprigs.png"))
 	canopy.set_shader_parameter("broadleaf",preload("res://atlas/oak_bough.png"))
+	evergreen_leaf = canopy.duplicate()
+	evergreen_leaf.set_shader_parameter("season_tint", Color("#386d50"))
 	needles=canopy.duplicate()
 	needles.set_shader_parameter("season_tint",Color("#44674f"))
 	willow_leaf=canopy.duplicate()
@@ -157,13 +167,13 @@ func vegetation()->void:
 	bark.shader=preload("res://atlas/local_bark.gdshader")
 	var willow_bark:ShaderMaterial=bark.duplicate()
 	willow_bark.set_shader_parameter("willow",true)
-	var locations=[[],[],[],[],[],[]]
+	var locations=[[],[],[],[],[],[],[],[]]
 	# Irregular wooded belts surround open pastures. Clusters taper at their edges.
 	for i in 125:
 		var cx=rng.randf_range(-295,295)
 		var cz=rng.randf_range(-260,310)
 		if not allowed(cx,cz,5.): continue
-		var species=rng.randi_range(0,5)
+		var species := Region.grove(town, rng)
 		for j in rng.randi_range(4,10):
 			var x=cx+rng.randfn(0.,10.)
 			var z=cz+rng.randfn(0.,9.)
@@ -171,25 +181,43 @@ func vegetation()->void:
 			if absf(x)<24. and z>48. and z<91.: continue
 			add_tree(locations,species,Vector3(x,0,z))
 	# Mature roadside elms and willows create a frame without blocking the gate view.
-	for anchor in [Vector3(-14.,0,56.),Vector3(17.4,0,62.),Vector3(-22.,0,71.),Vector3(26.,0,68.),Vector3(-15.,0,93.),Vector3(23.,0,104.)]:
-		add_tree(locations,4 if anchor.x>0 else 0,anchor)
-	for variety in 6:
-		var conifer=variety in [2,3]
-		var mesh=willow(971+variety) if variety>=4 else Botany.new().tree(conifer,613+variety*101)
-		var parent:Node3D=self if conifer else deciduous_crowns
-		var leaves:ShaderMaterial=needles if conifer else (willow_leaf if variety>=4 else canopy)
-		scatter(mesh[0],willow_bark if variety>=4 else bark,locations[variety],0.,335. if conifer else 170.,true)
+	var gates := [Vector3(-14.,0,56.),Vector3(17.4,0,62.),Vector3(-22.,0,71.),Vector3(26.,0,68.),Vector3(-15.,0,93.),Vector3(23.,0,104.)]
+	for i in gates.size():
+		var variety := Region.gate(town, i)
+		var index := add_tree(locations, variety, gates[i])
+		if i == GateStories.SLOTS.get(town,-1):
+			gate_tree_index = index
+			gate_tree_species = TREE_NAMES[variety]
+	for variety in locations.size():
+		if locations[variety].is_empty():
+			continue
+		var conifer := variety in [2,3]
+		var willow_form := variety in [4,5]
+		var evergreen := variety >= 6
+		var mesh: Array
+		var distant: Mesh
+		if evergreen:
+			mesh = Botany.new().evergreen_tree(variety == 7, 971 + variety)
+			distant = Botany.new().distant_evergreen(variety == 7)
+		else:
+			mesh = willow(971+variety) if willow_form else Botany.new().tree(conifer,613+variety*101)
+			distant = Botany.new().distant_tree(conifer)
+		var parent:Node3D=self if conifer or evergreen else deciduous_crowns
+		var leaves:ShaderMaterial = evergreen_leaf if evergreen else (needles if conifer else (willow_leaf if willow_form else canopy))
+		scatter(mesh[0],willow_bark if willow_form else bark,locations[variety],0.,335. if conifer else 170.,true)
 		if not conifer:
-			scatter(Botany.new().distant_boughs(variety>=4),bark,locations[variety],170.,0.,false)
+			scatter(Botany.new().distant_boughs(willow_form),bark,locations[variety],170.,0.,false)
 		scatter(mesh[1],leaves,locations[variety],0.,170.,true,parent)
-		scatter(Botany.new().distant_tree(conifer),leaves,locations[variety],170.,0.,false,parent)
+		scatter(distant,leaves,locations[variety],170.,0.,false,parent)
 
-func add_tree(locations:Array,variety:int,point:Vector3)->void:
+func add_tree(locations:Array,variety:int,point:Vector3)->int:
 	# Geometry units differ by species. Scale to the target trunk and crown height.
 	var height=rng.randf_range(8.,15.) if variety in [2,3] else rng.randf_range(6.5,11.6)
-	var native_height=1.68 if variety in [2,3] else (1.34 if variety>=4 else 1.53)
+	var native_height=1.68 if variety in [2,3] else (1.34 if variety in [4,5,7] else 1.53)
 	var size=height/native_height
 	locations[variety].append(place(point,Vector3(size*rng.randf_range(.90,1.10),size,size),rng.randf()*TAU))
+
+	return field_plants.add_plant(TREE_NAMES[variety], point)
 
 func tuft(with_blossoms:bool,seed_value:int)->ArrayMesh:
 	var b=Builder.new()
@@ -258,10 +286,15 @@ func meadow_and_stone()->void:
 	granite=ShaderMaterial.new()
 	granite.shader=preload("res://atlas/local_rock.gdshader")
 	for i in 3:
+		field_plants.add_plant_batch("野花" if i == 2 else "野草", plants[i])
 		scatter(tuft(i==2,1721+i*55),meadow,plants[i],0.,70.,false)
 		scatter(Botany.new().rock(935+i),granite,rocks[i],0.,190.,true)
 
-func build(seed_value:int)->void:
+func build(seed_value:int, town_name:String="")->void:
+	town = town_name
+	field_plants.plants.clear()
+	gate_tree_index = -1
+	gate_tree_species = ""
 	for old in get_children():
 		remove_child(old)
 		old.queue_free()
@@ -273,8 +306,8 @@ func build(seed_value:int)->void:
 	wildlife.build(seed_value+229)
 	animate(0.,0.)
 
-func animate(elapsed:float,dt:float)->void:
-	if wildlife: wildlife.animate(elapsed,dt)
+func animate(elapsed:float,dt:float,observer:Vector3 = Vector3.INF)->void:
+	if wildlife: wildlife.animate(elapsed,dt,observer)
 
 
 
@@ -286,10 +319,12 @@ func set_climate(season:int, weather:Dictionary)->void:
 	deciduous_crowns.visible=season!=3
 	for leaf in [canopy,willow_leaf]:
 		leaf.set_shader_parameter("season_tint",tint)
-	for leaf in [canopy,willow_leaf,needles]:
+	for leaf in [canopy,willow_leaf,needles,evergreen_leaf]:
 		leaf.set_shader_parameter("snow",snow)
 		leaf.set_shader_parameter("damp",damp)
 	meadow.set_shader_parameter("snow",snow)
+	meadow.set_shader_parameter("dormancy",preload("res://atlas/seasonal_climate.gd").GRASS_DORMANCY[season])
+	meadow.set_shader_parameter("blade_water",float(weather.get("blade_water",0.)))
 	granite.set_shader_parameter("snow",snow)
 	granite.set_shader_parameter("damp",damp)
 

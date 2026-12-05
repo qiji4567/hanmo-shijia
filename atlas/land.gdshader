@@ -11,6 +11,7 @@ uniform sampler2D biome_texture : source_color, filter_linear_mipmap_anisotropic
 uniform sampler2D world_surface : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 horizon : source_color=vec3(.70,.77,.78);
 uniform sampler2D waterways : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D river_names : filter_nearest, repeat_disable;
 uniform sampler2D weather_map : filter_linear, repeat_disable;
 uniform sampler2D soil_map : hint_default_black, filter_linear, repeat_disable;
 uniform float weather_ready = 0.;
@@ -36,24 +37,26 @@ vec3 regional_color(float depth,out float water){
 	vec4 hydro=texture(waterways,uv);
 	vec4 air=texture(weather_map,uv)*weather_ready;
 	float basin=mix(wet,max(air.g,texture(soil_map,uv).r),weather_ready);
-	float local_snow=mix(winter*.15,air.b,weather_ready);
+	float local_snow=air.b;
 	float grains=grain(pos.xz*3.1)*.5+grain(pos.xz*9.4)*.32+grain(pos.xz*31.)*.18;
 	vec3 satellite=texture(biome_texture,uv).rgb;
 	// Preserve real land cover while lightening shaded satellite forests.
 	vec3 earth=vec3(.076,.105,.059)+satellite*.82;
 	float vegetation=smoothstep(-.065,.12,satellite.g-satellite.r);
 	float dry=smoothstep(.025,.18,satellite.r-satellite.b)*(1.-vegetation*.7);
+	vec3 forest=texture(forest_cover,uv).rgb;
+	float warm=forest.b;
 	vec3 growth=mix(pasture,meadow,grains)*.45;
+	growth=mix(growth,mix(vec3(.11,.24,.08),vec3(.23,.35,.16),grains),warm);
 	earth=mix(earth,growth,vegetation*.23);
 	// The satellite supplies land cover; soften it into continuous wooded
 	// slopes rather than representing kilometre-wide individual tree crowns.
-	vec2 forest=texture(forest_cover,uv).rg;
 	float woodland=forest.r*vegetation*(1.-smoothstep(.17,.34,slope));
-	vec3 forest_hue=mix(tint,vec3(.17,.27,.21),forest.g);
+	vec3 forest_hue=mix(tint,vec3(.17,.27,.21),max(forest.g,warm));
 	vec3 shaded_wood=earth*(.68+.19*grains)+forest_hue*.12;
 	// In winter, litter and exposed boughs dominate deciduous woods;
 	// retain the needle colour in stands with a high evergreen fraction.
-	float bare_fraction=winter*(1.-forest.g);
+	float bare_fraction=winter*(1.-warm)*(1.-forest.g);
 	float wood_light=dot(earth,vec3(.22,.68,.10));
 	shaded_wood=mix(shaded_wood,vec3(1.12,.92,.69)*wood_light+.025, bare_fraction);
 	earth=mix(earth,shaded_wood,woodland);
@@ -73,6 +76,8 @@ vec3 regional_color(float depth,out float water){
 	sea+=glint*(.45+.55*shallows);
 	float inland=clamp(max(hydro.g,hydro.b),0.,1.);
 	vec3 fresh=mix(vec3(.075,.30,.31),vec3(.19,.42,.40),grains*.7+glint);
+	float loess=step(.8,texture(river_names,uv).r)*smoothstep(.54,.61,uv.x)*hydro.g*(1.-hydro.b);
+	fresh=mix(fresh,vec3(.39,.28,.14),loess*(.58+.27*basin));
 	fresh=mix(fresh,vec3(.62,.72,.72),local_snow*.6);
 	float beach=(1.-smoothstep(.0,.06,hydro.a))*hydro.r*(1.-snow);
 	earth=mix(earth,vec3(.58,.52,.36),beach*.44);

@@ -118,6 +118,7 @@ func build(map_seed: int) -> ArrayMesh:
 	material.shader=preload("res://atlas/land.gdshader")
 	material.set_shader_parameter("biome_texture",preload("res://atlas/surface_color.jpg"))
 	material.set_shader_parameter("waterways",preload("res://atlas/coasts_and_rivers.png"))
+	material.set_shader_parameter("river_names",preload("res://atlas/major_rivers.png"))
 	material.set_shader_parameter("world_surface",preload("res://atlas/world_surface.jpg"))
 	mesh.surface_set_material(0,material)
 	add_surroundings(mesh,normals)
