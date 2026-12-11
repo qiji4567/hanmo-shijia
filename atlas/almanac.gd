@@ -68,7 +68,7 @@ static func sample(hours:float,lat_deg:float,lon_deg:float) -> Dictionary:
 	var latitude := deg_to_rad(lat_deg)
 	var solar_longitude := fposmod(hours,YEAR_HOURS) * TAU / YEAR_HOURS + deg_to_rad(315.0)
 	var solar_coords := equatorial(solar_longitude,0.0)
-	var hour_angle := (fposmod(hours,24.0) - 12.0) * TAU / 24.0 + deg_to_rad(lon_deg - 103.0)
+	var hour_angle := (fposmod(hours,24.0) - 12.0) * TAU / 24.0 + deg_to_rad(lon_deg - preload("res://atlas/map_geography.gd").CLOCK_LONGITUDE)
 	var sidereal := fposmod(hour_angle + solar_coords.x,TAU)
 	var solar := horizontal(solar_coords,sidereal,latitude)
 	var lunar_longitude := solar_longitude + phase_at(hours)*TAU

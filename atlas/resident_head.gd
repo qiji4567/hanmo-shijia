@@ -9,6 +9,7 @@ static var ears:Dictionary={}
 static var hair_tie:TorusMesh
 static var bun_mesh:SphereMesh
 static var hair_pin:ArrayMesh
+static var flyaways:Dictionary={}
 const YOUNG_PORTRAITS = preload("res://atlas/surfaces/resident_albedo_young.png")
 const ADULT_PORTRAITS = preload("res://atlas/surfaces/resident_albedo_adult.png")
 # Pixel coordinates in the two 1774 × 887 sheets, in reading order.
@@ -117,8 +118,8 @@ static func hairline_height(angle:float,forehead:float,style:int)->float:
 static func head_mesh(shape:Vector3,levels:Vector4,style:int) -> ArrayMesh:
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var sides:=72 if style<0 else 52
-	var rings:=56 if style<0 else 30
+	var sides:=96 if style<0 else 72
+	var rings:=80 if style<0 else 42
 	var points:=PackedVector3Array()
 	points.resize((rings+1)*sides)
 	for j in range(rings+1):
@@ -141,16 +142,88 @@ static func head_mesh(shape:Vector3,levels:Vector4,style:int) -> ArrayMesh:
 				st.add_index(vertex)
 	return st.commit()
 
-static func strands(grey:int,knot:bool,style:int)->ShaderMaterial:
-	var key:=Vector3i(grey,int(knot),style)
+static func strands(grey:int,knot:bool,style:int,wisps:bool=false)->ShaderMaterial:
+	var key:=Vector4i(grey,int(knot),style,int(wisps))
 	if not hair_materials.has(key):
 		var mat:=ShaderMaterial.new()
 		mat.shader=preload("res://atlas/resident_hair.gdshader")
 		mat.set_shader_parameter("greying",grey/6.)
 		mat.set_shader_parameter("knot",knot)
+		mat.set_shader_parameter("wisps",wisps)
 		mat.set_shader_parameter("parting",[0.,.36,-.40,.22][style])
 		hair_materials[key]=mat
 	return hair_materials[key]
+
+static func _curve(a:Vector3,b:Vector3,c:Vector3,t:float)->Vector3:
+	return a.lerp(b,t).lerp(b.lerp(c,t),t)
+
+static func _ribbon(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,width:float)->void:
+	var steps:=5
+	var prev:=_curve(a,b,c,0.)
+	for i in steps:
+		var t:=float(i+1)/float(steps)
+		var next:=_curve(a,b,c,t)
+		var dir:=next-prev
+		if dir.length_squared()<.00000001:
+			prev=next
+			continue
+		dir=dir.normalized()
+		var side:=dir.cross(Vector3.UP)
+		if side.length_squared()<.0000001: side=dir.cross(Vector3.FORWARD)
+		side=side.normalized()
+		var normal:=side.cross(dir).normalized()
+		var w0:=width*lerpf(1.,.22,float(i)/float(steps))
+		var w1:=width*lerpf(1.,.22,t)
+		var v0:=float(i)/float(steps)
+		var v1:=t
+		var p00:=prev-side*w0
+		var p01:=prev+side*w0
+		var p10:=next-side*w1
+		var p11:=next+side*w1
+		var flow:=Color(dir.x*.5+.5,dir.y*.5+.5,dir.z*.5+.5,1.)
+		_strand_vertex(st,p00,normal,Vector2(0,v0),flow)
+		_strand_vertex(st,p01,normal,Vector2(1,v0),flow)
+		_strand_vertex(st,p11,normal,Vector2(1,v1),flow)
+		_strand_vertex(st,p00,normal,Vector2(0,v0),flow)
+		_strand_vertex(st,p11,normal,Vector2(1,v1),flow)
+		_strand_vertex(st,p10,normal,Vector2(0,v1),flow)
+		prev=next
+
+static func _strand_vertex(st:SurfaceTool,point:Vector3,normal:Vector3,uv:Vector2,flow:Color)->void:
+	st.set_normal(normal)
+	st.set_uv(uv)
+	st.set_custom(0,flow)
+	st.add_vertex(point)
+
+static func flyaway_mesh(age_band:int,style:int,gathered:bool)->ArrayMesh:
+	var key:=Vector3i(age_band,style,int(gathered))
+	if flyaways.has(key): return flyaways[key]
+	var levels:Vector4=FACE_LEVELS[age_band]
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_custom_format(0, SurfaceTool.CUSTOM_RGBA_FLOAT)
+	for n in 36:
+		var spin:=float(n)
+		var angle:=TAU*(spin+.37*sin(spin*2.3))/36.
+		var front:=maxf(-sin(angle),0.)
+		if front<.35 and n%3!=0: continue
+		var root_v:=.004+.02*fposmod(sin(spin*4.17)*43758.5,1.)
+		var root:Vector3=head_point(angle,root_v,Vector3.ZERO,levels,style)
+		var outward:=(root*Vector3(1.,.35,1.)).normalized()
+		var along:=Vector3(-sin(angle),0.,cos(angle))
+		var length:=lerpf(.006,.016,front)
+		var tip:=root+outward*.0035+along*sin(spin*1.7)*.004+Vector3(0.,-length*.55,-length*front)
+		var mid:=root.lerp(tip,.5)+outward*.002
+		_ribbon(st,root,mid,tip,lerpf(.00016,.00032,fposmod(sin(spin*8.2)*13.7,1.)))
+	if gathered:
+		var bun:Vector3=[Vector3(.003,.147,.038),Vector3(-.004,.107,.091),Vector3(.006,.134,.076),Vector3(-.005,.139,.062)][style]
+		for n in 8:
+			var a:=TAU*float(n)/8.
+			var root:=bun+Vector3(cos(a)*.02,.008,sin(a)*.018)
+			var tip:=root+Vector3(cos(a)*.01,.012,sin(a)*.009)
+			_ribbon(st,root,root.lerp(tip,.5)+Vector3(0,.004,0),tip,.00022)
+	flyaways[key]=st.commit()
+	return flyaways[key]
 
 static func ear(side:int)->Mesh:
 	if ears.has(side): return ears[side]
@@ -232,6 +305,7 @@ static func build(head:Node3D,person:Dictionary,skin:Color,ball:Mesh) -> void:
 	face.set_instance_shader_parameter("hair_style",float(style))
 	face.set_instance_shader_parameter("hair_grey",grey/6.)
 	Wardrobe.mesh_part(head,scalps[scalp_key],strands(grey,false,style)).name="Hair"
+	Wardrobe.mesh_part(head,flyaway_mesh(age_band,style,person.age>=15),strands(grey,false,style,true)).name="Flyaways"
 	for side:int in [-1,1]:
 		var ear_size:=lerpf(.88,1.02,float(age_band)/7.)
 		var ear_y:=clampf(lerpf(levels.y,levels.z,.52),-.020,-.004)

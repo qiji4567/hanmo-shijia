@@ -42,14 +42,52 @@ func run()->void:
 	var atlas=load("res://atlas/atlas.tscn").instantiate()
 	root.add_child(atlas)
 	atlas.automatic=false
+	atlas.visit(25)
+	var market=atlas.district.households
+	var keeper: Node3D = market.people[1][0]
+	market.animate(0.,17.95)
+	var stall := keeper.position
+	check(keeper.visible,"摊主白天守摊")
+	var saw_packing := false
+	var saw_walk := false
+	var saw_doorstep := false
+	var previous := stall
+	for frame in range(1,1101):
+		var t := frame*.1
+		market.animate(t,fposmod(17.95+t/20.,24.))
+		var action: String = keeper.get_meta("activity")
+		saw_packing = saw_packing or (keeper.visible and action=="收起货摊的包布")
+		saw_walk = saw_walk or (keeper.visible and action=="裹着摊布回家" and keeper.position.distance_to(stall)>2.)
+		saw_doorstep = saw_doorstep or (keeper.visible and action=="在自家门前收叠包布")
+		check(keeper.position.distance_to(previous)<.24,"摊主须按步速回家")
+		previous = keeper.position
+	check(saw_packing and saw_walk and saw_doorstep,"收摊、步行和门前晚间活动")
+	check(not keeper.visible and market.duty_lantern.visible and market.people[4][0].visible,"归户后安歇与巡更")
+	var inside := keeper.position
+	market.animate(110.,6.95)
+	var morning_door := keeper.position
+	market.animate(110.01,7.)
+	check(keeper.position.distance_to(morning_door)<.25,"跨开市时辰仍从自家门口起步")
+	for frame in range(1,801):
+		market.animate(110.+frame*.1,7.)
+		if keeper.get_meta("activity")=="照看货摊": break
+	check(keeper.visible and keeper.position.distance_to(stall)<.3 and not market.duty_lantern.visible,"天亮从住处走回原摊")
+	check(inside.distance_to(stall)>4.,"摊主实际走入了另一栋住宅")
+	market.animate(191.,23.5)
+	check(keeper.visible and keeper.position.distance_to(stall)<.1,"街上快进到深夜仍能看见摊主收摊")
+	var crossed := false
+	previous = keeper.position
+	for frame in range(1,801):
+		market.animate(191.+frame*.1,23.5)
+		check(keeper.position.distance_to(previous)<.25,"快进后摊主须走完回家路")
+		previous = keeper.position
+		crossed = crossed or (keeper.visible and keeper.get_meta("doorway"))
+		if not keeper.visible: break
+	check(crossed and not keeper.visible and keeper.position.distance_to(inside)<.1,"快进后须实际穿门才收起街面模型")
+	market.animate(272.,10.)
+	check(keeper.position.distance_to(inside)<.25,"快进到早市仍须从住处出门")
+	atlas.return_to_map()
 	atlas.visit(24)
-	var market=atlas.district.townsfolk
-	market.animate(0.,10.)
-	check(market.people[1][0].visible,"摊主白天守摊")
-	market.animate(0.,23.)
-	check(not market.people[1][0].visible and market.duty_lantern.visible and market.people[4][0].visible,"收市与巡更")
-	market.animate(0.,7.)
-	check(market.people[1][0].visible and not market.duty_lantern.visible,"次日开市")
 	button(atlas.district.controls,"驿路").pressed.emit()
 	check(atlas.district.road_panel.visible and "粟米" in atlas.district.quote_label.text,"启程预览")
 	button(atlas.district.controls,"启程").pressed.emit()

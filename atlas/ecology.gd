@@ -6,6 +6,7 @@ extends Node3D
 const COVER_SIZE := Vector2i(211, 121)
 const SPAN := Vector2(168.0, 96.0)
 const LEAF := [Color("#75a85a"),Color("#386941"),Color("#ba783d"),Color("#afbdad")]
+const RegionalClimate = preload("res://atlas/seasonal_climate.gd")
 
 var town_centres: Array = []
 var canopy: ShaderMaterial
@@ -18,7 +19,7 @@ func build(relief, map_seed: int) -> void:
 	groves.frequency = 0.17
 	groves.fractal_octaves = 3
 	var pixels := PackedByteArray()
-	pixels.resize(COVER_SIZE.x * COVER_SIZE.y * 2)
+	pixels.resize(COVER_SIZE.x * COVER_SIZE.y * 3)
 	for row in COVER_SIZE.y:
 		var z := (row / float(COVER_SIZE.y - 1) - 0.5) * SPAN.y
 		for col in COVER_SIZE.x:
@@ -35,10 +36,12 @@ func build(relief, map_seed: int) -> void:
 			var cover := smoothstep(0.27, 0.80, moist + texture_noise) * (1.0 - alpine)
 			var evergreen := clampf(0.16 + 0.56 * smoothstep(600.0, 2300.0, metres)
 				+ 0.30 * (1.0 - south) + 0.28 * smoothstep(0.80, 1.0, south), 0.0, 1.0)
-			var offset := 2 * (row * COVER_SIZE.x + col)
+			var winter_mean := RegionalClimate.winter_mean(34.0-z/2.4,metres)
+			var offset := 3 * (row * COVER_SIZE.x + col)
 			pixels[offset] = roundi(255.0 * cover)
 			pixels[offset+1] = roundi(255.0 * evergreen)
-	var cover_image := Image.create_from_data(COVER_SIZE.x, COVER_SIZE.y, false, Image.FORMAT_RG8, pixels)
+			pixels[offset+2] = roundi(255.0 * smoothstep(7.0,12.0,winter_mean))
+	var cover_image := Image.create_from_data(COVER_SIZE.x, COVER_SIZE.y, false, Image.FORMAT_RGB8, pixels)
 	cover_image.generate_mipmaps()
 	canopy.set_shader_parameter("forest_cover",ImageTexture.create_from_image(cover_image))
 	add_child(flowers)

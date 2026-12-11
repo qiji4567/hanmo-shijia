@@ -139,6 +139,7 @@ const ENTRIES = {
 const POOLS = {
 	"woodland":["boar","mushroom","pheasant","muntjac","macaque","tit","amur_tiger","amur_leopard","siberian_roe","deer","black_bear","sable","river_otter"],
 	"plain":["hare","vetch","butterfly","sparrow","quail","weasel"],
+	"steppe":["hare","quail","gazelle","sandgrouse"],
 	"highland":["pika","alpine","blue_sheep","yak","snowcock"],
 	"arid":["fox","tamarisk","gazelle","jerboa","sandgrouse"],
 	"shore":["dragonfly","cattail","egret","frog","crab"],

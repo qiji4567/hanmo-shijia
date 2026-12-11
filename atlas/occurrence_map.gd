@@ -17,15 +17,14 @@ var dragging := false
 var press_at := Vector2.ZERO
 var start_centre := Vector2.ZERO
 var view_font:Font
-var fit_after_layout := false
+var fit_to_results := true
 
 func _ready() -> void:
 	clip_contents = true
 	mouse_filter = MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = CURSOR_CROSS
 	resized.connect(func():
-		if fit_after_layout and size.x>200.:
-			fit_after_layout=false
+		if fit_to_results:
 			fit_bounds()
 		else: rebuild())
 
@@ -36,6 +35,7 @@ func unproject(p:Vector2) -> Vector2:
 	return centre+(p-size*.5)/Vector2(.84,-1.)/scale_px
 
 func fit_bounds() -> void:
+	fit_to_results = true
 	if positions.is_empty():
 		centre = Vector2(104,36)
 		scale_px = 13.
@@ -53,7 +53,6 @@ func fit_bounds() -> void:
 func set_values(points:Dictionary) -> void:
 	positions = points
 	selected = Vector2i(-999,-999)
-	fit_after_layout=size.x<=200.
 	fit_bounds()
 
 func rebuild() -> void:
@@ -75,6 +74,7 @@ func rebuild() -> void:
 	queue_redraw()
 
 func zoom(factor:float, anchor:Vector2) -> void:
+	fit_to_results = false
 	var location := unproject(anchor)
 	scale_px = clampf(scale_px*factor,4.,240.)
 	centre += location-unproject(anchor)
@@ -136,6 +136,7 @@ func choose_at(pixel:Vector2) -> void:
 			nearest = group
 	if nearest.is_empty(): return
 	if nearest.cells.size()>1:
+		fit_to_results = false
 		centre = nearest.sum/float(nearest.cells.size())
 		scale_px = minf(240.,maxf(scale_px*2.,40./maxf(1.,step*.5)))
 		rebuild()
@@ -158,6 +159,7 @@ func _gui_input(event:InputEvent) -> void:
 				dragging = false
 		accept_event()
 	elif event is InputEventMouseMotion and dragging and event.button_mask&MOUSE_BUTTON_MASK_LEFT:
+		fit_to_results = false
 		centre = start_centre-(event.position-press_at)/Vector2(.84,-1.)/scale_px
 		bound_centre()
 		rebuild()

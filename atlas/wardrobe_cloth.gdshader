@@ -51,26 +51,24 @@ void fragment() {
 		float footprint = max(fwidth(p.x), fwidth(p.y));
 		float detail = 1.0 - smoothstep(0.13, 0.64, footprint);
 		float mark = weave_mark(p) * detail;
-		float fibers = sin(p.x*25.13)*sin(p.y*31.42);
-		float fiber_lod = 1.0-smoothstep(0.025,0.13,footprint);
-		vec2 strands=UV*vec2(5.0,6.5);
-		float yarn=dot(texture(flax,strands).rgb,vec3(.299,.587,.114));
-		float fleck=dot(texture(flax,UV*vec2(1.4,1.9)+vec2(.31,.77)).rgb,vec3(.299,.587,.114));
-		// The panels hang from the shoulders or waist. Keep the fabric grain
-		// vertical even where the silhouette tapers into gathers.
-		vec2 panel_uv=vec2(UV.x+.26+.015*sin(UV.y*5.3),1.49-UV.y*.92);
-		float drape=dot(texture(drapery,panel_uv).rgb,vec3(.299,.587,.114))-.60;
-		float warp=sin(UV.y*32.0+1.6*sin(UV.x*23.0));
-		float sewn=sin(6.28318*UV.x*11.0+0.8*warp+UV.y*3.2);
-		float diagonal=sin(48.0*UV.y+5.0*sin(UV.x*12.0));
-		float valley=pow(1.0-abs(sewn),3.3);
-		float crumple=diagonal*.28+sewn*.72;
-		float occlusion=.96+.032*crumple-.055*valley;
-		vec3 linen=mix(dye.rgb,thread.rgb,mark*(.065+.06*fleck));
-		ALBEDO=linen*occlusion*(.72+.39*yarn+.12*fleck+.043*fibers*fiber_lod)*clamp(1.+2.30*drape,.52,1.42);
-		height=(yarn-.5)*.00068+(fleck-.5)*.00038+crumple*.00047+drape*.0038;
-		AO=.86+.14*(1.0-valley);
-		ROUGHNESS=(silk?.57:.86)+.07*yarn-.07*drape;
+		// UV.y is metres down the garment. Tile the photographed yarn so a
+		// thread is about a third of a millimetre and mipmaps hide it farther away.
+		vec2 strands = vec2(UV.x * 36.0, UV.y * 72.0);
+		vec3 yarn_rgb = texture(flax, strands).rgb;
+		vec3 fleck_rgb = texture(flax, strands * 1.73 + vec2(.19, .47)).rgb;
+		float yarn = dot(yarn_rgb, vec3(.299, .587, .114));
+		float fleck = dot(fleck_rgb, vec3(.299, .587, .114));
+		float thread_lod = 1.0 - smoothstep(.04, .22, max(fwidth(strands.x), fwidth(strands.y)));
+		vec2 panel_uv = vec2(UV.x * .82 + .09, 1.35 - UV.y * .78);
+		vec3 drape_rgb = texture(drapery, panel_uv).rgb;
+		float drape = dot(drape_rgb, vec3(.299, .587, .114)) - .58;
+		vec3 dyed = mix(dye.rgb, thread.rgb, mark * (.08 + .05 * fleck));
+		float yarn_tone = clamp(.64 + .95 * (yarn - .46) + .16 * (fleck - .5), .4, 1.32);
+		ALBEDO = dyed * yarn_tone * clamp(.8 + 1.05 * drape, .48, 1.38);
+		if (silk) ALBEDO = mix(ALBEDO, dyed * (0.92 + 0.22 * yarn), .4);
+		height = (yarn - .5) * .00022 * thread_lod + (fleck - .5) * .0001 * thread_lod + drape * .0042;
+		AO = clamp(.74 + .28 * (drape + .58) + .06 * (yarn - .5), .62, 1.0);
+		ROUGHNESS = (silk ? .31 : .74) + .16 * (1.0 - yarn) * thread_lod - (silk ? .06 : .03) * drape;
 	}
 	vec3 dpdx=dFdx(VERTEX), dpdy=dFdy(VERTEX);
 	vec3 u=cross(dpdy,NORMAL), v=cross(NORMAL,dpdx);

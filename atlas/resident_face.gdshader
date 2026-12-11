@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D faces : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec4 complexion : source_color;
@@ -42,6 +42,23 @@ float hairline(float a){
 	return height+max(0.,levels.x-.092)*smoothstep(.2,.8,front);
 }
 
+float skin_hash(vec3 p){
+	p = fract(p * vec3(.1031, .11369, .13787));
+	p += dot(p, p.yzx + 19.19);
+	return fract((p.x + p.y) * p.z);
+}
+
+// Pore depth in x, vellus coverage in y. Both are continuous so the fragment can take derivatives.
+vec2 skin_sample(vec3 p){
+	float pore = pow(.5 + .5 * sin(p.x * 2650.0) * sin(p.y * 3180.0) * sin(p.z * 2410.0), 3.2);
+	float phase = p.x * 820.0 + p.z * 690.0;
+	float lane = abs(fract(phase) - .5);
+	float aa = max(fwidth(phase), .001);
+	float strand = (1.0 - smoothstep(.012, .012 + aa, lane)) * smoothstep(.55, .98, abs(sin(p.y * 900.0 + phase)));
+	strand *= step(.84, skin_hash(floor(p * vec3(820.0, 180.0, 690.0))));
+	return vec2(pore, strand);
+}
+
 float hair_at_root(float y, float u){
 	float a = u*TAU;
 	float phase = u+.41*y*sin(a+.46*hair_style);
@@ -60,7 +77,7 @@ void fragment(){
 	vec2 cheek_x = eyes.y + (vec2(eyes.x, eyes.z)-eyes.y)*1.18;
 	vec3 reference = .5*(texture(faces, vec2(cheek_x.x,cheek_y)).rgb
 		+ texture(faces, vec2(cheek_x.y,cheek_y)).rgb);
-	vec3 skin = mix(reference, complexion.rgb, .45);
+	vec3 skin = mix(reference, complexion.rgb, .16);
 	float y = head.y;
 	float lateral = abs(head.x);
 	float front = smoothstep(.014,.057,-head.z)*(1.-smoothstep(.060,.086,lateral));
@@ -68,6 +85,8 @@ void fragment(){
 	ALBEDO = skin*mix(vec3(1.015),vec3(1.02,.96,.935),warm*.45);
 	ROUGHNESS = .76;
 	SPECULAR = .24;
+	float pores = .7;
+	float fuzz = .28;
 	if (part == 0) {
 		// Compress the planar cheek coordinates into the curved side of the face.
 		float cheek = min(lateral,.057)+.021*(1.-exp(-max(lateral-.057,0.)/.023));
@@ -84,12 +103,16 @@ void fragment(){
 		float temple = smoothstep(.037,.077,lateral)*(1.-smoothstep(.024,.090,head.z));
 		float temple_warmth = smoothstep(.051,.088,lateral)*exp(-pow((y+.012)/.052,2.));
 		ALBEDO *= mix(vec3(1.),side_ratio,.34*temple)*mix(vec3(1.),vec3(1.05,.92,.87),.29*temple_warmth);
-		vec3 portrait = texture(faces, vec2(u,v)).rgb;
-		vec3 grade = clamp(skin/max(reference,vec3(.08)),vec3(.72),vec3(1.35));
+		vec2 face_uv = vec2(u,v);
+		vec3 portrait = texture(faces, face_uv).rgb;
+		vec3 soft = textureLod(faces, face_uv, 3.1).rgb;
+		vec3 crisp = clamp(portrait + (portrait - soft) * .62, vec3(0.0), vec3(1.0));
+		vec3 grade = clamp(skin/max(reference,vec3(.08)),vec3(.52),vec3(1.62));
 		float chin = smoothstep(-.115,-.090,y);
 		float temples = 1.-smoothstep(.045,.082,lateral)*smoothstep(.036,.085,y);
 		float jaw_edge = 1.-.89*jaw*smoothstep(.046,.073,lateral);
-		ALBEDO = mix(ALBEDO, portrait*grade, front*chin*temples*jaw_edge);
+		float focus = front*chin*temples*jaw_edge;
+		ALBEDO = mix(ALBEDO, crisp*grade, focus);
 		float root = hair_at_root(y,UV.x);
 		vec3 root_color = mix(vec3(.021,.014,.011),vec3(.133,.123,.110),hair_grey*.76);
 		ALBEDO = mix(ALBEDO,root_color,root);
@@ -98,6 +121,13 @@ void fragment(){
 		float lips = exp(-pow(head.x/.023,2.)-pow((y-levels.w)/.009,2.))*front;
 		ROUGHNESS -= .12*tzone+.14*lips+.18*lids;
 		SPECULAR += .055*tzone+.085*lids;
+		float eye = exp(-pow((lateral-.035)/.016,2.)-pow((y-levels.y)/.011,2.));
+		float lip = exp(-pow(head.x/.024,2.)-pow((y-levels.w)/.010,2.));
+		pores = front*(1.-eye);
+		fuzz = front*(1.-smoothstep(.2,.8,eye))*(1.-lip*.7);
+		float cornea = exp(-pow((lateral-.035)/.007,2.)-pow((y-levels.y)/.0045,2.))*front;
+		ROUGHNESS = mix(ROUGHNESS, .16, cornea);
+		SPECULAR = mix(SPECULAR, .62, cornea);
 	} else if (part == 1) {
 		float bowl = exp(-pow((UV.x-.44)/.27,2.)-pow((UV.y-.49)/.36,2.));
 		vec3 ear_tex = texture(faces,vec2(cheek_x.x,cheek_y)+(UV-.5)*vec2(.020,.067)).rgb;
@@ -107,11 +137,27 @@ void fragment(){
 		ALBEDO = skin*mix(vec3(1.04,.96,.91),vec3(.80,.53,.44),bowl);
 		ALBEDO *= mix(vec3(1.),ear_ratio,.30)*mix(vec3(1.),vec3(1.075,.97,.93),helix*.50+lobe*.22);
 		AO = 1.-.14*bowl;
+		pores = .85;
+		fuzz = .4;
 	} else {
 		ALBEDO = skin*mix(.89,.98,smoothstep(.19,.86,UV.y));
 	}
+	vec2 micro = skin_sample(head);
+	float lod = 1.0 - smoothstep(.00022, .0015, length(fwidth(head)));
+	float height = micro.x * .000045 * lod * pores;
+	vec3 dpdx = dFdx(VERTEX);
+	vec3 dpdy = dFdy(VERTEX);
+	vec3 tangent_u = cross(dpdy, NORMAL);
+	vec3 tangent_v = cross(NORMAL, dpdx);
+	float det = dot(dpdx, tangent_u);
+	NORMAL = normalize(abs(det) * NORMAL - sign(det) * (dFdx(height) * tangent_u + dFdy(height) * tangent_v) + NORMAL * .0000001);
+	ALBEDO *= 1.0 - micro.x * .065 * lod * pores;
+	ALBEDO = mix(ALBEDO, ALBEDO * vec3(1.08, 1.04, .98) + vec3(.012, .008, .004), micro.y * fuzz * lod * .28);
+	ROUGHNESS = mix(ROUGHNESS, .36, micro.y * fuzz * lod);
+	ROUGHNESS = clamp(ROUGHNESS + micro.x * .06 * lod * pores, .12, .94);
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
-	SSS_STRENGTH=.092;
+	SSS_STRENGTH = part == 1 ? .26 : .16;
+	SSS_TRANSMITTANCE_COLOR = vec4(.95, .38, .28, 1.0);
 #endif
-	BACKLIGHT=vec3(.029,.012,.008);
+	BACKLIGHT=vec3(.055,.022,.014);
 }

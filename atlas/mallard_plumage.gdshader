@@ -54,8 +54,11 @@ vec4 azimuth_ring(int base,vec2 uv) {
 	if(blend<=.001 || first==4) return photograph(base+first,uv);
 	// Register the head between adjacent photographs before blending.
 	// The body is already registered at the centre of each frame.
-	const float heads[5]=float[5](.50,.63,.74,.66,.50);
-	float shift=(heads[first+1]-heads[first])*(1.-smoothstep(.34,.70,uv.y));
+	float offset = .13;
+	if (first == 1) offset = .11;
+	else if (first == 2) offset = -.08;
+	else if (first == 3) offset = -.16;
+	float shift=offset*(1.-smoothstep(.34,.70,uv.y));
 	vec4 a=photograph(base+first,uv-vec2(shift*blend,0.));
 	return mix(a,photograph(base+first+1,uv+vec2(shift*(1.-blend),0.)),blend);
 }

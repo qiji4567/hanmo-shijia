@@ -46,6 +46,8 @@ void sky() {
 	vec3 atmosphere = horizon_radiance(d,pano,sun_dir,clouds);
 	float orbit = thin_air * smoothstep(-.16,.24,d.y);
 	atmosphere = mix(atmosphere,vec3(.012,.018,.032),orbit);
+	float ceiling = smoothstep(.55,.98,clouds);
+	atmosphere = mix(atmosphere,vec3(.46,.51,.55)*(.82+.22*cloud_mask)*(.16+.84*day),ceiling*.64);
 	float storm = smoothstep(.78,.99,clouds);
 	float storm_light = noise2(d.xz*6. + vec2(TIME*.021,0.)) * .11;
 	atmosphere = mix(atmosphere,vec3(.18,.22,.27)*(day*.64+.20+storm_light),storm*.55);

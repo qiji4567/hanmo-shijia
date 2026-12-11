@@ -9,6 +9,7 @@ const DEM_WIDTH := 3601
 const DEM_HEIGHT := 2401
 static var regional_heights := PackedByteArray()
 
+var source_heights: PackedByteArray
 var hydro: PackedByteArray
 var world_heights: PackedByteArray
 var heights := PackedFloat32Array()
@@ -21,7 +22,14 @@ func idx(x: float, z: float) -> int:
 func metres_at(x: float, z: float) -> float:
 	return maxf(0.,signed_metres(x,z))
 
+func road_metres_at(x: float, z: float) -> float:
+	# Keep trade routes stable when the visual terrain uses a finer elevation grid.
+	return maxf(0.,source_heights.decode_s16(2*idx(x,z)))
+
 func signed_metres(x:float,z:float) -> float:
+	# Scenario tools can supply only the overview raster without building the 3D mesh.
+	if world_heights.is_empty() and not source_heights.is_empty():
+		return float(source_heights.decode_s16(2*idx(x,z)))
 	if absf(x)>=84. or absf(z)>=48.:
 		return world_metres(x,z)
 	# ETOPO1 has grid nodes at whole arc minutes and row zero at 54° north.
@@ -81,6 +89,7 @@ func level_lakes() -> void:
 
 func build(map_seed: int) -> ArrayMesh:
 	hydro = FileAccess.get_file_as_bytes("res://atlas/hydro.bin")
+	source_heights = FileAccess.get_file_as_bytes("res://atlas/elevation_i16.bin")
 	if regional_heights.is_empty():
 		var packed := FileAccess.get_file_as_bytes("res://atlas/regional_relief_1m.bin")
 		regional_heights = packed.decompress(DEM_WIDTH*DEM_HEIGHT*2,FileAccess.COMPRESSION_DEFLATE)
@@ -138,6 +147,7 @@ func build(map_seed: int) -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 	material.shader=preload("res://atlas/land.gdshader")
 	material.set_shader_parameter("waterways",preload("res://atlas/coasts_and_rivers.png"))
+	material.set_shader_parameter("river_names",preload("res://atlas/major_rivers.png"))
 	material.set_shader_parameter("world_surface",preload("res://atlas/planet_summer.jpg"))
 	mesh.surface_set_material(0,material)
 	add_surroundings(mesh,normals)

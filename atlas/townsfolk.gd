@@ -870,4 +870,3 @@ func gesture(person:Array,job:Dictionary,motion:String,t:float,walking:bool)->vo
 				arm.rotation.y=.41*cos(t*rate)
 			"host": arm.rotation.x=.31+.42*maxf(wave,0.) if j==1 else .15
 			_: arm.rotation.x=.025+.025*sin(t*.91+j)
-

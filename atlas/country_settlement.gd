@@ -3,6 +3,7 @@ extends Node3D
 # All layout coordinates are horizontal metres relative to the centre of a 512 m cell.
 # Published anchors are in the parent landscape coordinate system.
 const CELL_SIZE := 512.0
+const Crop := preload("res://atlas/field_crop.gd")
 const SURFACE := preload("res://atlas/country_farm.gdshader")
 const Crossing := preload("res://atlas/road_crossing.gd")
 const Contact := preload("res://atlas/road_contact.gd")
@@ -50,7 +51,7 @@ class Builder:
 			var p:Vector3 = points[i]
 			surface.set_normal(n)
 			surface.set_uv(Vector2(p.x,p.z))
-			surface.set_uv2(Vector2(kind,weights[i] if not weights.is_empty() else (p.y if kind == 7. else 0.)))
+			surface.set_uv2(Vector2(kind,weights[i] if not weights.is_empty() else (p.y if kind >= 7. else 0.)))
 			surface.set_color(tint)
 			surface.add_vertex(p)
 		triangles += 1
@@ -102,7 +103,9 @@ class Builder:
 		return surface.commit()
 
 static var models:Dictionary = {}
-static var cereal:Mesh
+static var cereals := {}
+var crop_stand: MultiMeshInstance3D
+var farm_state: Dictionary = Crop.DEFAULT
 var anchors:Dictionary = {}
 var exclusion:Array[Rect2] = []
 var land
@@ -111,12 +114,19 @@ var material := ShaderMaterial.new()
 var bounds:StaticBody3D
 var soil_model:Builder
 var offset:Vector2
+var regional_roads
+var market_junction := {}
+var cart_span := Vector2.ZERO
+var lane_span := Vector2.ZERO
+var joined := {}
 var road_heights := PackedFloat32Array()
 var named_site:Variant
 var work_point := Vector3.ZERO
 var hearth_point := Vector3.ZERO
+var houses: Array[Dictionary] = []
 var world_offset:Vector2
-var crop_patches:Array[Transform3D] = []
+var field_crops: PackedVector3Array = []
+var parcels: Array[Dictionary] = []
 var footprints:Array[Rect2] = []
 var wall_angles := PackedFloat32Array()
 var crossings:Array[Crossing] = []
@@ -152,6 +162,7 @@ func build_steps(ground, cell:Vector2i, seed_value:int, named_center:Variant=nul
 	var east_open := _cart_link(world_cell+Vector2i.RIGHT, Vector2(256.,0.), seed_value)
 	var cart_start := -256 if west_open else -96
 	var cart_end := 256 if east_open else 96
+	cart_span = Vector2(cart_start,cart_end)
 	var cart := PackedVector2Array()
 	# Looking past an open tile edge lets both sides locate the same dry abutments.
 	for x in range(cart_start-(140 if west_open else 0),cart_end+(141 if east_open else 1),4):
@@ -183,7 +194,6 @@ func build_steps(ground, cell:Vector2i, seed_value:int, named_center:Variant=nul
 	steps.append(_finish_home.bind(home))
 	if jiangnan: steps.append(_build_canal_houses)
 	steps.append(_commit_landworks)
-	steps.append(_commit_props)
 	return steps
 
 func _build_home_site(home:HomeBuild,world_cell:Vector2i) -> void:
@@ -237,19 +247,38 @@ func _build_canal_houses() -> void:
 			_canal_bank(crossing,1.)
 
 func _commit_landworks() -> void:
+	if not houses.is_empty():
+		var low := 0.
+		var high := 0.
+		for house: Dictionary in houses:
+			low = minf(low,house.lane.x)
+			high = maxf(high,house.lane.x)
+		if not anchors.is_empty():
+			low = minf(low,anchors.farm_path[-2].x-offset.x)
+			high = maxf(high,anchors.road.x-offset.x+6.)
+		lane_span = Vector2(low,high)
+		_draw_lane(low,high)
+		if regional_roads:
+			var p: Vector2 = offset+Vector2(high,_lane(high))
+			var junction: Dictionary = regional_roads.nearest_junction(p,190.)
+			if not junction.is_empty() and _access_track(p-offset,junction.point-offset):
+				market_junction = junction
+				market_junction.pickup = land.to_map(p)
+				market_junction.access_metres = p.distance_to(junction.point)
 	if soil_model.triangles > 0:
 		var patch := _show_mesh(soil_model.finish(),Transform3D.IDENTITY)
 		patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	soil_model = null
 
-func _commit_props() -> void:
-	if not crop_patches.is_empty(): _plant_cereal()
 
-
-func set_conditions(season:int,wet:float,snow:float) -> void:
-	material.set_shader_parameter("season",season)
+func set_conditions(_season:int,wet:float,snow:float) -> void:
 	material.set_shader_parameter("wet",wet)
 	material.set_shader_parameter("snow",snow)
+	for parcel: Dictionary in parcels:
+		parcel.material.set_shader_parameter("wet",wet)
+		parcel.material.set_shader_parameter("snow",snow)
+		for key in ["crop_loss","leaf_pests","drought"]:
+			parcel.material.set_shader_parameter(key,material.get_shader_parameter(key))
 
 func _inside_settlement(point:Vector2) -> bool:
 	if named_site is Rect2:
@@ -258,6 +287,7 @@ func _inside_settlement(point:Vector2) -> bool:
 
 func occupied(x:float,z:float) -> bool:
 	if _inside_settlement(Vector2(x,z)): return true
+	if regional_roads and regional_roads.along_road(Vector2(x,z),1.5): return true
 	var p := Vector2(x,z)-offset
 	for area in exclusion:
 		if area.has_point(p): return true
@@ -378,6 +408,38 @@ func _canal_bank(crossing:Crossing,direction:float) -> void:
 			if _dry((quay+pavement)*.5):
 				_track(quay,pavement,1.85,5.)
 
+func _draw_lane(start: float, end: float) -> void:
+	var count := maxi(1,ceili(absf(end-start)/8.))
+	for i in count:
+		var x := lerpf(start,end,float(i)/count)
+		var nx := lerpf(start,end,float(i+1)/count)
+		if (x+nx)*.5 >= cart_span.x and (x+nx)*.5 <= cart_span.y: continue
+		_land_track(Vector2(x,_lane(x)),Vector2(nx,_lane(nx)),3.55)
+
+func _access_track(a: Vector2, b: Vector2) -> bool:
+	var steps := maxi(1,ceili(a.distance_to(b)/6.))
+	for i in range(steps+1):
+		var p := a.lerp(b,float(i)/steps)
+		if not _dry(p) or blocks_walker(p.x+offset.x,p.y+offset.y): return false
+		if i > 0 and absf(_y(p)-_y(a.lerp(b,float(i-1)/steps))) > 1.3: return false
+	_track(a,b,2.9)
+	return true
+
+func join_lane(other, east: bool) -> void:
+	if houses.is_empty() or other.houses.is_empty() or joined.has(east): return
+	# Neighbouring cells share the exact street centre at their common boundary.
+	# Only extend the street once both farmsteads and their doorways exist.
+	joined[east] = true
+	soil_model = Builder.new()
+	_draw_lane(lane_span.y if east else lane_span.x, 256. if east else -256.)
+	if soil_model.triangles:
+		_show_mesh(soil_model.finish(),Transform3D.IDENTITY).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	soil_model = null
+
+func _land_track(a:Vector2,b:Vector2,width:float) -> void:
+	if _dry(a) and _dry(b) and _dry((a+b)*.5) and absf(_y(a)-_y(b)) < a.distance_to(b)*.22:
+		_track(a,b,width)
+
 func _habitat(p:Vector2) -> String:
 	return land.habitat_at(p.x+offset.x,p.y+offset.y)
 
@@ -395,6 +457,7 @@ func _anchor(p:Vector2) -> Vector3:
 	return _point(p)+Vector3(offset.x,0,offset.y)
 
 func _level(center:Vector2,half:Vector2,tolerance:float) -> bool:
+	if regional_roads and regional_roads.along_road(center+offset,half.length()): return false
 	var y := _y(center)
 	for side in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1),Vector2.ZERO]:
 		var p:Vector2 = center+side*half
@@ -489,6 +552,21 @@ func _farmstead(home:HomeBuild,count:int) -> void:
 		var kind:String = "homestead" if i == 0 else choices[(variation+i-1)%choices.size()]
 		var facing := (0. if row == 0 else PI)-atan((_lane(hx+1.)-_lane(hx-1.))*.5)+rng.randf_range(-.23,.23)
 		_building(kind,site,facing)
+		if kind not in ["granary","market"]:
+			var facade := Transform3D(Basis(Vector3.UP,facing),_point(site))
+			var hinge := Node3D.new()
+			hinge.transform = facade.translated_local(Vector3(-2.05,.24,2.56))
+			add_child(hinge)
+			if not models.has("shutter_door"):
+				var leaf := Builder.new()
+				leaf.box(Vector3(.61,1.02,0),Vector3(1.22,2.04,.075),WOOD.darkened(.28))
+				for y in [.35,1.66]: leaf.box(Vector3(.61,y,.052),Vector3(1.18,.095,.065),WOOD.darkened(.40))
+				models.shutter_door = leaf.finish()
+			var door := MeshInstance3D.new()
+			door.mesh = models.shutter_door
+			door.material_override = material
+			hinge.add_child(door)
+			houses.append({"facade":facade, "door":door, "lane":_point(Vector2(hx,_lane(hx)))})
 		if i == 0: hearth_point = _anchor(site)+Vector3(2.5,4.65,0).rotated(Vector3.UP,facing)
 		_dooryard(site,facing,7.,6.1)
 		var doorstep := site+Vector2(-1.25,3.34).rotated(-facing)
@@ -515,6 +593,7 @@ func _field(center:Vector2,size:Vector2) -> bool:
 	_reserve(center,size+Vector2.ONE)
 	var tint := Color.from_hsv(.21,rng.randf_range(.41,.57),rng.randf_range(.56,.74))
 	var start := center-half
+	var bed := Builder.new()
 	var nx := ceili(size.x/5.)
 	var nz := ceili(size.y/5.)
 	var grid := PackedVector3Array()
@@ -525,7 +604,7 @@ func _field(center:Vector2,size:Vector2) -> bool:
 		for j in nz:
 			var lo := i*(nz+1)+j
 			var hi := lo+nz+1
-			soil_model.quad(grid[lo],grid[hi],grid[hi+1],grid[lo+1],tint,6.)
+			bed.quad(grid[lo],grid[hi],grid[hi+1],grid[lo+1],tint,6.)
 	# Low bunds follow all four field edges, with weeds/cereals inside.
 	for pair in [[start,start+Vector2(size.x,0)],[start,start+Vector2(0,size.y)],[center+half,start+Vector2(size.x,0)],[center+half,start+Vector2(0,size.y)]]:
 		var a:Vector2 = pair[0]
@@ -537,10 +616,19 @@ func _field(center:Vector2,size:Vector2) -> bool:
 			var q := a.lerp(b,float(i+1)/steps)
 			soil_model.quad(_point(p-edge,.08),_point(p,.26),_point(q,.26),_point(q-edge,.08),SOIL,0.)
 			soil_model.quad(_point(p,.26),_point(p+edge,.08),_point(q+edge,.08),_point(q,.26),SOIL,0.)
+	var points := PackedVector3Array()
 	for j in floori((size.y-1.5)/2.28):
 		for i in floori((size.x-1.5)/2.4):
 			var p := start+Vector2(1.4+i*2.4,1.4+j*2.28)
-			crop_patches.append(Transform3D(Basis.IDENTITY,_point(p,.095)))
+			points.append(_point(p,.095))
+	var surface: ShaderMaterial = material.duplicate()
+	var soil := _show_mesh(bed.finish(),Transform3D.IDENTITY)
+	soil.material_override = surface
+	var grain := _plant_cereal(points,surface)
+	if crop_stand == null: crop_stand = grain
+	parcels.append({"center":center,"size":size,"material":surface,"points":points,"stand":grain,"state":{}})
+	field_crops.append_array(points)
+	set_plot_farm(parcels.size()-1,farm_state)
 	return true
 
 func _building(kind:String,site:Vector2,yaw:float) -> void:
@@ -633,12 +721,22 @@ func _model(kind:String) -> Mesh:
 		b.box(Vector3(0,-.32,0),Vector3(w+.48,1.08,d+.5),STONE,5.)
 	var walls := WOOD.lightened(.11) if raised else (PLASTER if kind != "cottage" else SOIL.lightened(.10))
 	if kind == "canal_house": walls = Color("#dedacc")
-	b.box(Vector3(0,(eave+floor_y)*.5,0),Vector3(w,eave-floor_y,d),walls,2. if raised else 1.)
+	if raised:
+		b.box(Vector3(0,(eave+floor_y)*.5,0),Vector3(w,eave-floor_y,d),walls,2.)
+	else:
+		# Recess the entry far enough for the last step to land behind the jamb.
+		var wall_height := eave-floor_y
+		var mid := (eave+floor_y)*.5
+		b.box(Vector3(0,mid,-.62),Vector3(w,wall_height,d-1.24),walls,1.)
+		for span in [Vector2(-w*.5,-2.05),Vector2(-.83,w*.5)]:
+			b.box(Vector3((span.x+span.y)*.5,mid,d*.5-.62),Vector3(span.y-span.x,wall_height,1.24),walls,1.)
+		b.box(Vector3(-1.44,floor_y+2.04+(wall_height-2.04)*.5,d*.5-.62),
+			Vector3(1.22,wall_height-2.04,1.24),walls,1.)
 	for x in [-.48*w,0.,.48*w]:
 		for z in [-.5*d,.5*d]:
 			b.box(Vector3(x,(eave+floor_y)*.5,z),Vector3(.16,eave-floor_y,.19),WOOD)
 	var front := d*.5+.06
-	b.box(Vector3(-w*.18,floor_y+1.02,front),Vector3(1.22,2.04,.09),DARK)
+	if raised: b.box(Vector3(-w*.18,floor_y+1.02,front),Vector3(1.22,2.04,.09),DARK)
 	b.box(Vector3(-w*.18,floor_y+2.06,front),Vector3(1.5,.16,.24),WOOD)
 	# Lintels, braced gable frames and shuttered side windows remain legible on foot.
 	for xside in [-1.,1.]:
@@ -688,31 +786,70 @@ func _model(kind:String) -> Mesh:
 	_roof(b,w+1.42,d+1.45,eave,1.66 if not raised else .95,kind in ["granary","cottage"])
 	return b.finish()
 
-func _plant_cereal() -> void:
-	if not cereal:
-		var b := Builder.new()
-		var stalk_rng := RandomNumberGenerator.new()
-		stalk_rng.seed = 173
-		for j in 4:
-			for i in 6:
-				var root := Vector3(-1.+i*.38+stalk_rng.randf_range(-.09,.09),0,-.84+j*.57)
-				var h := stalk_rng.randf_range(.65,.94)
-				var tint := Color("#bac27a").darkened(stalk_rng.randf_range(0.,.14))
-				for side in [-1.,1.]:
-					var leaf := root+Vector3(.19*side,h*.62,.07*side)
-					b.tri(root,root+Vector3(.045,h*.53,.014),leaf,tint,7.)
-				b.tri(root,root+Vector3(-.022,h*.65,0),root+Vector3(.06,h,.025),tint,7.)
-				b.tri(root+Vector3(.024,h*.75,.01),root+Vector3(.093,h*.77,.03),root+Vector3(.13,h*.93,.04),THATCH,7.)
-		cereal = b.finish()
+static func cereal_mesh(rice := false) -> Mesh:
+	if cereals.has(rice): return cereals[rice]
+	var b := Builder.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 173
+	for row in 4:
+		for i in 6:
+			var p := Vector3(-1.+i*.38+rng.randf_range(-.07,.07),0,-.84+row*.57+rng.randf_range(-.06,.06))
+			var h := rng.randf_range(.79,1.12) * (.88 if rice else 1.)
+			var tint := Color("#c2cc83").darkened(rng.randf_range(0.,.28))
+			var angle := rng.randf_range(-1.5,1.5)
+			var side := Vector3(cos(angle),0,sin(angle))
+			var across := Vector3(-side.z,0,side.x)
+			var top := p+Vector3.UP*h+side*.055
+			b.quad(p-across*.014,p+across*.014,top+across*.010,top-across*.010,tint,9.)
+			for j in (4 if rice else 3):
+				var axis := side if j % 2 == 0 else -side
+				if rice: axis = axis.rotated(Vector3.UP,(j/2)*1.12)
+				var base := p+Vector3.UP*h*(.07+j*.12)
+				var mid := base+axis*.13+Vector3.UP*h*.28
+				var tip := mid+axis*(.14 if rice else .19)+Vector3.UP*h*(.12 if rice else -.038)
+				var width := across*(.016 if rice else .024)
+				b.tri(base,mid-width,mid+width,tint,7.)
+				b.tri(mid+width,mid-width,tip,tint,7.)
+			if rice:
+				for branch in 3:
+					var join := top-Vector3.UP*.026*branch-side*.012*branch
+					var end := join+side*(.095+.027*branch)-Vector3.UP*(.09+.041*branch)+across*.030*(branch-1)
+					b.tri(join,end+across*.019+Vector3.UP*.031,end,THATCH,8.)
+			else:
+				var bend := top+side*.064-Vector3.UP*.022
+				var end := top+side*.13-Vector3.UP*.19
+				b.quad(top,bend+across*.023,end+across*.018,end-across*.017,THATCH,8.)
+				b.tri(bend+across*.023,bend-across*.024,end-across*.017,THATCH,8.)
+	cereals[rice] = b.finish()
+	return cereals[rice]
+
+func set_farm(farm: Dictionary) -> void:
+	farm_state = farm
+	Crop.set_material(material,farm)
+	for i in parcels.size(): set_plot_farm(i,farm)
+
+func set_plot_farm(index: int, farm: Dictionary) -> void:
+	var parcel := parcels[index]
+	var state := Crop.state(farm)
+	if state == parcel.state: return
+	parcel.state = state
+	Crop.set_material(parcel.material,state)
+	parcel.material.set_shader_parameter("ditch_water",state.channel)
+	var plants: MultiMeshInstance3D = parcel.stand
+	var mesh := cereal_mesh(state.crop=="稻")
+	if plants.multimesh.mesh != mesh: plants.multimesh.mesh = mesh
+	plants.visible = state.stage != "fallow"
+
+func _plant_cereal(points: PackedVector3Array, surface: ShaderMaterial) -> MultiMeshInstance3D:
 	var stand := MultiMesh.new()
 	stand.transform_format = MultiMesh.TRANSFORM_3D
-	stand.mesh = cereal
-	stand.instance_count = crop_patches.size()
-	for i in crop_patches.size(): stand.set_instance_transform(i,crop_patches[i])
+	stand.mesh = cereal_mesh()
+	stand.instance_count = points.size()
+	for i in points.size(): stand.set_instance_transform(i,Transform3D(Basis.IDENTITY,points[i]))
 	var plants := MultiMeshInstance3D.new()
 	plants.multimesh = stand
-	plants.material_override = material
+	plants.material_override = surface
 	plants.visibility_range_end = 145.
 	plants.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(plants)
-	crop_patches.clear()
+	return plants

@@ -5,11 +5,13 @@ extends Node3D
 const Land = preload("res://atlas/country_land.gd")
 const COLORS = {
 	"plain": Color("#b4bd72"), "woodland": Color("#408261"),
+	"steppe": Color("#94b84e"),
 	"highland": Color("#a89aac"), "arid": Color("#d9a158"),
 	"shore": Color("#66bdb0"), "water": Color("#4486a6")
 }
 const LABELS = {
 	"plain":"平原田野", "woodland":"林地", "highland":"高山",
+	"steppe":"草原",
 	"arid":"旱地", "shore":"水岸", "water":"水域"
 }
 const WIDTH := 420

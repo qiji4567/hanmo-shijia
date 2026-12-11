@@ -3,6 +3,9 @@ render_mode cull_disabled;
 #include "res://atlas/terrain_detail.gdshaderinc"
 uniform vec4 base_color : source_color = vec4(.6,.5,.35,1.);
 uniform int surface_kind = 0;
+#include "res://atlas/ground_weather.gdshaderinc"
+uniform float snow;
+uniform float wet;
 uniform sampler2D wood_scan : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D earth_scan : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D road_height : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -122,17 +125,17 @@ void fragment(){
 		float water=smoothstep(.48,.93,surface_wet)*clamp(basin+.50*ruts,0.,1.);
 		float footprint=max(length(dFdx(wp.xz)),length(dFdy(wp.xz)));
 		vec3 pack=terrain_snow(wp.xz,footprint,surface_snow,(1.-worn*.30)*(1.-ruts*.62));
-		float snow=pack.x;
+		float snow_cap=pack.x;
 		vec3 earth=mix(gravel,patch,.26);
 		// Preserve the scan's pebbles and compacted clay, including in clear weather.
 		base=mix(earth*vec3(1.17,1.12,1.04),base,.13+.12*worn);
 		base*=1.+.08*worn-.16*ruts-.24*surface_wet-.20*water;
 		float sand=mineral_grain(wp.xz,footprint);
-		base=mix(base*(1.+vec3(.24,.29,.35)*sand),snow_reflectance(pack.z),snow);
-		relief=((ridge-.5)*.050+(relief_patch-.5)*.031-.024*ruts+.00013*sand)*(1.-water*.90)*(1.-snow)+pack.y;
+		base=mix(base*(1.+vec3(.24,.29,.35)*sand),snow_reflectance(pack.z),snow_cap);
+		relief=((ridge-.5)*.050+(relief_patch-.5)*.031-.024*ruts+.00013*sand)*(1.-water*.90)*(1.-snow_cap)+pack.y;
 		surface_roughness=mix(.92-.14*worn-.13*surface_wet,.22,water);
-		surface_roughness=mix(surface_roughness,.89,snow);
-		surface_specular=mix(.22,.59,water*(1.-snow));
+		surface_roughness=mix(surface_roughness,.89,snow_cap);
+		surface_specular=mix(.22,.59,water*(1.-snow_cap));
 	}else if(surface_kind==8){
 		float oxide=smoothstep(.47,.78,noise2(p*16.)*.63+noise2(p*48.)*.37);
 		base=mix(base,vec3(.19,.24,.17),oxide*.62);
@@ -162,6 +165,13 @@ void fragment(){
 	ALBEDO=base*shade;
 	ROUGHNESS=surface_roughness;
 	SPECULAR=surface_specular;
+	if(surface_kind!=1 && surface_kind!=5 && (snow>.01 || wet>.01)) {
+		float top=smoothstep(.32,.82,wn.y);
+		float shelter=detail*top-(surface_kind==5 ? .18 : .0);
+		float cover=snow_on_ground(snow,shelter)*top;
+		ALBEDO=mix(ALBEDO*(1.-.17*wet*top),vec3(.83,.87,.89)*(.94+.06*detail),cover);
+		ROUGHNESS=mix(ROUGHNESS-.20*wet*top,.91,cover);
+	}
 }
 
 

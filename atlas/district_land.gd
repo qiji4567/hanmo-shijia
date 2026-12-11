@@ -1,11 +1,15 @@
 extends Node3D
 
+const Region = preload("res://atlas/region_woodland.gd")
 const LIMIT := 2000.0
 const EXTENT := 3400.0
 const HORIZON_EXTENT := 10000.0
 const GRID := 256
+const HILL_TREE_NAMES := {0: "阔叶树", 1: "松树", 6: "樟树", 7: "榕树"}
 var noise := FastNoiseLite.new()
 var range_noise := FastNoiseLite.new()
+var watershed := preload("res://atlas/district_watershed.gd").new()
+var stream:MeshInstance3D
 var phase := 0.0
 var altitude := 100.0
 var region
@@ -19,8 +23,11 @@ var exposed_surfaces:Array[ShaderMaterial]=[]
 var weather_roofs:Array[Dictionary]=[]
 var last_surface_weather:=Vector2(-1.,-1.)
 var water_material := ShaderMaterial.new()
+var flood := 0.
 var leafy_stands := Node3D.new()
 var winter_stands := Node3D.new()
+var evergreen_stands := Node3D.new()
+var field_plants = preload("res://atlas/field_observations.gd").new()
 var woodland_leaf := StandardMaterial3D.new()
 var terrain_x := PackedFloat32Array()
 var terrain_z := PackedFloat32Array()
@@ -63,12 +70,20 @@ func weather_surfaces(wetness:float,snow:float)->void:
 		material.set_shader_parameter("surface_snow",snow)
 
 func river_x(z:float)->float:
-	return 450.+70.*sin(z/280.+phase)
+	return watershed.river_x(z)
+
+func flood_depth(x:float,z:float,bed:float) -> float:
+	if flood <= 0. or absf(x-river_x(z)) > 26.+17.*flood: return 0.
+	return maxf(0.,watershed.RIVER_LEVEL+1.36*flood-bed)
+
+func observation_at(x:float,z:float) -> String:
+	if flood_depth(x,z,height_at(x,z)) > .12: return "河水"
+	return watershed.observation_at(x,z)
 
 func height_at(x:float,z:float)->float:
 	var point:=Vector2(x,z)
 	var blend:=regional_weight(point)
-	if blend>=1.: return landscape_height(point)
+	if blend>=1. and not watershed.near_stream(x,z,34.) and watershed.sand_fraction(x,z)==0.: return landscape_height(point)
 	var distance=point.length()
 	var h=noise.get_noise_2d(x,z)
 	var fringe=smoothstep(350.,880.,distance)
@@ -95,11 +110,15 @@ func height_at(x:float,z:float)->float:
 		var channel_influence:float=(1.-smoothstep(30.,160.,channel_distance))*smoothstep(6.,67.,outside)
 		# Outside the river floodplain, leave an approach road beyond each gate.
 		terrain*=lerpf(smoothstep(110.,640.,outside),1.,channel_influence)
-	return lerpf(terrain,landscape_height(point),blend) if blend>0. else terrain
+	if blend>0.: terrain = lerpf(terrain,landscape_height(point),blend)
+	terrain = lerpf(terrain,maxf(terrain,watershed.RIVER_LEVEL+0.85),watershed.sand_fraction(x,z))
+	return watershed.stream_terrain(x,z,terrain)
 
-func build(seed_value:int,metres:float,layout:Dictionary={})->void:
-	if layout.has("bounds"):
-		city_bounds=layout.bounds
+func build(seed_value:int,metres:float,layout_or_town:Variant={},town_name:String="")->void:
+	if layout_or_town is Dictionary and layout_or_town.has("bounds"):
+		city_bounds=layout_or_town.bounds
+	elif layout_or_town is String:
+		town_name = layout_or_town
 	noise.seed=seed_value
 	noise.frequency=.00072
 	noise.fractal_octaves=4
@@ -108,7 +127,9 @@ func build(seed_value:int,metres:float,layout:Dictionary={})->void:
 	range_noise.fractal_octaves=2
 	altitude=metres
 	phase=fposmod(float(seed_value)*.013,TAU)
+	watershed.configure(town_name,altitude,phase)
 	var vertices:=PackedVector3Array()
+	var colors:=PackedColorArray()
 	var normals:=PackedVector3Array()
 	var indices:=PackedInt32Array()
 	var axis_x:=PackedFloat32Array()
@@ -126,13 +147,29 @@ func build(seed_value:int,metres:float,layout:Dictionary={})->void:
 			axis_z.append(city_bounds.end.y+pad)
 		axis_x.sort()
 		axis_z.sort()
-	var side=axis_x.size()
-	# Nonuniform grid concentrates vertices around the city and river banks.
+	if watershed.has_stream:
+		# These axis_z follow both banks. Extra axis_x resolve the lip and pool
+		# without increasing mesh density across the rest of the district.
+		for run in [0., 8., 17., watershed.FALL_RUN-9., watershed.FALL_RUN-.5, watershed.FALL_RUN+.9, watershed.FALL_RUN+6., watershed.SPRING_RUN]:
+			axis_x.append(watershed.mouth_x+run)
+		for offset in [-16.,-8.,-5.,-3.,0.,3.,5.,8.,16.]:
+			axis_z.append(watershed.MOUTH_Z+offset)
+		axis_x.sort()
+		axis_z.sort()
+	var side:=axis_x.size()
 	for row in axis_z.size():
-		var z=axis_z[row]
 		for col in side:
-			var x=axis_x[col]
+			var x:=axis_x[col]
+			var z:=axis_z[row]
+			var run:=x-watershed.mouth_x
+			if watershed.has_stream and run > -50. and run < watershed.SPRING_RUN+80.:
+				var influence:=smoothstep(-50.,0.,run)*(1.-smoothstep(watershed.SPRING_RUN,watershed.SPRING_RUN+80.,run))
+				z+=(watershed.stream_z(run)-watershed.MOUTH_Z)*influence*(1.-smoothstep(25.,270.,absf(z-watershed.MOUTH_Z)))
 			vertices.append(Vector3(x,height_at(x,z),z))
+			var gravel:=0.0
+			if watershed.near_stream(x,z,9.0):
+				gravel=1.0-smoothstep(3.0,9.0,absf(z-watershed.stream_z(run))-watershed.width(run))
+			colors.append(Color(watershed.sand_fraction(x,z),gravel,0.0))
 			var i=row*side+col
 			if row<axis_z.size()-1 and col<side-1: indices.append_array(PackedInt32Array([i,i+1,i+side,i+1,i+side+1,i+side]))
 	# Use the sampled surface for normals, including where the distant grid widens.
@@ -147,6 +184,7 @@ func build(seed_value:int,metres:float,layout:Dictionary={})->void:
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX]=vertices
 	arrays[Mesh.ARRAY_NORMAL]=normals
+	arrays[Mesh.ARRAY_COLOR]=colors
 	arrays[Mesh.ARRAY_INDEX]=indices
 	var mesh=ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
@@ -166,7 +204,11 @@ func build(seed_value:int,metres:float,layout:Dictionary={})->void:
 	land.material_override=ground_material
 	add_child(land)
 	make_water()
-	woodland(seed_value)
+	if watershed.has_stream:
+		stream = watershed.make_stream()
+		add_child(stream)
+		add_child(watershed.make_bank_rocks(self,seed_value))
+	woodland(seed_value,town_name)
 
 var street_surfaces: Array[Transform3D] = []
 
@@ -184,20 +226,25 @@ func drawn_height_at(x:float,z:float) -> float:
 	if terrain_vertices.is_empty() or absf(x)>HORIZON_EXTENT or absf(z)>HORIZON_EXTENT:
 		return height_at(x,z)
 	var col := grid_interval(terrain_x,x)
-	var row := grid_interval(terrain_z,z)
 	var tx := inverse_lerp(terrain_x[col],terrain_x[col+1],x)
-	var tz := inverse_lerp(terrain_z[row],terrain_z[row+1],z)
 	var side := terrain_x.size()
+	# Stream-bank samples curve with the channel. Find the two rendered edges
+	# at this x so the centimetre camera rests on the actual mesh triangle.
+	var row := 0
+	var high := terrain_z.size()-1
+	while high-row>1:
+		var mid := (row+high)>>1
+		var start := mid*side+col
+		if lerpf(terrain_vertices[start].z,terrain_vertices[start+1].z,tx)<=z: row=mid
+		else: high=mid
 	var index := row*side+col
-	var east := terrain_vertices[index+1].y
-	var south := terrain_vertices[index+side].y
-	var y:float
-	if tx+tz<=1.:
-		var near := terrain_vertices[index].y
-		y = near + tx*(east-near) + tz*(south-near)
-	else:
-		var diagonal := terrain_vertices[index+side+1].y
-		y = diagonal + (1.-tx)*(south-diagonal) + (1.-tz)*(east-diagonal)
+	var north := terrain_vertices[index].lerp(terrain_vertices[index+1],tx)
+	var diagonal := terrain_vertices[index+side].lerp(terrain_vertices[index+1],tx)
+	var south := terrain_vertices[index+side].lerp(terrain_vertices[index+side+1],tx)
+	var edge := north if z<diagonal.z else south
+	var y := diagonal.y
+	if not is_equal_approx(edge.z,diagonal.z):
+		y = lerpf(edge.y,diagonal.y,inverse_lerp(edge.z,diagonal.z,z))
 	var river_row := floorf(z/20.)*20.
 	var rendered_axis := lerpf(river_x(river_row),river_x(river_row+20.),(z-river_row)/20.)
 	var reach := 1.-regional_weight(Vector2(rendered_axis,z))
@@ -241,7 +288,7 @@ func make_water()->void:
 	water.material_override=water_material
 	add_child(water)
 
-func woodland(seed_value:int)->void:
+func woodland(seed_value:int,town_name:String="")->void:
 	var rng=RandomNumberGenerator.new()
 	rng.seed=seed_value
 	var groves:Dictionary={}
@@ -252,13 +299,21 @@ func woodland(seed_value:int)->void:
 		if city_bounds.has_area() and city_bounds.grow(8.).has_point(Vector2(x,z)): continue
 		var grove_threshold=.09+.92*smoothstep(2000.,2700.,r)
 		if r<325 or abs(x-river_x(z))<35 or abs(x)<50 or noise.get_noise_2d(x*2.2,z*2.2)<grove_threshold: continue
+		if watershed.near_stream(x,z,7.0): continue
 		var size=rng.randf_range(4.0,7.6)
 		var pos=Vector3(x,height_at(x,z)-.35,z)
-		var pine:=noise.get_noise_2d(x*4.7+310.,z*4.7)>.18
+		var tree_kind: int
+		if Region.MIX.has(town_name):
+			var species := Region.grove(town_name, rng)
+			tree_kind = species if species >= 6 else int(species in [2,3])
+		else:
+			tree_kind = int(noise.get_noise_2d(x*4.7+310.,z*4.7)>.18)
 		# Keep hill stands in independent batches so ridges outside the camera are culled.
-		var cell:=Vector3i(floori(x/600.),int(pine),floori(z/600.))
+		var cell:=Vector3i(floori(x/600.),tree_kind,floori(z/600.))
 		if not groves.has(cell): groves[cell]=[]
+		field_plants.add_plant(HILL_TREE_NAMES[tree_kind], pos)
 		groves[cell].append(Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled_local(Vector3.ONE*size),pos))
+	add_child(evergreen_stands)
 	add_child(leafy_stands)
 	add_child(winter_stands)
 	var botany=preload("res://atlas/botany.gd")
@@ -274,8 +329,15 @@ func woodland(seed_value:int)->void:
 	var bark:=StandardMaterial3D.new()
 	bark.albedo_color=Color("#615446")
 	bark.cull_mode=BaseMaterial3D.CULL_DISABLED
+	var evergreen:StandardMaterial3D=woodland_leaf.duplicate()
+	evergreen.albedo_color=Color("#50835c")
+	var evergreen_meshes := {}
 	for cell in groves:
-		if cell.y==1:
+		if cell.y >= 6:
+			if not evergreen_meshes.has(cell.y):
+				evergreen_meshes[cell.y] = botany.new().distant_evergreen(cell.y == 7)
+			scatter_stand(evergreen_stands,groves[cell],evergreen_meshes[cell.y],evergreen)
+		elif cell.y==1:
 			scatter_stand(self,groves[cell],pine_crown,needles)
 		else:
 			scatter_stand(leafy_stands,groves[cell],broadleaf,woodland_leaf)
@@ -285,6 +347,7 @@ func woodland(seed_value:int)->void:
 func set_woodland_season(season:int)->void:
 	leafy_stands.visible=season!=3
 	winter_stands.visible=season==3
+	ground_material.set_shader_parameter("dormancy",preload("res://atlas/seasonal_climate.gd").GRASS_DORMANCY[season])
 	var tints=[Color("#aaca88"),Color("#799a6b"),Color("#d9a15d"),Color.WHITE]
 	woodland_leaf.albedo_color=tints[clampi(season,0,3)]
 

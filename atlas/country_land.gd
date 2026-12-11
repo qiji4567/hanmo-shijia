@@ -2,7 +2,7 @@ extends MeshInstance3D
 
 # Geographic positions are expressed in atlas units. A global sinusoidal
 # projection keeps longitudinal distances in metres at the local latitude.
-const DEG_M := 111195.08
+const DEG_M := preload("res://atlas/map_geography.gd").METRES_PER_DEGREE
 const Ring = preload("res://atlas/terrain_clip_ring.gd")
 const WorldClimate = preload("res://atlas/world_weather.gd")
 const MIN_TERRAIN_SPACING := .001953125
@@ -34,9 +34,12 @@ func from_map(p:Vector2) -> Vector2:
 	return project(p)-projected_origin
 
 func to_map(p:Vector2) -> Vector2:
-	var northing := (projected_origin.y+p.y)/(DEG_M/2.4)
+	return unproject(projected_origin+p)
+
+static func unproject(p:Vector2) -> Vector2:
+	var northing := p.y/(DEG_M/2.4)
 	var parallel := maxf(.01,cos(deg_to_rad(34.-northing/2.4)))
-	return Vector2((projected_origin.x+p.x)/((DEG_M/2.8)*parallel),northing)
+	return Vector2(p.x/((DEG_M/2.8)*parallel),northing)
 
 func seed_for_cell(cell:Vector2i) -> int:
 	var key := cell+grid_offset
@@ -59,6 +62,7 @@ func setup(source, location:Vector2, seed_value:int) -> void:
 	ground.set_shader_parameter("hydro",HYDRO)
 	ground.set_shader_parameter("world_biome",preload("res://atlas/planet_summer.jpg"))
 	ground.set_shader_parameter("land_height_map",preload("res://atlas/planet_relief.png"))
+	ground.set_shader_parameter("river_names",preload("res://atlas/major_rivers.png"))
 	ground.set_shader_parameter("grass_scan",preload("res://atlas/surfaces/aerial_grass_rock.jpg"))
 	ground.set_shader_parameter("soil_scan",preload("res://atlas/surfaces/brown_mud_dry.jpg"))
 	ground.set_shader_parameter("soil_height_scan",preload("res://atlas/surfaces/brown_mud_dry_height.jpg"))
@@ -111,6 +115,17 @@ func is_marine(x:float,z:float) -> bool:
 	var point := Vector2(x,z)
 	var map := to_map(point)
 	return stream_hydro(hydro_at(map,base_height(map)),stream_apron(point)).r < .5
+
+func fish_species_at(x:float,z:float) -> String:
+	var map := to_map(Vector2(x,z))
+	var base := base_height(map)
+	var hydro := hydro_at(map,base)
+	if hydro.r < .5 or water_amount(hydro) < .5: return ""
+	if preload("res://atlas/natural_world.gd").is_qinghai_lake(map,hydro):
+		return "青海湖裸鲤"
+	# Omit unmodelled high plateau fish assemblages from these lowland schools.
+	if base >= 3000.: return ""
+	return "鲤鱼"
 
 func configure_stream() -> void:
 	stream_origin = from_map(STREAM_MAP) + Vector2(310.,0.)
@@ -198,7 +213,12 @@ func cover_at(map:Vector2,base:float,n:float,h:=Color(0.,0.,0.,-1.)) -> Color:
 	var sand := smoothstep(.012,.087,c.r-c.g)*smoothstep(.27,.60,c.r)
 	var arid := clampf(sand*(.44+1.27*inland)*basin,0.,1.)
 	var wooded := clampf(.37+n*.69+(c.g-c.r)*2.1 + smoothstep(220.,1450.,base)*.25,0.,1.)
-	return Color(wooded*(1.-arid)*(1.-high),arid,high,water_amount(h if h.a>=0. else hydro_at(map,base)))
+	var steppe := steppe_from(lon_lat,arid,high)
+	return Color(wooded*(1.-arid)*(1.-high)*(1.-steppe*.81),arid,high,water_amount(h if h.a>=0. else hydro_at(map,base)))
+
+static func steppe_from(lonlat:Vector2,arid:float,high:float) -> float:
+	var belt := smoothstep(38.,43.,lonlat.y)*smoothstep(98.,108.,lonlat.x)*(1.-smoothstep(120.,125.,lonlat.x))
+	return belt*(1.-smoothstep(.36,.64,arid))*(1.-high)
 
 func habitat_at(x:float,z:float) -> String:
 	var point := Vector2(x,z)
@@ -215,6 +235,7 @@ func habitat_at(x:float,z:float) -> String:
 	var cover := cover_at(map,base,noise.get_noise_2d(wp.x,wp.y),h)
 	if cover.b>.55: return "highland"
 	if cover.g>.52: return "arid"
+	if steppe_from(Vector2(103.+map.x/2.8,34.-map.y/2.4),cover.g,cover.b)>.48: return "steppe"
 	if cover.r>.56: return "woodland"
 	return "plain"
 
@@ -278,7 +299,7 @@ func reset_rings() -> void:
 	finest_step = 0.
 
 func set_conditions(season:int,weather:Dictionary) -> void:
-	ground.set_shader_parameter("season",season)
+	ground.set_shader_parameter("season",weather.get("foliage_season",season))
 	ground.set_shader_parameter("wet",float(weather.get("wetness",0.)))
 	var snow := float(weather.get("snow",0.))
 	ground.set_shader_parameter("snow",snow)
@@ -292,3 +313,4 @@ func set_conditions(season:int,weather:Dictionary) -> void:
 	ground.set_shader_parameter("water_wind",weather.get("surface_wind",weather.get("wind",Vector2(2.,1.))))
 	ground.set_shader_parameter("water_cloud",float(weather.get("cloud",.2)))
 	ground.set_shader_parameter("water_rain",float(weather.get("precip",0.)))
+	ground.set_shader_parameter("rain_rate",weather.get("precip",0.) if weather.get("kind",0)==2 else 0.)
