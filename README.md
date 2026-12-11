@@ -1,6 +1,16 @@
 # 汉末世家 · 历史策略游戏框架
 
-这是一个可直接运行和改编的 Godot 工程。默认剧本包含 30 个地点和七级聚落，可以从全国地图走进村镇，按当地天气估算行程，把乡货运到下一座城。想制作自己的剧本，可以先跑通下面的三地示例，再换成自己的地点和货物。
+用 Godot 做的开源汉末策略原型。从全国地图走进洛阳街巷，也能自己改地图、做剧本。
+
+[下载试玩](https://github.com/qiji4567/hanmo-shijia/releases/download/playtest-2026-12-11/hanmo-shijia-windows-x64.zip) · [如何制作剧本](#创建自己的地图剧本)
+
+Windows 64 位。解压后双击 Hanmo.exe。
+
+[![20 秒实机，从全国地图进入洛阳，走进饼肆并与居民交谈](docs/media/hanmo-luoyang-20s.webp)](https://github.com/qiji4567/hanmo-shijia/releases/download/playtest-2026-12-11/hanmo-luoyang-20s.mp4)
+
+如果你想关注后续开发，欢迎在 GitHub 点个 Star。
+
+默认剧本有 30 个地点，覆盖从村落到京城的七级聚落。可以沿驿路运送乡货，也可以从三地示例开始，换上自己的地点、道路和货物。
 
 ## 运行汉末剧本
 
