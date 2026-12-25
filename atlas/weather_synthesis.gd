@@ -11,6 +11,11 @@ static func stream(name:String) -> AudioStreamWAV:
 			"rain": streams[name] = rain_loop(true)
 			"near_thunder": streams[name] = thunder(true)
 			"far_thunder": streams[name] = thunder(false)
+			"footstep": streams[name] = footstep_loop()
+			"cloth": streams[name] = cloth_loop()
+			"hoof": streams[name] = hoof_loop()
+			"market": streams[name] = market_loop()
+			"night": streams[name] = night_loop()
 	return streams[name]
 
 static func wind_loop() -> AudioStreamWAV:
@@ -91,6 +96,96 @@ static func thunder(near:bool) -> AudioStreamWAV:
 		var sample := tanh(pressure*2.1)*.81*(1.-smoothstep(4.6,6.,t))
 		pcm.encode_s16(i*2,roundi(sample*32767.))
 	return wav(pcm,false,0)
+
+static func footstep_loop() -> AudioStreamWAV:
+	return impact_loop(804211, 7, .46, 90., 280., .16, .34)
+
+static func hoof_loop() -> AudioStreamWAV:
+	return impact_loop(190773, 8, .31, 70., 210., .22, .48)
+
+static func cloth_loop() -> AudioStreamWAV:
+	var frames := RATE*7
+	var splice := RATE/4
+	var samples := PackedVector2Array()
+	samples.resize(frames+splice)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 551903
+	var low := Vector2.ZERO
+	var mid := Vector2.ZERO
+	for i in samples.size():
+		var t := float(i)/RATE
+		var noise := Vector2(rng.randf_range(-1.,1.), rng.randf_range(-1.,1.))
+		low = low.lerp(noise, .08)
+		mid = mid.lerp(noise, .33)
+		var rustle := .55 + .45 * sin(TAU * t * 1.7)
+		samples[i] = (mid - low) * .22 * rustle
+	return to_pcm(samples, frames, splice)
+
+static func market_loop() -> AudioStreamWAV:
+	var frames := RATE*9
+	var splice := RATE/3
+	var samples := PackedVector2Array()
+	samples.resize(frames+splice)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 662441
+	var low := Vector2.ZERO
+	for i in samples.size():
+		var t := float(i)/RATE
+		var noise := Vector2(rng.randf_range(-1.,1.), rng.randf_range(-1.,1.))
+		low = low.lerp(noise, .05)
+		var voice := .11 * sin(TAU * (168. + 18. * sin(t * .7)) * t) + .07 * sin(TAU * 214. * t + 1.3)
+		samples[i] = low * .55 + Vector2(voice, voice * .86)
+	for hit in 36:
+		var start := rng.randi_range(0, frames-1)
+		var pan := rng.randf_range(-.7, .7)
+		var stereo := Vector2(sqrt(.5 - .5 * pan), sqrt(.5 + .5 * pan))
+		for frame in ceili(RATE * .04):
+			var t := float(frame)/RATE
+			samples[(start + frame) % frames] += stereo * rng.randf_range(-1., 1.) * exp(-t * 70.) * .12
+	return to_pcm(samples, frames, splice)
+
+static func night_loop() -> AudioStreamWAV:
+	var frames := RATE*10
+	var splice := RATE/3
+	var samples := PackedVector2Array()
+	samples.resize(frames+splice)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 773019
+	var air := Vector2.ZERO
+	for i in samples.size():
+		var t := float(i)/RATE
+		var noise := Vector2(rng.randf_range(-1.,1.), rng.randf_range(-1.,1.))
+		air = air.lerp(noise, .03)
+		var chirp := 0.
+		var phase := fposmod(t, .37)
+		if phase < .045:
+			chirp = sin(TAU * (4200. + 600. * sin(t * 40.)) * t) * (1. - phase / .045) * .18
+		samples[i] = air * .16 + Vector2(chirp, chirp * .7)
+	return to_pcm(samples, frames, splice)
+
+static func impact_loop(seed:int, seconds:int, gap:float, low_hz:float, high_hz:float, length:float, amp:float) -> AudioStreamWAV:
+	var frames := RATE * seconds
+	var splice := RATE / 4
+	var samples := PackedVector2Array()
+	samples.resize(frames + splice)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var dirt := Vector2.ZERO
+	for i in samples.size():
+		var noise := Vector2(rng.randf_range(-1.,1.), rng.randf_range(-1.,1.))
+		dirt = dirt.lerp(noise, .18)
+		samples[i] = dirt * .03
+	var hits := int(seconds / gap)
+	for hit in hits:
+		var start := int((hit * gap + rng.randf_range(0., .03)) * RATE) % frames
+		var pan := Vector2(.72, .68) if hit % 2 == 0 else Vector2(.68, .72)
+		var pitch := rng.randf_range(low_hz, high_hz)
+		for frame in ceili(RATE * length):
+			var t := float(frame) / RATE
+			var shape := minf(t * 900., 1.) * exp(-t * 18.)
+			var tap := .62 * sin(TAU * pitch * t) + .38 * rng.randf_range(-1., 1.)
+			samples[(start + frame) % frames] += pan * tap * shape * amp
+	return to_pcm(samples, frames, splice)
 
 static func to_pcm(samples:PackedVector2Array,frames:int,splice:int) -> AudioStreamWAV:
 	var pcm := PackedByteArray()

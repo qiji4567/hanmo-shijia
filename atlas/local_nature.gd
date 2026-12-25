@@ -171,10 +171,10 @@ func vegetation(land=null)->void:
 			var x=cx+rng.randfn(0.,10.)
 			var z=cz+rng.randfn(0.,9.)
 			if not allowed(x,z,5.): continue
-			if absf(x)<24. and z>48. and z<91.: continue
+			if absf(x)<34. and z>42. and z<108.: continue
 			add_tree(locations,species,Vector3(x,0,z))
 	# Mature roadside elms and willows create a frame without blocking the gate view.
-	for anchor in [Vector3(-14.,0,56.),Vector3(17.4,0,62.),Vector3(-22.,0,71.),Vector3(26.,0,68.),Vector3(-15.,0,93.),Vector3(23.,0,104.)]:
+	for anchor in [Vector3(-36.,0,68.),Vector3(38.,0,72.),Vector3(-32.,0,88.),Vector3(34.,0,96.),Vector3(-28.,0,112.),Vector3(30.,0,118.)]:
 		add_tree(locations,4 if anchor.x>0 else 0,anchor)
 	if land!=null:
 		var saved_state:=rng.state
@@ -323,6 +323,7 @@ func set_climate(season:int, weather:Dictionary)->void:
 		leaf.set_shader_parameter("snow",snow)
 		leaf.set_shader_parameter("damp",damp)
 	meadow.set_shader_parameter("snow",snow)
+	meadow.set_shader_parameter("damp",damp)
 	granite.set_shader_parameter("snow",snow)
 	granite.set_shader_parameter("damp",damp)
 

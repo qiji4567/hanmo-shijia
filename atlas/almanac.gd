@@ -109,24 +109,25 @@ static func install_sky(environment:Environment, ground_view:bool=false) -> void
 
 static func install_cinematic_ground(environment:Environment) -> void:
 	# Forward+ only. Keep the haze close to the walker so distant maps stay readable.
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	environment.ssil_enabled = true
-	environment.ssil_radius = 4.6
-	environment.ssil_intensity = 1.08
+	environment.ssil_radius = 5.2
+	environment.ssil_intensity = 1.22
 	environment.ssil_sharpness = .98
 	environment.ssil_normal_rejection = 1.0
 	environment.ssr_enabled = true
-	environment.ssr_max_steps = 48
-	environment.ssr_fade_in = .18
-	environment.ssr_fade_out = 2.2
-	environment.ssr_depth_tolerance = .28
+	environment.ssr_max_steps = 64
+	environment.ssr_fade_in = .12
+	environment.ssr_fade_out = 3.4
+	environment.ssr_depth_tolerance = .22
 	environment.volumetric_fog_enabled = true
 	environment.volumetric_fog_density = .0035
 	environment.volumetric_fog_albedo = Color("#c5d0d4")
-	environment.volumetric_fog_length = 88.0
-	environment.volumetric_fog_anisotropy = .38
-	environment.volumetric_fog_gi_inject = .42
-	environment.volumetric_fog_ambient_inject = .55
-	environment.volumetric_fog_sky_affect = .14
+	environment.volumetric_fog_length = 96.0
+	environment.volumetric_fog_anisotropy = .58
+	environment.volumetric_fog_gi_inject = .48
+	environment.volumetric_fog_ambient_inject = .42
+	environment.volumetric_fog_sky_affect = .18
 	environment.volumetric_fog_temporal_reprojection_enabled = true
 	environment.glow_enabled = true
 	environment.glow_intensity = .38
@@ -160,15 +161,15 @@ static func illuminate(environment:Environment,light:DirectionalLight3D,sky:Dict
 	var direction := solar if solar.y > -0.012 else lunar
 	var up := Vector3.UP if absf(direction.y) < 0.999 else Vector3.FORWARD
 	light.basis = Basis.looking_at(-direction,up)
-	light.light_energy = lerpf(0.11 * moonlight,sunlight * (1.01 - cloud * 0.54),daylight)
-	var warm := Color("#ffbc88").lerp(Color("#fff4e3"),smoothstep(0.06,0.50,solar.y))
+	light.light_energy = lerpf(0.11 * moonlight,sunlight * (1.22 - cloud * 0.62),daylight)
+	var warm := Color("#ffb070").lerp(Color("#fff6e8"),smoothstep(0.04,0.52,solar.y))
 	light.light_color = Color("#a7bcdf").lerp(warm,daylight)
 	var skylight := Color("#c3d3e6").lerp(Color("#d2d9dc"),cloud)
 	environment.ambient_light_color = Color("#a0b3d2").lerp(skylight,daylight)
-	environment.ambient_light_energy = lerpf(0.23 + moonlight * 0.07,0.49 + cloud*.14,daylight)+flash
+	environment.ambient_light_energy = lerpf(0.23 + moonlight * 0.07,0.40 + cloud*.16,daylight)+flash
 	var dusk := 1.0 - smoothstep(0.0,0.22,absf(solar.y))
-	environment.fog_light_color = Color("#364761").lerp(Color("#95a9b7"),daylight).lerp(Color("#ba8984"),dusk*.42)
-	environment.fog_sun_scatter = (.04 + .12*dusk)*daylight*(1.-cloud)
+	environment.fog_light_color = Color("#364761").lerp(Color("#95a9b7"),daylight).lerp(Color("#c48a6a"),dusk*.48)
+	environment.fog_sun_scatter = (.06 + .22*dusk)*daylight*(1.-cloud)
 	if environment.volumetric_fog_enabled:
 		# Night fog must stay lighter than the sky fill, otherwise lamp light disappears in covered streets.
 		environment.volumetric_fog_albedo = environment.fog_light_color.lightened(lerpf(.34,.08,daylight))
@@ -184,8 +185,9 @@ static func present_air(environment:Environment,weather:Dictionary,daylight:floa
 	if not near_ground:
 		height_fade *= .28
 	environment.volumetric_fog_density = lerpf(.0024,.018,clampf(fog*.82+precip*.40+cloud*.07,0.0,1.0))*height_fade
-	environment.volumetric_fog_length = lerpf(70.0,104.0,1.0-fog)
-	environment.volumetric_fog_sky_affect = lerpf(.10,.28,fog)
+	environment.volumetric_fog_length = lerpf(70.0,112.0,1.0-fog)
+	environment.volumetric_fog_sky_affect = lerpf(.12,.30,fog)
+	environment.volumetric_fog_anisotropy = lerpf(.64,.30,clampf(fog*.7+precip*.4+cloud*.25,0.0,1.0))
 	environment.ssr_enabled = near_ground and altitude<42.0
 	environment.ssil_enabled = near_ground or altitude<70.0
 	if environment.adjustment_enabled:

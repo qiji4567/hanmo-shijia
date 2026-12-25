@@ -9,11 +9,47 @@ uniform vec4 levels;
 uniform int part = 0;
 instance uniform float hair_style = 0.;
 instance uniform float hair_grey = 0.;
+instance uniform float speech = 0.;
+instance uniform float smile = 0.;
+instance uniform float frown = 0.;
+instance uniform float surprise = 0.;
 
 varying vec3 head;
+varying vec3 rest;
+varying float blink_w;
+varying float jaw_w;
 
 void vertex(){
+	rest = VERTEX;
 	head = VERTEX;
+	blink_w = 0.;
+	jaw_w = 0.;
+	if (part == 0) {
+		float blink_cycle = fract(TIME*0.27 + VERTEX.x*1.7 + VERTEX.y*0.9);
+		blink_w = smoothstep(0.00,0.035,blink_cycle)*(1.0-smoothstep(0.055,0.095,blink_cycle));
+		jaw_w = speech*(0.45+0.55*abs(sin(TIME*13.5)));
+		float front = smoothstep(.010,.052,-VERTEX.z);
+		float lateral = abs(VERTEX.x);
+		float eye_x = (lateral-.035)/.022;
+		float eye_y = VERTEX.y-levels.y;
+		float upper_lid = exp(-eye_x*eye_x-pow((eye_y-.007)/.011,2.))*front*smoothstep(-.006,.005,eye_y);
+		float lower_lid = exp(-eye_x*eye_x-pow((eye_y+.006)/.009,2.))*front*smoothstep(.005,-.008,eye_y);
+		VERTEX.y -= blink_w*.0145*upper_lid;
+		VERTEX.y += blink_w*.0065*lower_lid;
+		VERTEX.z -= blink_w*.0024*(upper_lid+lower_lid);
+		float mouth = exp(-pow(VERTEX.x/.026,2.)-pow((VERTEX.y-levels.w)/.015,2.))*front;
+		float lower_mouth = mouth*(1.-smoothstep(levels.w-.001,levels.w+.011,VERTEX.y));
+		VERTEX.y -= jaw_w*.015*lower_mouth;
+		VERTEX.z += jaw_w*.0035*lower_mouth;
+		float corner = exp(-pow((lateral-.022)/.011,2.)-pow((VERTEX.y-levels.w)/.013,2.))*front;
+		VERTEX.y += smile*.008*corner;
+		VERTEX.x += sign(VERTEX.x)*smile*.0034*corner;
+		VERTEX.y -= frown*.0055*corner;
+		float brow = exp(-eye_x*eye_x-pow((eye_y-.022)/.012,2.))*front;
+		VERTEX.y -= frown*.0065*brow;
+		VERTEX.y += surprise*.009*brow;
+		VERTEX.y += jaw_w*.0015*mouth;
+	}
 }
 
 float portrait_height(float y){
@@ -119,10 +155,15 @@ void fragment(){
 		float tzone = exp(-pow(head.x/.025,2.))*smoothstep(-.070,.0,y)*front;
 		float lids = exp(-pow((lateral-.035)/.026,2.)-pow((y-levels.y)/.010,2.))*front;
 		float lips = exp(-pow(head.x/.023,2.)-pow((y-levels.w)/.009,2.))*front;
+		float blink = blink_w;
+		float talk = jaw_w;
 		ROUGHNESS -= .12*tzone+.14*lips+.18*lids;
 		SPECULAR += .055*tzone+.085*lids;
 		float eye = exp(-pow((lateral-.035)/.016,2.)-pow((y-levels.y)/.011,2.));
 		float lip = exp(-pow(head.x/.024,2.)-pow((y-levels.w)/.010,2.));
+		ALBEDO *= 1.0 - lids*blink*.72 - eye*blink*.55;
+		ALBEDO = mix(ALBEDO, ALBEDO*vec3(.42,.18,.16), lip*talk*.85);
+		ALBEDO = mix(ALBEDO, ALBEDO*vec3(1.04,.96,.94), smile*lip*.35);
 		pores = front*(1.-eye);
 		fuzz = front*(1.-smoothstep(.2,.8,eye))*(1.-lip*.7);
 		float cornea = exp(-pow((lateral-.035)/.007,2.)-pow((y-levels.y)/.0045,2.))*front;

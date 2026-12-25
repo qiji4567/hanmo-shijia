@@ -19,6 +19,8 @@ const Constellations = preload("res://atlas/constellation_view.gd")
 const Life = preload("res://atlas/country_life.gd")
 const Places = preload("res://atlas/country_places.gd")
 const MapCamera = preload("res://atlas/map_camera.gd")
+const WalkerBody = preload("res://atlas/walker_body.gd")
+const StreetAudio = preload("res://atlas/street_audio.gd")
 const RoadView = preload("res://atlas/country_routes.gd")
 const FlightWeather = preload("res://atlas/flight_weather.gd")
 const HABITATS = {"plain":"平原田野","woodland":"林地","highland":"高山","arid":"旱地","shore":"水岸","water":"水面"}
@@ -54,6 +56,12 @@ var exit_radius := 100000.
 var heading := 0.
 var elevation := .75
 var on_foot := false
+var third_person := false
+var walker_body: Node3D
+var walker_was := Vector2.INF
+var street_audio: Node
+var person_button := Button.new()
+const FOLLOW_DISTANCE := 3.55
 var seed_value := 190
 var tiles := {}
 var previous_tiles := {}
@@ -119,7 +127,9 @@ func build(relief, map_point:Vector2, map_distance:float, yaw:float, pitch:float
 	atmosphere.sky.sky_material.set_shader_parameter("layered_clouds",true)
 	if RenderingServer.get_current_rendering_method()=="forward_plus":
 		sun.light_angular_distance=.52
-	atmosphere.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	atmosphere.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	atmosphere.ambient_light_sky_contribution = .38
+	atmosphere.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	atmosphere.ambient_light_color = Color("#d8e0e5")
 	atmosphere.fog_enabled = true
 	atmosphere.fog_sky_affect = .16
@@ -131,8 +141,14 @@ func build(relief, map_point:Vector2, map_distance:float, yaw:float, pitch:float
 	camera.current = true
 	boat.hide()
 	add_child(boat)
+	walker_body = WalkerBody.new()
+	add_child(walker_body)
+	walker_body.build()
+	walker_body.hide()
 	effects.rng.seed = seed_number+311
 	add_child(effects)
+	street_audio = StreetAudio.new()
+	add_child(street_audio)
 	add_child(flight_weather)
 	build_ui(font)
 	move_camera()
@@ -169,6 +185,7 @@ func build_ui(font:Font) -> void:
 	var bar := HBoxContainer.new()
 	rows.add_child(bar)
 	add_button(bar,foot_button,"走到地面",toggle_foot)
+	add_button(bar,person_button,"第三人称",toggle_third_person)
 	add_button(bar,dive_button,"俯冲",toggle_dive)
 	dive_button.tooltip_text="沿镜头当前瞄准的地表下降，依次经过实际云层和降水区"
 	add_button(bar,village_button,"到村口",find_household)
@@ -193,7 +210,7 @@ func add_button(bar:Container,button:Button,title:String,action:Callable) -> voi
 
 func update_help() -> void:
 	help.text = "滚轮近看地表 · 左键平移 · WASD 移动 · 右键转向" if inspection_height<MapCamera.EYE_HEIGHT else (
-		"WASD %s · Shift 加快 · 右键环视 · 滚轮向前近看、向后升空" % ("行舟" if sailing else "行走") if on_foot else
+		(("WASD %s · Shift 加快 · 第三人称跟随 · 右键环视 · T 切换镜头" if third_person and not sailing else "WASD %s · Shift 加快 · 右键环视 · 滚轮向前近看、向后升空 · T 第三人称") % ("行舟" if sailing else "行走")) if on_foot else
 		"滚轮缩放 · 双击地表定位 · 左键平移 · 右键环视 · WASD 移动")
 	foot_button.text = "回到俯瞰" if on_foot else ("登舟观水" if land.habitat_at(target.x,target.y)=="water" and not is_finite(bridge_height(target)) else "走到地面")
 	scale_bar.visible = chart.mode==0 and (not on_foot or inspection_height<MapCamera.EYE_HEIGHT)
@@ -215,6 +232,13 @@ func select_sky(mode:int) -> void:
 	move_camera()
 	update_help()
 
+func toggle_third_person() -> void:
+	third_person = not third_person
+	person_button.text = "第一人称" if third_person else "第三人称"
+	if walker_body!=null: walker_body.visible = third_person and on_foot and not sailing
+	move_camera()
+	update_help()
+
 func toggle_foot(through_wheel:bool=false) -> void:
 	stop_dive()
 	var previous := camera.transform
@@ -230,6 +254,7 @@ func toggle_foot(through_wheel:bool=false) -> void:
 		on_foot = false
 		sailing = false
 		boat.hide()
+		if walker_body!=null: walker_body.hide()
 		elevation = flight_elevation if through_wheel else .55
 		radius = 4. if through_wheel else 48.
 	else:
@@ -239,6 +264,7 @@ func toggle_foot(through_wheel:bool=false) -> void:
 		center=target
 		on_foot = true
 		sailing = land.habitat_at(target.x,target.y)=="water" and not is_finite(bridge_height(target))
+		if walker_body!=null: walker_body.visible=third_person and not sailing
 		if sailing:
 			if not boat.mesh: build_boat()
 			boat.show()
@@ -616,9 +642,22 @@ func move_camera() -> void:
 	camera.far = maxf(Land.SKYLINE_RANGE*1.3,view_radius*9.)
 	if on_foot:
 		camera.near = clampf(view_inspection_height*.12,.001,.07)
-		camera.position = Vector3(center.x,ground_height+view_inspection_height,center.y)
-		var tilt := MapCamera.inspection_pitch(view_inspection_height,elevation)
-		camera.look_at(camera.position+MapCamera.aim_direction(heading,tilt))
+		if third_person and not sailing and view_inspection_height>=MapCamera.EYE_HEIGHT:
+			var follow := Vector3(sin(heading),0,cos(heading))
+			camera.position = Vector3(center.x,ground_height,center.y)+Vector3.UP*(1.52+elevation*.85)+follow*FOLLOW_DISTANCE
+			camera.position.y = maxf(camera.position.y,land.height_at(camera.position.x,camera.position.z)+.42)
+			camera.look_at(Vector3(center.x,ground_height+1.22,center.y))
+			if walker_body!=null:
+				walker_body.show()
+				walker_body.position=Vector3(center.x,ground_height,center.y)
+				var moving := walker_was.is_finite() and walker_was.distance_to(center)>.002
+				walker_was = center
+				walker_body.present(moving,0.016,heading,false)
+		else:
+			if walker_body!=null: walker_body.hide()
+			camera.position = Vector3(center.x,ground_height+view_inspection_height,center.y)
+			var tilt := MapCamera.inspection_pitch(view_inspection_height,elevation)
+			camera.look_at(camera.position+MapCamera.aim_direction(heading,tilt))
 		if view_inspection_height<MapCamera.EYE_HEIGHT:
 			scale_bar.measure(camera,Vector3(center.x,ground_height,center.y),Vector2.ONE)
 		if sailing:
@@ -691,11 +730,14 @@ func can_land_from_zoom()->bool:
 
 func _unhandled_input(event:InputEvent) -> void:
 	if not active or not is_visible_in_tree(): return
-	if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+	if event is InputEventKey and event.keycode==KEY_ESCAPE and event.pressed and not event.echo:
 		if diving: stop_dive()
 		elif chart.mode>0: chart.choose(0)
-		elif on_foot: toggle_foot()
-		else: closed.emit()
+		else: return
+	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_T and on_foot:
+		toggle_third_person()
+		get_viewport().set_input_as_handled()
+		return
 	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		stop_dive()
 		if chart.mode>0: chart.drag(event.relative)
@@ -774,6 +816,10 @@ func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, s
 	move_camera()
 	var altitude:=camera_altitude()
 	effects.present(dt,local,camera,0. if on_foot else altitude)
+	preload("res://atlas/wardrobe.gd").set_wind(effects.wind)
+	preload("res://atlas/wardrobe.gd").set_wet(clampf(float(local.get("wetness", 0.)), 0., 1.))
+	if street_audio!=null:
+		street_audio.present(dt,on_foot and not sailing,false,false,false,hour>=19. or hour<6.,1. if on_foot else .2)
 	flight_weather.present(dt,camera,altitude,land.projected_origin,center,heavens,effects.wind,effects.flash)
 	local["surface_wind"] = effects.wind
 	road_view.update_view(center,view_radius,local)

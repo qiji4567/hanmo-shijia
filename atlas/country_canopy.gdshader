@@ -33,7 +33,7 @@ void fragment(){
 	ALPHA_SCISSOR_THRESHOLD = .40;
 	ALPHA_ANTIALIASING_EDGE = .25;
 	ALPHA_TEXTURE_COORDINATE = uv*(pine ? vec2(textureSize(needles,0)) : vec2(textureSize(broadleaf,0)));
-	BACKLIGHT = ALBEDO * vec3(.18,.24,.14);
-	ROUGHNESS = .96;
-	SPECULAR = .07;
+	BACKLIGHT = ALBEDO * vec3(.34,.46,.18) * (1.-snow*.7);
+	ROUGHNESS = mix(.92,.46,damp);
+	SPECULAR = mix(.08,.28,damp);
 }

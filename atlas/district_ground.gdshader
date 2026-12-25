@@ -79,7 +79,7 @@ float broad_bump=(grit*.063-ruts*.024*road)*smoothstep(.00025,.003,footprint);
 float height=(broad_bump+flecks*.003*fine+gravel*.00062+sand*.00013)*(1.-pack.x)*(1.-depressions)+pack.y;
 NORMAL=terrain_bump(NORMAL,VERTEX,height);
 ALBEDO=mix(floor_color*(1.-wet*.28-depressions*.13),snow_reflectance(pack.z),pack.x);
-ROUGHNESS=mix(mix(.95-wet*.22,.24,depressions),.90,pack.x);
-SPECULAR=mix(.13,.48,depressions*(1.-pack.x));
+ROUGHNESS=mix(mix(.94-wet*.28,.18,depressions),.90,pack.x);
+SPECULAR=mix(.14,.58,max(wet*.55,depressions)*(1.-pack.x));
 }
 

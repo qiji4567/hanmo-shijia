@@ -61,7 +61,7 @@ func test_modal() -> void:
 	check(not town.clean_view and town.controls.visible and atlas.district==town,"Escape restores the controls in the same town")
 	town.select_view(1)
 	press(town,"坊市与百业")
-	check(book.visible and "9.500" in book.area_label.text and book.street_map.is_visible_in_tree(),"City book must display physical area and street map")
+	check(book.visible and "国家 · 汉" in book.area_label.text and "1.00 百万平方公里" in book.area_label.text and "62.0 万平方公里" in book.area_label.text and book.street_map.is_visible_in_tree(),"City book must display nation, capital jurisdiction and street map")
 	check(book.venues.item_count==town.city_layout.sites.size(),"Every built service must appear in the register")
 	for site in town.city_layout.sites:
 		pick_venue(site.id)

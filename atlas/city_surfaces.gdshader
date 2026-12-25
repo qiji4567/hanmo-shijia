@@ -8,6 +8,7 @@ uniform sampler2D earth_scan : source_color, filter_linear_mipmap_anisotropic, r
 uniform sampler2D road_height : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float surface_wet = 0.;
 uniform float surface_snow = 0.;
+uniform bool front_only = false;
 uniform sampler2D clay_wall : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D linen_weave : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 wp;
@@ -46,6 +47,7 @@ void vertex(){
 	}
 }
 void fragment(){
+	if(front_only && !FRONT_FACING) discard;
 	vec3 weights=abs(wn);
 	vec2 p=weights.y>max(weights.x,weights.z)?wp.xz:(weights.x>weights.z?wp.zy:wp.xy);
 	float detail=noise2(p*3.)*.48+noise2(p*.66)*.35+noise2(p*28.)*.17;
@@ -133,6 +135,20 @@ void fragment(){
 		surface_roughness=mix(.92-.14*worn-.13*surface_wet,.22,water);
 		surface_roughness=mix(surface_roughness,.89,snow);
 		surface_specular=mix(.22,.59,water*(1.-snow));
+	}else if(surface_kind==9){
+		// Straw courses run down the pitch; fibre is read from world slope, not tile UV.
+		vec2 slope=abs(wn.x)>abs(wn.z)?wp.zy:wp.xy;
+		float fibre=sin(slope.x*46.+noise2(slope*3.4)*2.2);
+		float course=fract(slope.y*3.6);
+		float lap=1.-smoothstep(.0,.18,course);
+		float fade=1.-smoothstep(.12,.7,max(fwidth(slope.x*46.),fwidth(slope.y*3.6)));
+		shade+=fade*(fibre*.13-lap*.16+(noise2(slope*vec2(9.,2.2))-.5)*.16);
+		relief=fade*(fibre*.014-lap*.018);
+		base*=1.-.16*surface_wet;
+		float cap=surface_snow*smoothstep(.35,.82,wn.y);
+		base=mix(base,vec3(.78,.84,.91),cap);
+		surface_roughness=mix(.94-.18*surface_wet,.90,cap);
+		surface_specular=.08;
 	}else if(surface_kind==8){
 		float oxide=smoothstep(.47,.78,noise2(p*16.)*.63+noise2(p*48.)*.37);
 		base=mix(base,vec3(.19,.24,.17),oxide*.62);

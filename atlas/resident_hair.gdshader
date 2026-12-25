@@ -5,6 +5,8 @@ uniform float greying = 0.0;
 uniform bool knot = false;
 uniform bool wisps = false;
 uniform float parting = 0.0;
+uniform vec2 weather_wind = vec2(1.6, 0.35);
+uniform float wetness = 0.0;
 
 varying vec3 strand_dir;
 
@@ -14,6 +16,13 @@ void vertex(){
 	vec3 fallback = normalize(down - n * dot(n, down) + vec3(0.0002, 0.0, 0.0));
 	vec3 encoded = CUSTOM0.xyz * 2.0 - 1.0;
 	strand_dir = CUSTOM0.a > 0.5 ? normalize(encoded) : fallback;
+	float speed = length(weather_wind);
+	vec2 direction = weather_wind / max(speed, 0.05);
+	vec3 wind_local = (inverse(MODEL_MATRIX) * vec4(direction.x, 0.0, direction.y, 0.0)).xyz;
+	float tip = wisps ? smoothstep(0.0, 1.0, UV.y) : smoothstep(0.15, 0.95, UV.y) * 0.35;
+	float sway = tip * (0.0018 + min(speed, 12.0) * 0.0016);
+	VERTEX += wind_local * sway * (0.65 + 0.35 * sin(TIME * (2.4 + speed * 0.18) + UV.x * 9.0));
+	VERTEX.y += tip * sway * 0.35 * sin(TIME * 5.1 + UV.x * 6.0);
 }
 
 void fragment(){
@@ -33,8 +42,9 @@ void fragment(){
 	ALBEDO = mix(ALBEDO, strand, grey_hair * hair * visible);
 	float roots = knot ? 0.0 : 1.0 - smoothstep(0.0, .1, uv.y);
 	ALBEDO *= 1.0 - .2 * roots;
-	ROUGHNESS = mix(.62, .34, hair * visible);
-	SPECULAR = .18;
+	ALBEDO *= 1.0 - wetness * 0.32;
+	ROUGHNESS = mix(mix(.62, .34, hair * visible), .26, wetness);
+	SPECULAR = mix(.18, .34, wetness);
 	if (wisps) {
 		float lane = abs(fract(uv.x * 2.0) - .5);
 		float core = 1.0 - smoothstep(.06, .06 + max(fwidth(uv.x) * 2.0, .001), lane);

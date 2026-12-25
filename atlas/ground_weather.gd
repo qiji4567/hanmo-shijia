@@ -25,6 +25,9 @@ var rng := RandomNumberGenerator.new()
 var precipitation := 0
 var roofs:Array[Dictionary]=[]
 var last_roof_check:=Vector3.INF
+const ROOF_CELL:=32.
+var roof_cells:Dictionary={}
+var indexed_roofs:=-1
 
 func _ready() -> void:
 	drop_material.shader = preload("res://atlas/precipitation.gdshader")
@@ -126,11 +129,30 @@ func update_rain(camera:Camera3D, close:float, kind:int, rate:float, daylight:fl
 	drop_material.set_shader_parameter("daylight",daylight)
 	drop_material.set_shader_parameter("opacity",lerpf(.68 if snow else .20,.94 if snow else .73,rate)*sqrt(close))
 
+func _roof_cell(point:Vector2)->Vector2i:
+	return Vector2i(floori(point.x/ROOF_CELL),floori(point.y/ROOF_CELL))
+
+func _index_roofs()->void:
+	roof_cells.clear()
+	for roof in roofs:
+		var center:Vector3=roof.center
+		var half:Vector2=roof.half
+		var reach:=maxf(half.x,half.y)+1.2
+		var low:=_roof_cell(Vector2(center.x-reach,center.z-reach))
+		var high:=_roof_cell(Vector2(center.x+reach,center.z+reach))
+		for ix in range(low.x,high.x+1):
+			for iz in range(low.y,high.y+1):
+				var cell:=Vector2i(ix,iz)
+				if not roof_cells.has(cell): roof_cells[cell]=[]
+				roof_cells[cell].append(roof)
+	indexed_roofs=roofs.size()
+
 func select_roof(eye:Vector3)->void:
 	last_roof_check=eye
+	if indexed_roofs!=roofs.size(): _index_roofs()
 	var closest:=10.
 	var shelter:Dictionary={}
-	for roof in roofs:
+	for roof in roof_cells.get(_roof_cell(Vector2(eye.x,eye.z)),[]):
 		var center:Vector3=roof.center
 		if eye.y>center.y+float(roof.rise)+8.: continue
 		var offset:=Vector2(eye.x-center.x,eye.z-center.z)

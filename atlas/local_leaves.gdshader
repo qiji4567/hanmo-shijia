@@ -21,11 +21,12 @@ void fragment(){
 	ALBEDO=mix(vec3(.025,.045,.015),season_tint,clamp(green*1.65+.04,0.,1.)) * mix(.78,1.08,COLOR.r);
 	if(pine){ALBEDO=texel.rgb*mix(.53,1.08,COLOR.r);}
 	ALBEDO=mix(ALBEDO*(1.-.15*damp),vec3(.70,.76,.79),snow*.88*smoothstep(.04,.27,green));
-	EMISSION=ALBEDO*.09;
+	EMISSION=ALBEDO*.04;
 	ALPHA=texel.a;
 	ALPHA_SCISSOR_THRESHOLD=.40;
-	ROUGHNESS=.92;
-	SPECULAR=.17;
+	BACKLIGHT=ALBEDO*vec3(.42,.55,.22)*(1.-snow*.7);
+	ROUGHNESS=mix(.90,.42,damp);
+	SPECULAR=mix(.16,.38,damp);
 }
 
 

@@ -6,6 +6,7 @@ const CELL_SIZE := 512.0
 const SURFACE := preload("res://atlas/country_farm.gdshader")
 const Crossing := preload("res://atlas/road_crossing.gd")
 const Contact := preload("res://atlas/road_contact.gd")
+const Places := preload("res://atlas/settlement_catalog.gd")
 const SOIL := Color("#927552")
 const STONE := Color("#787365")
 const WOOD := Color("#684d35")
@@ -116,6 +117,7 @@ var named_site:Variant
 var work_point := Vector3.ZERO
 var hearth_point := Vector3.ZERO
 var world_offset:Vector2
+var belt := 0
 var crop_patches:Array[Transform3D] = []
 var footprints:Array[Rect2] = []
 var wall_angles := PackedFloat32Array()
@@ -159,6 +161,10 @@ func build_steps(ground, cell:Vector2i, seed_value:int, named_center:Variant=nul
 	var cart_width := 5.4 if _draw(Vector2i(0,world_cell.y),seed_value+45)<.26 else 3.55
 	var geo:Vector2 = land.to_map(offset) if land.has_method("to_map") else Vector2.INF
 	var jiangnan := geo.x>38. and geo.x<54. and geo.y>3. and geo.y<14.
+	if geo.is_finite():
+		belt = Places.climate_belt_at(103.+geo.x/2.8, 34.-geo.y/2.4)
+	else:
+		belt = 0
 	_queue_route(steps,cart,cart_width,Vector2(cart_start,cart_end),jiangnan,true)
 	for direction in [-1,1]:
 		var edge := world_cell + (Vector2i.DOWN if direction>0 else Vector2i.ZERO)
@@ -564,8 +570,9 @@ func _building(kind:String,site:Vector2,yaw:float) -> void:
 	footprints.append(Rect2(site-size*.5-Vector2.ONE*.22,size+Vector2.ONE*.44))
 
 func _build_prop(kind:String,site:Vector2,yaw:=0.) -> void:
-	if not models.has(kind): models[kind] = _model(kind)
-	_show_mesh(models[kind],Transform3D(Basis(Vector3.UP,yaw),_point(site)))
+	var key := kind if kind in ["well","market"] else "%s/%d" % [kind,belt]
+	if not models.has(key): models[key] = _model(kind)
+	_show_mesh(models[key],Transform3D(Basis(Vector3.UP,yaw),_point(site)))
 
 func _show_mesh(mesh:Mesh,placement:Transform3D) -> MeshInstance3D:
 	var model := MeshInstance3D.new()
@@ -622,8 +629,8 @@ func _model(kind:String) -> Mesh:
 	var raised := kind == "granary"
 	var w := 4.2 if raised else 8.
 	var d := 3.5 if raised else 5.
-	var floor_y := .92 if raised else .24
-	var eave := floor_y + (2.0 if raised else 2.72)
+	var floor_y := .92 if raised else (.78 if belt==1 else (.14 if belt==2 else .24))
+	var eave := floor_y + (2.0 if raised else (3.08 if belt==1 else (2.42 if belt==2 else 2.72)))
 	if raised:
 		for x in [-1.6,1.6]:
 			for z in [-1.27,1.27]:
@@ -632,7 +639,7 @@ func _model(kind:String) -> Mesh:
 	else:
 		b.box(Vector3(0,-.32,0),Vector3(w+.48,1.08,d+.5),STONE,5.)
 	var walls := WOOD.lightened(.11) if raised else (PLASTER if kind != "cottage" else SOIL.lightened(.10))
-	if kind == "canal_house": walls = Color("#dedacc")
+	if kind == "canal_house": walls = SOIL.lightened(.16)
 	b.box(Vector3(0,(eave+floor_y)*.5,0),Vector3(w,eave-floor_y,d),walls,2. if raised else 1.)
 	for x in [-.48*w,0.,.48*w]:
 		for z in [-.5*d,.5*d]:
@@ -685,7 +692,8 @@ func _model(kind:String) -> Mesh:
 					var log_start := Vector3(-2.76+k*.43+j*.19,.12+j*.24,rear-1.13)
 					b.beam(log_start,log_start+Vector3(.04,.035,.91),.23,WOOD.lightened(.05*k))
 			b.vessel(Vector3(w*.40,floor_y-.15,front+.40),[Vector2(.19,0),Vector2(.37,.44),Vector2(.29,.69),Vector2(.21,.74)],Color("#935f47"),5.,10)
-	_roof(b,w+1.42,d+1.45,eave,1.66 if not raised else .95,kind in ["granary","cottage"])
+	var rise := .95 if raised else (2.12 if belt==1 else (1.16 if belt==2 else 1.66))
+	_roof(b,w+(1.96 if belt==1 else (1.06 if belt==2 else 1.42)),d+(1.96 if belt==1 else (1.06 if belt==2 else 1.45)),eave,rise,kind in ["granary","cottage"])
 	return b.finish()
 
 func _plant_cereal() -> void:

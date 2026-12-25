@@ -6,6 +6,8 @@ const REGIONAL_RANGE := 25.0
 const RAMPART := Color("#977f63")
 const TIMBER := Color("#866944")
 const TILE := Color("#697277")
+const THATCH := Color("#8f7848")
+const EARTH := Color("#9a8464")
 const STREET := Color("#a18c70")
 
 var surface: SurfaceTool
@@ -25,23 +27,27 @@ func build(cities:Array, relief) -> void:
 		centre = relief.lonlat(city[1],city[2])
 		east_units_per_metre = 2.8 / (111320.0 * cos(deg_to_rad(city[2])))
 		var rank:int = city[3] if city.size()>3 else Places.tier(city[0])
-		var plan := Layout.landmarks(rank)
+		var plan := Layout.landmarks(rank, Places.fortified(city[0]))
 		surface = SurfaceTool.new()
 		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for road in plan.roads:
 			strip(road.a,road.b,road.width,0.45,STREET)
+		var fortified := Places.fortified(city[0])
+		var wall_w := 3.2 if fortified else 4.0+rank*.7
+		var wall_h := 4.2 if fortified else 4.6+rank*1.05
 		for wall in plan.walls:
-			strip(wall.a,wall.b,4.0,5.5,RAMPART)
+			strip(wall.a,wall.b,wall_w,wall_h,RAMPART)
+		var roof := THATCH if rank<Places.Rank.COUNTY else TILE
 		if plan.walled:
 			for gate in plan.gates.values():
-				hall(Vector3(gate.x,5.,gate.y),11.,6.,3.5)
-		hall(Vector3(0,0,-32.),8.+rank*2.3,6.+rank*.35,2.8+rank*.58)
+				hall(Vector3(gate.x,5.,gate.y),11.,6.,3.5,roof)
+		hall(Vector3(0,0,-32.),8.+rank*2.3,6.+rank*.35,2.8+rank*.58,roof)
 		for site in plan.sites:
-			hall(Vector3(site.building.x,0,site.building.y),site.size.x,site.size.y,4.)
+			hall(Vector3(site.building.x,0,site.building.y),site.size.x,site.size.y,4.,roof)
 		# At national scale most roofs are subpixel. Retain a real sample of the blocks.
 		for j in range(0,plan.lots.size(),maxi(1,ceili(plan.lots.size()/80.))):
 			var lot:Dictionary = plan.lots[j]
-			hall(Vector3(lot.building.x,0,lot.building.y),lot.size.x,lot.size.y,3.)
+			hall(Vector3(lot.building.x,0,lot.building.y),lot.size.x,lot.size.y,3.,roof)
 		surface.generate_normals()
 		var block := MeshInstance3D.new()
 		block.mesh = surface.commit()
@@ -85,8 +91,8 @@ func shape_box(p: Vector3,width: float,depth: float,height: float,color: Color) 
 	quad(d,d+h,c+h,c,color)
 	quad(a,a+h,d+h,d,color)
 
-func hall(p: Vector3,w: float,d: float,h: float) -> void:
-	shape_box(p,w*.86,d*.79,h,TIMBER)
+func hall(p: Vector3,w: float,d: float,h: float,roof:Color=TILE) -> void:
+	shape_box(p,w*.86,d*.79,h,EARTH if roof==THATCH else TIMBER)
 	var eave := p+Vector3.UP*h
 	var end := w*0.5
 	var side := d*0.5
@@ -98,6 +104,6 @@ func hall(p: Vector3,w: float,d: float,h: float) -> void:
 	var se:=eave+Vector3(end,0,side)
 	var rw:=eave+Vector3(-hip,ridge_h,0)
 	var re:=eave+Vector3(hip,ridge_h,0)
-	quad(nw,ne,re,rw,TILE)
-	quad(rw,re,se,sw,TILE.darkened(.11))
-	for point in [nw,rw,sw,ne,se,re]: vertex(point,TILE.darkened(.07))
+	quad(nw,ne,re,rw,roof)
+	quad(rw,re,se,sw,roof.darkened(.11))
+	for point in [nw,rw,sw,ne,se,re]: vertex(point,roof.darkened(.07))

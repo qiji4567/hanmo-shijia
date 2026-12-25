@@ -21,6 +21,7 @@ void fragment(){
 		grass=mix(grass*(.7+tuft.g*.5),tuft.rgb*.42,petal);
 	}
 	ALBEDO=mix(grass,vec3(.46,.49,.44),snow*.60*blade);
-	ROUGHNESS=.99;
-	SPECULAR=.055;
+	BACKLIGHT=ALBEDO*vec3(.30,.42,.16)*(1.-snow*.6);
+	ROUGHNESS=mix(.96,.50,damp);
+	SPECULAR=mix(.07,.30,damp);
 }

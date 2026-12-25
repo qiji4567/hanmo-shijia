@@ -116,25 +116,31 @@ func _place_mesh(index:int) -> ArrayMesh:
 	var base:float = ground.height_at(origin.x,origin.y)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(sites[index][0])
-	var plan := Layout.landmarks(rank)
+	var plan := Layout.landmarks(rank, Catalog.fortified(sites[index][0]))
+	var fortified := Catalog.fortified(sites[index][0])
+	var wall_w := 3.2 if fortified else minf(5.6,4.2+rank*.22)
+	var wall_h := 4.0 if fortified else 4.4+rank*.85
 	for wall in plan.walls:
-		_strip(b,origin,base,wall.a,wall.b,4.2,5.3,AtlasTowns.RAMPART)
+		_strip(b,origin,base,wall.a,wall.b,wall_w,wall_h,AtlasTowns.RAMPART if not fortified else Farm.WOOD)
 	for road in plan.roads:
 		_strip(b,origin,base,road.a,road.b,road.width,.15,AtlasTowns.STREET)
+	var house_roof := Farm.THATCH if rank<Catalog.Rank.COUNTY else AtlasTowns.TILE
 	if plan.walled:
+		var gate_roof := Farm.THATCH if fortified else AtlasTowns.TILE
+		var gate_lift := 3.4 if fortified else 4.9
 		for gate in plan.gates.values():
-			_hall(b,_spot(origin,base,gate.x,gate.y)+Vector3.UP*4.9,12.,6.,3.8,AtlasTowns.TILE)
+			_hall(b,_spot(origin,base,gate.x,gate.y)+Vector3.UP*gate_lift,9. if fortified else 12.,5. if fortified else 6.,2.6 if fortified else 3.8,gate_roof)
 		for x in [-51.,-24.,24.,51.]:
 			for z in [-32.,-12.,16.,35.]:
-				_hall(b,_spot(origin,base,x,z),8.,5.,2.8,AtlasTowns.TILE)
+				_hall(b,_spot(origin,base,x,z),8.,5.,2.8,house_roof)
 	else:
 		for j in 4+2*rank:
 			_hall(b,_spot(origin,base,(-1. if j%2==0 else 1.)*20.,-22.+floorf(j*.5)*16.),7.,4.4,2.7,Farm.THATCH)
 	for lot in plan.lots:
-		_hall(b,_spot(origin,base,lot.building.x,lot.building.y),lot.size.x,lot.size.y,3.,AtlasTowns.TILE)
+		_hall(b,_spot(origin,base,lot.building.x,lot.building.y),lot.size.x,lot.size.y,3.,house_roof)
 	for site in plan.sites:
-		_hall(b,_spot(origin,base,site.building.x,site.building.y),site.size.x,site.size.y,4.,AtlasTowns.TILE)
-	_hall(b,_spot(origin,base,0.,-32.),8.+rank*2.3,6.+rank*.35,2.8+rank*.58,AtlasTowns.TILE)
+		_hall(b,_spot(origin,base,site.building.x,site.building.y),site.size.x,site.size.y,4.,house_roof)
+	_hall(b,_spot(origin,base,0.,-32.),8.+rank*2.3,6.+rank*.35,2.8+rank*.58,house_roof)
 	# Outlying farm courts and strip fields express the town's larger agricultural footprint.
 	var width:float = plan.bounds.size.x
 	for j in 8+rank*5:
@@ -188,16 +194,18 @@ func _field(b,origin:Vector2,base:float,center:Vector2,size:Vector2,rng:RandomNu
 			_spot(origin,base,top.x,end_z)+Vector3.UP*.27,tint,0.)
 
 func _hall(b,p:Vector3,width:float,depth:float,height:float,roof:Color) -> void:
-	b.box(p+Vector3.UP*(height*.5-.15),Vector3(width,height+.3,depth),Farm.PLASTER,1.)
-	var x := width*.5+.63
-	var z := depth*.5+.67
+	var wall := Farm.SOIL.lightened(.08) if roof==Farm.THATCH else Farm.SOIL.lightened(.02)
+	b.box(p+Vector3.UP*(height*.5-.15),Vector3(width,height+.3,depth),wall,1.)
+	var x := width*.5+.78
+	var z := depth*.5+.82
 	var eave := p+Vector3.UP*height
 	var nw := eave+Vector3(-x,0,-z)
 	var ne := eave+Vector3(x,0,-z)
 	var sw := eave+Vector3(-x,0,z)
 	var se := eave+Vector3(x,0,z)
-	var ridge_w := eave+Vector3(-x*.71,z*.56,0)
-	var ridge_e := eave+Vector3(x*.71,z*.56,0)
+	var ridge_rise := z*(.72 if roof==Farm.THATCH else .56)
+	var ridge_w := eave+Vector3(-x*.71,ridge_rise,0)
+	var ridge_e := eave+Vector3(x*.71,ridge_rise,0)
 	b.quad(nw,ne,ridge_e,ridge_w,roof,3.)
 	b.quad(ridge_w,ridge_e,se,sw,roof.darkened(.07),3.)
 	b.tri(nw,ridge_w,sw,roof.darkened(.12),3.)

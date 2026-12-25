@@ -203,6 +203,8 @@ func present(dt:float,season_index:int,hour:float,weather:Dictionary) -> void:
 	var snap := last_hour < 0. or absf(wrapf(hour-last_hour,-12.,12.)) >= 2.
 	last_hour = hour
 	var wet := float(weather.get("precip",0.)) >= .36 or int(weather.get("kind",0)) == 4
+	Wardrobe.set_wind(weather.get("wind",Vector2(1.6,.35)))
+	Wardrobe.set_wet(clampf(float(weather.get("wetness", weather.get("precip", 0.))), 0., 1.))
 	if smoke:
 		smoke.emitting = (hour>=5. and hour<8.) or (hour>=16.5 and hour<20.)
 		var wind:Vector2 = weather.get("wind",Vector2.ZERO)
@@ -280,3 +282,9 @@ func update_person(job:int,dt:float,season:int,hour:float,wet:bool,snap:bool) ->
 		elbow.rotation.x=.31+.17*wave if farm else (.24 if vending or job==Job.CARTER else .13)
 		if job==Job.CARTER: person.wheels[j].rotation.x = -distance*facing/.34
 	Wardrobe.sync_sleeves(person.arms)
+	Wardrobe.drive_cloth(person.upper,person.arms,1.1 if walking else 0.,elapsed+phase+job,.64 if farm or vending else .16,person.legs)
+	person.upper.position.y = 0.
+	var head:Node3D=person.upper.get_meta("head")
+	var face:MeshInstance3D=head.get_node_or_null("Face") if head!=null else null
+	if face!=null:
+		preload("res://atlas/resident_head.gd").express(face,person.profile,false)

@@ -2,6 +2,7 @@ extends Node3D
 
 var flames:Array[MeshInstance3D]=[]
 var pools:Array[OmniLight3D]=[]
+var lamps_lit:=false
 
 func build(layout:Dictionary={},land=null)->void:
 	var bronze:=StandardMaterial3D.new()
@@ -52,6 +53,8 @@ func build(layout:Dictionary={},land=null)->void:
 		light.position=Vector3(.083,.56,0)
 		light.light_color=Color("#ffc077")
 		light.omni_range=6.7 if spot.y>1.8 else 5.5
+		light.shadow_enabled=true
+		light.shadow_bias=.04
 		light.distance_fade_enabled=true
 		light.distance_fade_begin=40.
 		light.distance_fade_length=8.
@@ -61,8 +64,12 @@ func build(layout:Dictionary={},land=null)->void:
 
 func update(sun_height:float, seconds:float)->void:
 	var strength:=1.-smoothstep(-.12,.05,sun_height)
+	if lamps_lit:
+		lamps_lit = strength>.01
+	else:
+		lamps_lit = strength>.02
 	for i in pools.size():
-		var lit:=strength>.02
+		var lit:=lamps_lit
 		pools[i].visible=lit
 		flames[i].visible=lit
 		if lit:

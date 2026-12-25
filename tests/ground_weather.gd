@@ -66,6 +66,15 @@ func run() -> void:
 	var front := camera.global_position-camera.global_basis.z*4.
 	check(absf(effects.rain.global_position.y-front.y)<effects.rain.emission_box_extents.y and effects.rain.preprocess>0.,
 		"A new snow shower must fill eye level immediately")
+	effects.roofs=[{"center":Vector3(0,3.2,0),"axis":Vector2.RIGHT,"rise":1.7,"half":Vector2(6.2,5.1)}]
+	camera.global_position=Vector3(0,1.68,0)
+	effects.select_roof(camera.global_position)
+	check(effects.drop_material.get_shader_parameter("shelter_half")==Vector2(6.2,5.1),
+		"Standing under a registered roof must shelter the local rain")
+	camera.global_position=Vector3(96,1.68,96)
+	effects.select_roof(camera.global_position)
+	check(effects.drop_material.get_shader_parameter("shelter_half")==Vector2.ZERO,
+		"A distant roof cell must not keep sheltering rain")
 	check_pcm()
 	effects.free()
 	toggle.free()
