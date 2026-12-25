@@ -825,6 +825,7 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	atmosphere.adjustment_enabled=true
 	atmosphere.adjustment_saturation=1.03-weather.cloud*.09
 	atmosphere.adjustment_contrast=1.07
+	Almanac.present_air(atmosphere,weather,heavens.daylight,on_foot or radius<120.,altitude)
 	var mode=("地面步行" if inspection_height>=EYE_HEIGHT else "视高 "+MapCamera.altitude_text(view_inspection_height)) if on_foot else "%d 米视距" % roundi(radius)
 	caption.text="%s · %s　　%s · %02d 时 · %s　%d°C　｜　%s" % [Places.LABELS[town_rank],town_name,weather.get("term_caption",season_name),floori(hour),weather_name,roundi(weather.temp),mode]
 	caption.text += "　·　"+WorldWeather.wind_caption(effects.wind.length())

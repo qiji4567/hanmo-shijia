@@ -795,6 +795,8 @@ func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, s
 	atmosphere.fog_aerial_perspective=lerpf(.32,.08,above_weather)
 	atmosphere.fog_sky_affect=lerpf(.12,.015,above_weather)
 	atmosphere.ambient_light_energy+=(1.-float(heavens.daylight))*.065*above_weather
+	atmosphere.adjustment_enabled=true
+	Almanac.present_air(atmosphere,local,float(heavens.daylight),on_foot or view_radius<180.,altitude)
 	hud_timer -= dt
 	if hud_timer<=0.:
 		hud_timer = .10 if diving else .25
