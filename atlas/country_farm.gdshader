@@ -109,17 +109,21 @@ void fragment() {
 		float stripped=eaten_patch(point.xz)*crop_loss;
 		crop=mix(crop,vec3(.43,.34,.12),max(stripped,drought*.78));
 		if (kind < 6.5) {
-			float furrow = UV.y*1.75;
+			vec3 loam=texture(soil_scan,point.xz*.63).rgb;
+			float scatter=dot(texture(soil_scan,point.xz*1.81).rgb,vec3(.30,.56,.14));
+			float furrow = UV.y*1.75+.20*(loam.g-.5)+.09*sin(point.x*.92);
 			float row = .5+.5*cos(furrow*6.283);
 			row = mix(.5,row,1.-smoothstep(.2,.85,fwidth(furrow)));
 			float cover = (crop_stage >= 2 && crop_stage <= 4) ? .64 : (crop_stage == 1 ? .14 : .04);
 			float clod = dot(texture(soil_scan,point.xz*.42).rgb,vec3(.3,.56,.14));
 			float pool = smoothstep(.30,.77,field_water) * (rice ? .90 : .35) * (1.-row*.36);
 			float ripple = .5+.5*sin(point.z*8.+point.x*.8+sin(point.x*2.+TIME*.6)*.6+TIME*.9);
-			vec3 dirt = vec3(.19,.113,.054)*(.75+clod)*(.80+.22*row);
+			vec3 dirt=vec3(.239,.147,.071)*(.43+.65*clod+.72*scatter)*(.75+.28*row);
+			dirt*=mix(vec3(1.),loam*1.89,.48);
 			color = mix(dirt,vec3(.19,.29,.275)+ripple*.047,pool);
 			rough = mix(.95,.24,pool);
-			color = mix(color,crop,row*cover*(1.-stripped*.8));
+			float litter=clamp(.39*row+.55*scatter+.33*(loam.r-.42),0.,1.);
+			color=mix(color,crop*.68,litter*cover*.59*(1.-stripped*.8));
 		} else {
 			if (crop_stage == 0 || (crop_stage == 5 && kind < 8.5)) discard;
 			if (kind > 7.5 && kind < 8.5 && crop_stage < 3) discard;
@@ -133,7 +137,14 @@ void fragment() {
 				crop=mix(crop,vec3(.36,.22,.07),bite*detail*stripped*leaf_pests*.65);
 			}
 			color = crop*mix(.65,1.25,UV2.y);
-			if (crop_stage == 4) color *= mix(.85,1.21,COLOR.r);
+			if (crop_stage == 4) {
+				color *= mix(.66,1.17,COLOR.r);
+				if(kind>7.5 && kind<8.5) {
+					float husk=sin(local_height*484.+UV.x*99.+UV.y*136.);
+					float detail=1.-smoothstep(.002,.010,fwidth(local_height));
+					color*=.94+.13*husk*detail;
+				}
+			}
 		}
 	}
 	float snow_cover = clamp(snow * smoothstep(.38,.88,face.y),0.,1.);

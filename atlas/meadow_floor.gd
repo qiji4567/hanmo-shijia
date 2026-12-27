@@ -63,26 +63,41 @@ func vertex(point: Vector3, normal: Vector3, tint: Color, u:=0.,v:=0.) -> void:
 func leaf(base: Vector3, rise: float, reach: Vector3, width: float, tint: Color, curl: float) -> void:
 	var direction := reach.normalized()
 	var side := Vector3(-direction.z,0,direction.x)*width
-	var mid := base + Vector3.UP*rise*.53 + reach*.12
-	var arch := base + Vector3.UP*rise*(.54+.35*curl) + reach*.51
 	var tip := base + Vector3.UP*rise*curl + reach
-	var waist := side*.83 + direction*width*.13
-	var edge := side*.48 + direction*width*.19
 	var shade := tint.darkened(.31)
-	var glint := tint.lightened(.042)
+	var glint := tint.lightened(.07)
 	var n := (Vector3.UP-direction*.74).normalized()
 	var top := (Vector3.UP+direction*.19).normalized()
-	var tilt:=direction.cross(Vector3.UP)*.17
 	if simple:
 		vertex(base-side*1.34,n,shade,-1.,.05)
-		vertex(tip,top,tint.lightened(.07),0.,1.)
+		vertex(tip,top,glint,0.,1.)
 		vertex(base+side*1.34,n,tint,1.,.05)
 		return
-	strip(base,mid,side,waist,n,n,shade,tint,.05,.40,tilt)
-	strip(mid,arch,waist,edge,n,top,tint,glint,.40,.76,tilt)
-	vertex(arch-edge,(top+tilt).normalized(),glint,-1.,.76)
-	vertex(tip,top,tint.lightened(.07),0.,1.)
-	vertex(arch+edge,(top-tilt).normalized(),glint,1.,.76)
+	# Bow the growing edge, then twist around the tangent. Shape variation
+	# comes from the existing seed positions and never advances the plant RNG.
+	var twist:=sin(base.x*54.+base.z*17.+reach.z*41.)
+	var control1:=base+Vector3.UP*rise*.61+side*twist
+	var control2:=base+Vector3.UP*rise*(.63+.56*curl)+reach*.36-side*twist
+	var prev:=base
+	var span:=side
+	var normal:=n
+	var tone:=shade
+	var tilt:=direction.cross(Vector3.UP)*.18
+	for k in range(1,5):
+		var t:=k*.2
+		var at:=base.bezier_interpolate(control1,control2,tip,t)
+		var tangent:=base.bezier_derivative(control1,control2,tip,t).normalized()
+		var width_t:=side.rotated(tangent,twist*t*t*1.19)*(1.-pow(t,1.57))
+		var next_normal:=normal.lerp(width_t.cross(tangent).normalized(),.55).normalized()
+		var next_tone:=tint.lerp(glint,t).darkened(.24*(1.-t)*(1.-t))
+		strip(prev,at,span,width_t,normal,next_normal,tone,next_tone,.05+.19*(k-1),.05+.19*k,tilt)
+		prev=at
+		span=width_t
+		normal=next_normal
+		tone=next_tone
+	vertex(prev-span,(normal+tilt).normalized(),tone,-1.,.81)
+	vertex(tip,top,glint,0.,1.)
+	vertex(prev+span,(normal-tilt).normalized(),tone,1.,.81)
 
 func strip(a:Vector3,b:Vector3,w0:Vector3,w1:Vector3,n0:Vector3,n1:Vector3,c0:Color,c1:Color,v0:float,v1:float,tilt:Vector3):
 	vertex(a-w0,(n0+tilt).normalized(),c0,-1.,v0)

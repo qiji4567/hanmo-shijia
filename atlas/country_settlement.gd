@@ -799,8 +799,13 @@ func _model(kind:String) -> Mesh:
 	_roof(b,w+(1.96 if belt==1 else (1.06 if belt==2 else 1.42)),d+(1.96 if belt==1 else (1.06 if belt==2 else 1.45)),eave,rise,kind in ["granary","cottage"])
 	return b.finish()
 
-static func cereal_mesh(rice := false) -> Mesh:
-	if cereals.has(rice): return cereals[rice]
+static func dress_field(stand:MultiMeshInstance3D,rice:bool):
+	stand.multimesh.mesh=cereal_mesh(rice)
+	preload("res://atlas/grain_heads.gd").install(stand,cereal_mesh(rice,true))
+
+static func cereal_mesh(rice := false,detail:=false) -> Mesh:
+	var key=int(rice)+2*int(detail)
+	if cereals.has(key): return cereals[key]
 	var b := Builder.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 173
@@ -811,6 +816,9 @@ static func cereal_mesh(rice := false) -> Mesh:
 			var tint := Color("#c2cc83").darkened(rng.randf_range(0.,.28))
 			var angle := rng.randf_range(-1.5,1.5)
 			var side := Vector3(cos(angle),0,sin(angle))
+			if detail:
+				preload("res://atlas/grain_heads.gd").plant(b,p,h,side,tint,rice)
+				continue
 			var across := Vector3(-side.z,0,side.x)
 			var top := p+Vector3.UP*h+side*.055
 			b.quad(p-across*.014,p+across*.014,top+across*.010,top-across*.010,tint,9.)
@@ -833,8 +841,8 @@ static func cereal_mesh(rice := false) -> Mesh:
 				var end := top+side*.13-Vector3.UP*.19
 				b.quad(top,bend+across*.023,end+across*.018,end-across*.017,THATCH,8.)
 				b.tri(bend+across*.023,bend-across*.024,end-across*.017,THATCH,8.)
-	cereals[rice] = b.finish()
-	return cereals[rice]
+	cereals[key] = b.finish()
+	return cereals[key]
 
 func set_farm(farm: Dictionary) -> void:
 	farm_state = farm
@@ -849,8 +857,7 @@ func set_plot_farm(index: int, farm: Dictionary) -> void:
 	Crop.set_material(parcel.material,state)
 	parcel.material.set_shader_parameter("ditch_water",state.channel)
 	var plants: MultiMeshInstance3D = parcel.stand
-	var mesh := cereal_mesh(state.crop=="稻")
-	if plants.multimesh.mesh != mesh: plants.multimesh.mesh = mesh
+	dress_field(plants,state.crop=="稻")
 	plants.visible = state.stage != "fallow"
 
 func _plant_cereal(points: PackedVector3Array, surface: ShaderMaterial) -> MultiMeshInstance3D:
@@ -861,6 +868,7 @@ func _plant_cereal(points: PackedVector3Array, surface: ShaderMaterial) -> Multi
 	for i in points.size(): stand.set_instance_transform(i,Transform3D(Basis.IDENTITY,points[i]))
 	var plants := MultiMeshInstance3D.new()
 	plants.multimesh = stand
+	plants.set_meta("grain_origins",points)
 	plants.material_override = surface
 	plants.visibility_range_end = 145.
 	plants.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

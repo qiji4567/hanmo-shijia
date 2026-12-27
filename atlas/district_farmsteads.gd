@@ -83,7 +83,7 @@ func _update_plot(index: int, f: Dictionary) -> void:
 	entry.state = state
 	Crop.set_material(entry.material,state)
 	entry.material.set_shader_parameter("ditch_water",state.channel)
-	entry.grain.multimesh.mesh = Scenery.Farm.cereal_mesh(state.crop=="稻")
+	Scenery.Farm.dress_field(entry.grain,state.crop=="稻")
 	entry.grain.visible = state.stage!="fallow"
 	Crop.register(entry.inventory,entry.points,state)
 

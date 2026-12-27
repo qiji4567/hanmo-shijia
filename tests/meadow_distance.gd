@@ -18,12 +18,12 @@ func run():
 		var middle:=Blades.new().middle(850,low,close)
 		var a:=vertices(close)
 		var b:=vertices(middle)
-		assert(a.size()==b.size()*5 and b.size()>0)
+		assert(a.size()==b.size()*9 and b.size()>0)
 		assert(close.get_aabb()==middle.custom_aabb)
 		for i in range(0,b.size(),3):
 			# Same tip, ground point and orientation. Only curvature and width change.
-			assert(b[i+1].is_equal_approx(a[i*5+13]))
-			assert(((b[i]+b[i+2])*.5).is_equal_approx((a[i*5]+a[i*5+2])*.5))
+			assert(b[i+1].is_equal_approx(a[i*9+25]))
+			assert(((b[i]+b[i+2])*.5).is_equal_approx((a[i*9]+a[i*9+2])*.5))
 		var n:=Nature.new()
 		root.add_child(n)
 		var marks:=[Transform3D(Basis.IDENTITY,Vector3(2.,0.,3.)),Transform3D(Basis(Vector3.UP,.77),Vector3(1.,0.,2.))]
@@ -37,6 +37,13 @@ func run():
 		assert(outer.multimesh.buffer==inner.multimesh.buffer)
 		n.free()
 	Country.make_library()
-	assert(Country.shapes.middle_grass.get_faces().size()*5==Country.shapes.sward.get_faces().size())
-	print("PASS matching tips, origins, visibility, transforms and 80% fewer mid-distance meadow triangles")
+	assert(Country.shapes.middle_grass.get_faces().size()*9==Country.shapes.sward.get_faces().size())
+	var tall:=vertices(Country.shapes.near_tussock)
+	var far:=vertices(Country.shapes.grass)
+	assert(Country.shapes.near_tussock.get_aabb()==Country.shapes.grass.custom_aabb)
+	assert(tall.size()==22*27 and far.size()==22*9)
+	for i in 22:
+		assert(tall[i*27+25].is_equal_approx(far[i*9+7]))
+		assert(((tall[i*27]+tall[i*27+2])*.5).is_equal_approx((far[i*9]+far[i*9+2])*.5))
+	print("PASS matching tips, origins, visibility, transforms and 88% fewer mid-distance meadow triangles")
 	quit()

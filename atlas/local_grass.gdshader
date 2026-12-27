@@ -15,9 +15,16 @@ void vertex(){
 	// all share the stalk translation, then flex away from the disc.
 	float free_tip=smoothstep(.55,1.,UV.y)*(1.-step(1.5,UV.y));
 	float petal=smoothstep(2.,3.,UV.y)*(1.-step(3.5,UV.y));
-	float ripple=sin(TIME*6.4+dot(UV2,vec2(33.,19.))+MODEL_MATRIX[3].z+stem.x*14.);
+	float phase=dot(UV2,vec2(33.,19.))+MODEL_MATRIX[3].z;
+	float ripple=sin(TIME*6.4+phase+stem.x*14.-free_tip*1.37);
+	ripple+=.35*sin(TIME*9.1+phase*2.3+stem.z*8.-free_tip*.76);
 	float flex=min(1.,length(plant_wind)*.14)*(1.-.75*snow);
-	VERTEX.xz+=vec2(.66,-.54)*flex*ripple*free_tip*max(stem.y,0.)*.067;
+	vec2 lateral=vec2(-plant_wind.y,plant_wind.x)/max(length(plant_wind),.1);
+	vec2 across=vec2(dot(lateral,normalize(MODEL_MATRIX[0].xz)),dot(lateral,normalize(MODEL_MATRIX[2].xz)));
+	float curl=flex*ripple*free_tip;
+	VERTEX.xz+=across*curl*max(stem.y,0.)*.072;
+	VERTEX.y-=abs(curl)*max(stem.y,0.)*.018;
+	NORMAL.xz-=across*curl*.23;
 	VERTEX.y+=petal*flex*.0021*ripple;
 	NORMAL=normalize(NORMAL+vec3(0.,.69,0.));
 }

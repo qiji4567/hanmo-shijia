@@ -79,6 +79,8 @@ static func make_library() -> void:
 	shapes["limbs"] = Botany.new().distant_boughs()
 	shapes["rock"] = Botany.new().rock(718)
 	shapes["grass"] = CountryBotany.grass_tussock()
+	shapes["near_tussock"] = CountryBotany.grass_tussock(true)
+	shapes.grass.custom_aabb=shapes.near_tussock.get_aabb()
 	shapes["sward"] = preload("res://atlas/meadow_floor.gd").new().tuft(850,true)
 	shapes["middle_grass"] = preload("res://atlas/meadow_floor.gd").new().middle(850,true,shapes.sward)
 	shapes["blossom"] = preload("res://atlas/meadow_floor.gd").new().blossoms(531)
@@ -418,7 +420,7 @@ func scatter(key:String, material:Material, transforms:Array, parent:Node3D, nea
 	if key=="blossom": group.name="Blossoms"
 	group.visibility_range_begin = near_range
 	group.visibility_range_end = far_range
-	if key in ["flowers","grass","sward","middle_grass","blossom","reeds","far_pine","far_leaf","contact"]:
+	if key in ["flowers","grass","near_tussock","sward","middle_grass","blossom","reeds","far_pine","far_leaf","contact"]:
 		group.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(group)
 
@@ -591,7 +593,8 @@ func close_grass() -> void:
 	if grass.is_empty() and sward.is_empty(): return
 	var patch := Node3D.new()
 	add_child(patch)
-	scatter("grass",grass_material,grass,patch,0,52)
+	scatter("near_tussock",reed_material,grass,patch,0,15)
+	scatter("grass",grass_material,grass,patch,15,52)
 	scatter("sward",reed_material,sward,patch,0,20)
 	scatter("middle_grass",reed_material,sward,patch,20,31)
 	scatter("blossom",reed_material,blooms,patch,0,29)

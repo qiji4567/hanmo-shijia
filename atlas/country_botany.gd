@@ -45,7 +45,9 @@ static func broadleaf(seed_value:int, distant:bool) -> Array:
 				b.sprig(c,tangent*width,(Vector3.UP*tilt+dir*(1.-tilt))*width*1.55,Vector2.ZERO,shade)
 	return [b.bark.commit(),b.foliage.commit()]
 
-static func grass_tussock() -> ArrayMesh:
+static func grass_tussock(detailed:=false) -> ArrayMesh:
+	var grass:=preload("res://atlas/meadow_floor.gd").new()
+	if detailed:grass.surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var b := Builder.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1231
@@ -61,7 +63,14 @@ static func grass_tussock() -> ArrayMesh:
 		var mid := foot + out*h*0.25 + Vector3.UP*h*0.71
 		var tip := foot + out*h*rng.randf_range(0.42,0.76) + Vector3.UP*h
 		var v := rng.randf_range(0.55,0.99)
+		if detailed:
+			grass.surface.set_uv2(Vector2(foot.x,foot.z))
+			grass.leaf(foot,h,tip-foot-Vector3.UP*h,width*.83,Color("#556934").lerp(Color("#a7aa61"),v-.45),1.)
+			continue
 		b.tri(foot-width*edge,mid-edge*width*.68,foot+width*edge,Color(v*.57,v*.57,v*.57))
 		b.tri(foot+width*edge,mid-edge*width*.68,mid+edge*width*.68,Color(v*.72,v*.72,v*.72))
 		b.tri(mid-edge*width*.68,tip,mid+edge*width*.68,Color(v,v,v))
+	if detailed:
+		grass.surface.index()
+		return grass.surface.commit()
 	return b.finish()

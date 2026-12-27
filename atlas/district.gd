@@ -355,8 +355,7 @@ func _apply_farm() -> void:
 	Crop.set_material(grain_material,farm)
 	grain_material.set_shader_parameter("ditch_water",farm.channel)
 	Crop.set_material(land.ground_material,farm)
-	var mesh := Scenery.Farm.cereal_mesh(farm.crop == "稻")
-	if grain_rows.multimesh.mesh != mesh: grain_rows.multimesh.mesh = mesh
+	Scenery.Farm.dress_field(grain_rows,farm.crop=="稻")
 	grain_rows.visible = farm.stage != "fallow"
 	Crop.register(field_inventory,field_points,farm)
 
@@ -1798,13 +1797,14 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	townsfolk.animate(elapsed,hour)
 	leisure.update(dt,hour)
 	update_activity(dt)
-	hearths.present(dt,hour,camera.position,weather.wind)
+	var surface_wind: Vector2 = weather.get("surface_wind",weather.get("wind",Vector2.ZERO))
+	hearths.present(dt,hour,camera.position,surface_wind)
 	elapsed_climate+=dt
 	if elapsed_climate>=.5:
 		nature.set_climate(field_season,weather)
 		land.set_woodland_season(field_season,weather)
 		for field in farmsteads.plots if not farmsteads.plots.is_empty() else [{"material":grain_material}]:
-			field.material.set_shader_parameter("plant_wind",weather.wind)
+			field.material.set_shader_parameter("plant_wind",surface_wind)
 			field.material.set_shader_parameter("wet",weather.wetness)
 			field.material.set_shader_parameter("snow",weather.snow)
 		for material in exposed_surfaces:
@@ -1817,7 +1817,7 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 		elapsed_climate=0.
 	land.ground_material.set_shader_parameter("snow",weather.snow)
 	land.ground_material.set_shader_parameter("wet",weather.wetness)
-	land.ground_material.set_shader_parameter("rain_rate",weather.precip if weather.kind==2 else 0.)
+	land.ground_material.set_shader_parameter("rain_rate",weather.precip if WorldWeather.precipitation_kind(weather)==2 else 0.)
 	land.ground_material.set_shader_parameter("dry",1.-weather.humidity)
 	land.weather_surfaces(weather.wetness,weather.snow)
 	var heavens := weather if weather.has("sun_dir") else Almanac.sample(hour,34.0,103.0)

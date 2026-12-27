@@ -214,11 +214,14 @@ static func millet_field(land, material: ShaderMaterial, center := MILLET_PLOT) 
 	rows.transform_format = MultiMesh.TRANSFORM_3D
 	rows.mesh = Farm.cereal_mesh()
 	rows.instance_count = 8*7
+	var origins:=PackedVector3Array()
 	for i in rows.instance_count:
 		var p := center + Vector2((i%8-3.5)*2.4,(floori(i/8.)-3.)*2.28)
-		rows.set_instance_transform(i,Transform3D(Basis.IDENTITY,ground_point(land,p,.115)))
+		origins.append(ground_point(land,p,.115))
+		rows.set_instance_transform(i,Transform3D(Basis.IDENTITY,origins[i]))
 	var grain := MultiMeshInstance3D.new()
 	grain.name = "FieldMillet"
+	grain.set_meta("grain_origins",origins)
 	grain.multimesh = rows
 	grain.material_override = material
 	grain.visibility_range_end = 150.
