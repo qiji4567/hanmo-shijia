@@ -30,6 +30,7 @@ func run():
 	assert(Hazards.landscape(relief, Vector2(65,12)).terrain == "海面")
 	var seen := {}
 	var ended_by_weather := false
+	var at_quake_hour: Array = []
 	for h in range(13, 290):
 		if h == 85:
 			fixture.conditions.merge({"temp":28., "humidity":.30, "precip":0., "kind":0, "wetness":.02}, true)
@@ -38,6 +39,9 @@ func run():
 		var season := 3 if h >= 205 else 1
 		model.advance(h, season, fixture)
 		replay.advance(h, season, fixture)
+		# On the expanded map, newer disasters can evict an earlier event
+		# from the bounded journal. Compare both runs at the same hour.
+		if h == 223: at_quake_hour = model.active().duplicate(true)
 		for past in model.recent():
 			if past.end - past.start < Hazards.DURATION[past.kind] * past.severity: ended_by_weather = true
 		for event in model.active():
@@ -71,6 +75,6 @@ func run():
 	migrated.advance(223, 0, fixture)
 	var quake: Dictionary = migrated.active()[0]
 	assert(quake.kind == "quake" and quake.place == "南海")
-	assert(before.active.has(quake) or before.recent.has(quake))
+	assert(at_quake_hour.has(quake))
 	print("PASS seven local hazards, terrain and weather conditions, recession, seismic independence, bounded history and save replay")
 	quit()

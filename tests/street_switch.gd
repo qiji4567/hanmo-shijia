@@ -7,7 +7,8 @@ func run():
 	assert(change_scene_to_file("res://luoyang/market.tscn") == OK)
 	await scene_changed
 	assert(current_scene.town == "洛阳")
-	for pair in [[KEY_LEFT, "江浦镇"], [KEY_RIGHT, "洛阳"], [KEY_RIGHT, "长安"]]:
+	var cities = preload("res://atlas/settlement_catalog.gd").CITIES
+	for pair in [[KEY_LEFT, cities[-1][0]], [KEY_RIGHT, "洛阳"], [KEY_RIGHT, "长安"]]:
 		var key := InputEventKey.new()
 		key.keycode = pair[0]
 		key.pressed = true
