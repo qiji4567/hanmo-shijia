@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Wardrobe = preload("res://atlas/wardrobe.gd")
 const ResidentHead = preload("res://atlas/resident_head.gd")
 var failed:=false
 
@@ -30,14 +31,16 @@ func run()->void:
 	var face:MeshInstance3D=head.get_node_or_null("Face")
 	check(face!=null and head.get_node_or_null("Hair")!=null,
 		"Near residents must keep a sculpted face and hair")
-	check(actor.has_meta("body") and face.get_instance_shader_parameter("smile")!=null,
+	check(actor.has_meta("body") and Wardrobe.motion_value(face,&"smile")!=null,
 		"Near residents must keep stored body metrics and a resting expression")
-	var smile_before:float=face.get_instance_shader_parameter("smile")
+	var other_face:MeshInstance3D=town.people[1][0].get_meta("head").get_node("Face")
+	var smile_before:float=Wardrobe.motion_value(face,&"smile")
 	ResidentHead.express(face,town.assignments[0].profile,true)
-	check(face.get_instance_shader_parameter("speech")==1. and face.get_instance_shader_parameter("smile")>=smile_before,
+	check(Wardrobe.motion_value(face,&"speech")==1. and Wardrobe.motion_value(face,&"smile")>=smile_before,
 		"Conversation must open speech and keep a readable expression")
+	check(Wardrobe.motion_value(other_face,&"speech")==0.,"An adjacent resident must not speak with the selected actor")
 	ResidentHead.express(face,town.assignments[0].profile,false)
-	check(face.get_instance_shader_parameter("speech")==0.,"Idle faces must close speech")
+	check(Wardrobe.motion_value(face,&"speech")==0.,"Idle faces must close speech")
 	var seen:=false
 	for i in town.people.size():
 		var other:Node3D=town.people[i][0]
@@ -45,6 +48,9 @@ func run()->void:
 			seen=true
 			break
 	check(seen,"Luoyang street actors must not all share one body shape")
+	# Release the isolated cast before loading another copy of Luoyang.
+	town.free()
+	ground.free()
 	var atlas=load("res://atlas/atlas.tscn").instantiate()
 	root.add_child(atlas)
 	atlas.automatic=false
@@ -59,8 +65,8 @@ func run()->void:
 		walker_head=city.walker_body.find_child("Head",true,false)
 	check(walker_head!=null and walker_head.get_node_or_null("Face")!=null and walker_head.get_node_or_null("Hair")!=null,
 		"Third-person walker must show the same sculpted head")
-	atlas.free()
-	town.free()
-	ground.free()
+	# Let the normal scene shutdown release the live viewport after it draws.
+	await process_frame
+	await process_frame
 	if not failed: print("PASS resident faces, expressions, body metrics and walker head")
 	quit(1 if failed else 0)

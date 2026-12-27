@@ -47,10 +47,10 @@ func run() -> void:
 	var trousers:MeshInstance3D=figure[3][0].get_node_or_null("Trousers")
 	check(trousers!=null and trousers.material_override is ShaderMaterial,"裤腿必须使用可摆动的布料")
 	Wardrobe.drive_cloth(figure[0],figure[4],1.1,.4,.2,figure[3])
-	check(is_equal_approx(float(coat.get_instance_shader_parameter("cloth_stride")),1.1),"走路时衣摆必须跟上步态")
-	check(is_equal_approx(float(trousers.get_instance_shader_parameter("cloth_stride")),1.1),"走路时裤腿必须跟上步态")
+	check(is_equal_approx(float(Wardrobe.motion_value(coat,&"cloth_stride")),1.1),"走路时衣摆必须跟上步态")
+	check(is_equal_approx(float(Wardrobe.motion_value(trousers,&"cloth_stride")),1.1),"走路时裤腿必须跟上步态")
 	Wardrobe.drive_cloth(figure[0],figure[4],0.,.4,.7,figure[3])
-	check(is_equal_approx(float(coat.get_instance_shader_parameter("cloth_stride")),0.) and is_equal_approx(float(coat.get_instance_shader_parameter("cloth_work")),.7),
+	check(is_equal_approx(float(Wardrobe.motion_value(coat,&"cloth_stride")),0.) and is_equal_approx(float(Wardrobe.motion_value(coat,&"cloth_work")),.7),
 		"干活时衣袖衣摆必须跟上动作")
 	town.set_wet(.72)
 	check(is_equal_approx(float((coat.material_override as ShaderMaterial).get_shader_parameter("wetness")),.72),"下雨后衣服必须变湿")

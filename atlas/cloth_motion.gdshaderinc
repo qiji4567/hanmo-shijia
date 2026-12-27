@@ -1,7 +1,13 @@
 uniform vec2 weather_wind = vec2(1.6, 0.35);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+uniform float cloth_stride = 0.0;
+uniform float cloth_phase = 0.0;
+uniform float cloth_work = 0.0;
+#else
 instance uniform float cloth_stride = 0.0;
 instance uniform float cloth_phase = 0.0;
 instance uniform float cloth_work = 0.0;
+#endif
 
 float cloth_loose(vec3 vertex) {
 	if (vertex.y < -0.02) {

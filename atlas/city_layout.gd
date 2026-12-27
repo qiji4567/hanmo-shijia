@@ -40,6 +40,16 @@ static func footprint(rank:int) -> Rect2:
 	rank = clampi(rank, Places.Rank.VILLAGE, Places.Rank.CAPITAL)
 	return Rect2(EAST[rank] - WIDTH[rank], 45. - DEPTH[rank], WIDTH[rank], DEPTH[rank])
 
+# The street plan includes roads and courtyards. Administrative territory
+# and active households use separate figures, neither scales the geometry.
+static func area_text(bounds:Rect2) -> String:
+	return String.num(bounds.get_area()/1000000.,4)+" 平方公里"
+
+static func extent_text(plan:Dictionary) -> String:
+	var bounds:Rect2=plan.bounds
+	return "%s　东西 %.0f 米 × 南北 %.0f 米 · %s　｜　临街民居 %d 处" % [
+		"城墙以内" if plan.walled else "聚落范围", bounds.size.x,bounds.size.y,area_text(bounds),plan.lots.size()]
+
 static func make(rank: int, fortified:bool=false) -> Dictionary:
 	rank = clampi(rank, Places.Rank.VILLAGE, Places.Rank.CAPITAL)
 	var bounds := footprint(rank)

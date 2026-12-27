@@ -243,7 +243,7 @@ static func fabric(tint:Color,flour:float)->ShaderMaterial:
 		mat.set_shader_parameter("weather_wind",cloth_wind)
 		mat.set_shader_parameter("wetness",cloth_wet)
 		fabrics[key]=mat
-	return fabrics[key]
+	return Wardrobe.wearable(fabrics[key])
 
 static func set_wind(wind:Vector2)->void:
 	cloth_wind=wind

@@ -7,12 +7,21 @@ uniform vec4 eyes;
 uniform vec4 features;
 uniform vec4 levels;
 uniform int part = 0;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+uniform float hair_style = 0.;
+uniform float hair_grey = 0.;
+uniform float speech = 0.;
+uniform float smile = 0.;
+uniform float frown = 0.;
+uniform float surprise = 0.;
+#else
 instance uniform float hair_style = 0.;
 instance uniform float hair_grey = 0.;
 instance uniform float speech = 0.;
 instance uniform float smile = 0.;
 instance uniform float frown = 0.;
 instance uniform float surprise = 0.;
+#endif
 
 varying vec3 head;
 varying vec3 rest;

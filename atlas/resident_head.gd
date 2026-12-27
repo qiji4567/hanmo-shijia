@@ -281,6 +281,7 @@ static func skin_material(index:int,skin:Color,tone:int,part:int)->ShaderMateria
 		mat.set_shader_parameter("complexion",skin)
 		mat.set_shader_parameter("part",part)
 		skins[key]=mat
+	if part == 0 and Wardrobe.material_motion: return skins[key].duplicate() as ShaderMaterial
 	return skins[key]
 
 static func express(face:MeshInstance3D,person:Dictionary,talking:bool)->void:
@@ -311,10 +312,10 @@ static func express(face:MeshInstance3D,person:Dictionary,talking:bool)->void:
 		smile=minf(1.,smile+.20)
 		frown*=.35
 		surprise*=.4
-	face.set_instance_shader_parameter("smile",smile)
-	face.set_instance_shader_parameter("frown",frown)
-	face.set_instance_shader_parameter("surprise",surprise)
-	face.set_instance_shader_parameter("speech",1. if talking else 0.)
+	Wardrobe.set_motion(face,&"smile",smile)
+	Wardrobe.set_motion(face,&"frown",frown)
+	Wardrobe.set_motion(face,&"surprise",surprise)
+	Wardrobe.set_motion(face,&"speech",1. if talking else 0.)
 
 static func body_metrics(person:Dictionary,role:String)->Dictionary:
 	var female:bool=int(person.variant)==1
@@ -375,9 +376,9 @@ static func build(head:Node3D,person:Dictionary,skin:Color,ball:Mesh) -> void:
 	Wardrobe.mesh_part(head,ball,skin_material(index,skin,tone,2),Vector3(0,-.135,.018),Vector3(.109,.158,.112)).name="Neck"
 	var face:=Wardrobe.mesh_part(head,faces[index],skin_material(index,skin,tone,0))
 	face.name="Face"
-	face.set_instance_shader_parameter("hair_style",float(style))
-	face.set_instance_shader_parameter("hair_grey",grey/6.)
-	face.set_instance_shader_parameter("speech",0.)
+	Wardrobe.set_motion(face,&"hair_style",float(style))
+	Wardrobe.set_motion(face,&"hair_grey",grey/6.)
+	Wardrobe.set_motion(face,&"speech",0.)
 	express(face,person,false)
 	Wardrobe.mesh_part(head,scalps[scalp_key],strands(grey,false,style)).name="Hair"
 	Wardrobe.mesh_part(head,flyaway_mesh(age_band,style,person.age>=15),strands(grey,false,style,true)).name="Flyaways"

@@ -30,6 +30,15 @@ static var binding_materials:Dictionary={}
 static var sleeve_skin:Skin
 static var cloth_wind := Vector2(1.6, 0.35)
 static var cloth_wet := 0.
+# In the compatibility renderer, GL reserves a full instance block for
+# every sleeve, cuff, ear and garment. A capital can exceed the hardware
+# limit even at the first city gate. Share textures, but keep the animated
+# material with its wearer. The signal disconnects when that material dies.
+class ClothingWeather:
+	signal changed(parameter:StringName, value:Variant)
+
+static var weather_bus := ClothingWeather.new()
+static var material_motion := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 const ELBOW_Y := -.247
 const STITCH_LENGTH := .007
 
@@ -290,9 +299,25 @@ static func band(parent:Node3D, box:Mesh, mat:Material, a:Vector3, b:Vector3, wi
 	var line := mesh_part(parent,box,mat,(a+b)/2.,Vector3(width,a.distance_to(b),depth))
 	line.quaternion = Quaternion(Vector3.UP,(b-a).normalized())
 
+static func wearable(source:ShaderMaterial) -> ShaderMaterial:
+	if not material_motion: return source
+	var local := source.duplicate() as ShaderMaterial
+	weather_bus.changed.connect(local.set_shader_parameter)
+	return local
+
+static func set_motion(part:MeshInstance3D, key:StringName, value:float) -> void:
+	if material_motion:
+		(part.material_override as ShaderMaterial).set_shader_parameter(key,value)
+	else:
+		part.set_instance_shader_parameter(key,value)
+
+static func motion_value(part:MeshInstance3D, key:StringName) -> Variant:
+	if material_motion: return (part.material_override as ShaderMaterial).get_shader_parameter(key)
+	return part.get_instance_shader_parameter(key)
+
 static func dyed_cloth(dye:int,pattern:int,tinted_shirt:bool=false,silk:bool=false) -> ShaderMaterial:
 	var key:=Vector4i(dye,pattern,int(tinted_shirt),int(silk))
-	if cloth_materials.has(key): return cloth_materials[key]
+	if cloth_materials.has(key): return wearable(cloth_materials[key])
 	var dye_color := Color(DYE_COLORS[dye])
 	if tinted_shirt:
 		dye_color=dye_color.lerp(Color("#d5c5ab"),.64)
@@ -308,10 +333,10 @@ static func dyed_cloth(dye:int,pattern:int,tinted_shirt:bool=false,silk:bool=fal
 	cloth.set_shader_parameter("weather_wind",cloth_wind)
 	cloth.set_shader_parameter("wetness",cloth_wet)
 	cloth_materials[key]=cloth
-	return cloth
+	return wearable(cloth)
 
 static func woven_binding(color:Color) -> ShaderMaterial:
-	if binding_materials.has(color): return binding_materials[color]
+	if binding_materials.has(color): return wearable(binding_materials[color])
 	var cloth:=ShaderMaterial.new()
 	cloth.shader=SHADER
 	cloth.set_shader_parameter("dye",color)
@@ -321,7 +346,7 @@ static func woven_binding(color:Color) -> ShaderMaterial:
 	cloth.set_shader_parameter("weather_wind",cloth_wind)
 	cloth.set_shader_parameter("wetness",cloth_wet)
 	binding_materials[color]=cloth
-	return cloth
+	return wearable(cloth)
 
 static func sleeve_mount(arm:Node3D,elbow:Node3D,mesh:Mesh,material:Material) -> Skeleton3D:
 	var rig:=Skeleton3D.new()
@@ -349,6 +374,7 @@ static func cloth_amp(speed:float,loose:float=1.) -> float:
 
 static func set_wind(wind:Vector2) -> void:
 	cloth_wind=wind
+	weather_bus.changed.emit(&"weather_wind",wind)
 	for mat:ShaderMaterial in cloth_materials.values():
 		mat.set_shader_parameter("weather_wind",wind)
 	for mat:ShaderMaterial in binding_materials.values():
@@ -358,6 +384,7 @@ static func set_wind(wind:Vector2) -> void:
 
 static func set_wet(wet:float) -> void:
 	cloth_wet=clampf(wet,0.,1.)
+	weather_bus.changed.emit(&"wetness",cloth_wet)
 	for mat:ShaderMaterial in cloth_materials.values():
 		mat.set_shader_parameter("wetness",cloth_wet)
 	for mat:ShaderMaterial in binding_materials.values():
@@ -385,15 +412,15 @@ static func _drive_parts(host:Node,stride:float,phase:float,work:float) -> void:
 		if mat==null or mat.shader==null: continue
 		var path:String=mat.shader.resource_path
 		if path.ends_with("wardrobe_cloth.gdshader") or path.ends_with("resident_linen.gdshader"):
-			part.set_instance_shader_parameter("cloth_stride",stride)
-			part.set_instance_shader_parameter("cloth_phase",phase)
-			part.set_instance_shader_parameter("cloth_work",work)
+			set_motion(part,&"cloth_stride",stride)
+			set_motion(part,&"cloth_phase",phase)
+			set_motion(part,&"cloth_work",work)
 	if host is MeshInstance3D:
 		var own:=(host as MeshInstance3D).material_override as ShaderMaterial
 		if own!=null and own.shader!=null and str(own.shader.resource_path).ends_with("wardrobe_cloth.gdshader"):
-			(host as MeshInstance3D).set_instance_shader_parameter("cloth_stride",stride)
-			(host as MeshInstance3D).set_instance_shader_parameter("cloth_phase",phase)
-			(host as MeshInstance3D).set_instance_shader_parameter("cloth_work",work)
+			set_motion(host as MeshInstance3D,&"cloth_stride",stride)
+			set_motion(host as MeshInstance3D,&"cloth_phase",phase)
+			set_motion(host as MeshInstance3D,&"cloth_work",work)
 
 static func sync_sleeves(arms:Array) -> void:
 	for arm:Node3D in arms:

@@ -12,6 +12,7 @@ const CountryLand = preload("res://atlas/country_land.gd")
 const LEAF = ["#75a85a","#386941","#ba783d","#afbdad"]
 const Places = preload("res://atlas/settlement_catalog.gd")
 const Census = preload("res://atlas/census.gd")
+const CityLayout = preload("res://atlas/city_layout.gd")
 const Scenario = preload("res://framework/atlas_scenario.gd")
 const HanScenario = preload("res://atlas/han_scenario.gd")
 const MapCamera = preload("res://atlas/map_camera.gd")
@@ -273,6 +274,8 @@ func _ready() -> void:
 					if "--wildlife" in OS.get_cmdline_user_args() and district!=null:
 						district.fill_animal_menu()
 						district.follow_animal(0)
+					elif "--overview" in OS.get_cmdline_user_args() and district!=null:
+						district.overview()
 					elif "--street" in OS.get_cmdline_user_args() and district!=null:
 						district.select_view(1)
 						district.street()
@@ -467,6 +470,8 @@ func hud() -> void:
 	box.add_child(stack)
 	var header:=HBoxContainer.new()
 	stack.add_child(header)
+	status.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	header.add_child(status)
 	header.add_child(atlas_chart.selector)
 	toolbar_button(header,"俯冲到地面",func(): dive_from_planet(player_location()))
@@ -484,6 +489,7 @@ func hud() -> void:
 	for city in scenario.cities: place_picker.add_item("%s · %s" % [Places.LABELS[city[3]], city[0]])
 	place_picker.item_selected.connect(jump)
 	town_button=toolbar_button(bar,"游历"+str(scenario.cities[0][0]),visit_selected)
+	toolbar_button(bar,"俯瞰聚落",overview_selected).tooltip_text="直接查看所选聚落的完整街区和民居分布"
 	toolbar_button(bar,"察看此地",func(): open_country(.023))
 	bar.add_child(seed_input)
 	seed_input.min_value=1
@@ -1981,7 +1987,7 @@ func update_reports() -> void:
 		var range_limit:=55. if is_city else 9.
 		labels[i].visible=selected or view_distance<range_limit or scenario.cities[i][0] in scenario.overview_places
 		if not labels[i].visible: continue
-		var name_text:String="%s · %s · %s" % [Places.LABELS[scenario.cities[i][3]], scenario.cities[i][0], Census.format_realm(Census.realm_km2(scenario.cities[i][3], scenario.cities[i][0]))] if selected else scenario.cities[i][0]
+		var name_text:String="%s · %s　聚落 %s" % [Places.LABELS[scenario.cities[i][3]], scenario.cities[i][0], CityLayout.area_text(CityLayout.footprint(scenario.cities[i][3]))] if selected else scenario.cities[i][0]
 		if analysis_layer.visible:
 			var p:=labels[i].position
 			name_text+=" · "+SKIES[climate.sample_at(p.x,p.z).kind]
@@ -2003,8 +2009,8 @@ func update_reports() -> void:
 	if place_picker.selected>0:
 		var chosen:Array = scenario.cities[place_picker.selected-1]
 		place=chosen[0]
-		realm_text = "%s · %s　辖区 %s" % [Places.LABELS[chosen[3]], chosen[0], Census.format_realm(Census.realm_km2(chosen[3], chosen[0]))]
-	status.text="山河舆图　　%s · 地方时 %02d 时　／　%s　 %s　%d°C　 湿度 %d%%　 风速 %.1f m/s　｜　%s" % [Almanac.summary(calendar)+" · "+str(local.season_label),floori(Geography.local_hour(atmosphere_time+10.,Geography.longitude(focus.x))),place,SKIES[local.kind],roundi(local.temp),roundi(local.humidity*100.),local.wind.length(),realm_text]
+		realm_text = "聚落 %s　·　辖区 %s" % [CityLayout.area_text(CityLayout.footprint(chosen[3])), Census.format_realm(Census.realm_km2(chosen[3], chosen[0]))]
+	status.text="山河舆图　　%s · 地方时 %02d 时　／　%s　 %s　%d°C　 湿度 %d%%　 风速 %.1f m/s\n%s" % [Almanac.summary(calendar)+" · "+str(local.season_label),floori(Geography.local_hour(atmosphere_time+10.,Geography.longitude(focus.x))),place,SKIES[local.kind],roundi(local.temp),roundi(local.humidity*100.),local.wind.length(),realm_text]
 	if analysis_layer.visible:
 		status.text+="　　 蓝 · 降水　 白 · 积雪　 黄灰 · 雾"
 		if not active.is_empty(): status.text+="　 赭圈 · 灾区"
@@ -2144,6 +2150,11 @@ func nearest_city(point:Vector3)->int:
 
 func visit_selected()->void:
 	visit(visit_destination())
+
+func overview_selected()->void:
+	if district!=null or ride!=null or not trip.is_empty(): return
+	visit_selected()
+	if district!=null: district.overview()
 
 func visit_destination()->int:
 	if place_picker.selected<0: return nearest_city(focus)

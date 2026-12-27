@@ -431,6 +431,7 @@ func build_ui(font:Font)->void:
 	controls.add_child(panel)
 	var rows=VBoxContainer.new()
 	panel.add_child(rows)
+	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	rows.add_child(caption)
 	rows.add_child(market_row)
 	market_row.hide()
@@ -487,7 +488,7 @@ func build_ui(font:Font)->void:
 	cloth_market.setup(bar,town_name,font)
 	cloth_market.wardrobe_requested.connect(wardrobe.open)
 	bar.add_child(Almanac.menu(term_requested.emit,season_requested.emit))
-	for info in [["街上步行",street],["俯瞰",overview],["推演 8 小时",advance_requested.emit],["返回全国",leave]]:
+	for info in [["街上步行",street],[places[4],overview],["推演 8 小时",advance_requested.emit],["返回全国",leave]]:
 		var button=Button.new()
 		button.text=info[0]
 		if info[0]=="返回全国": return_button=button
@@ -844,11 +845,12 @@ func select_view(i:int)->void:
 			heading=1.1
 			elevation=.29
 		4:
-			var middle:Vector2=city_layout.bounds.get_center()
+			# Frame the long axis across the viewport. Leave room above the far wall for the HUD.
+			heading=1.50
+			elevation=.97
+			radius=maxf(230.,city_layout.bounds.size.x*1.42)
+			var middle:Vector2=city_layout.bounds.get_center()-Vector2(sin(heading),cos(heading))*radius*.062
 			target=Vector3(middle.x,land.height_at(middle.x,middle.y)+2.,middle.y)
-			radius=maxf(230.,city_layout.bounds.size.y*1.32)
-			heading=.12
-			elevation=1.02
 		5:
 			target=Scenery.ground_point(land,Scenery.MILLET_PLOT,.40)
 			radius=18.
@@ -1070,18 +1072,8 @@ func walk_at_focus(keep_focus:bool=false)->bool:
 	return true
 
 func overview()->void:
-	clear_activity()
-	sky_watch=false
-	chart.set_mode(0)
-	stop_following()
-	if on_foot:
-		target=walker.position+Vector3.UP*3.
-		elevation=.54
-		radius=65.
-		on_foot=false
-		if walker_body!=null: walker_body.hide()
-		refresh_camera()
-	else: select_view(4)
+	# Use the same view from the street, the national map and the view menu.
+	select_view(4)
 
 func under_water(x:float,z:float,height:float)->bool:
 	if land.flood_depth(x,z,height)>.85 or land.watershed.deep_water(x,z,height): return true
@@ -1887,7 +1879,11 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	caption.text="%s · %s　　%s · %s · %s　%d°C　｜　%s" % [Places.LABELS[town_rank],town_name,weather.get("term_caption",season_name)+" · "+local_season,"地方时 "+time_label,weather_name,roundi(weather.temp),mode]
 	caption.text += "　·　"+WorldWeather.wind_caption(effects.wind.length())
 	if on_foot or radius<120.:caption.text+="　·　"+neighborhood(local_point())
-	caption.text+="　·　"+Census.caption(town_rank,hour,town_name)
+	if selection==4 and not on_foot and tracked_animal.is_empty() and following==null:
+		caption.text="%s · %s　｜　%s　｜　%s · %s" % [
+			Places.LABELS[town_rank],town_name,CityLayout.extent_text(city_layout),time_label,weather_name]
+	else:
+		caption.text+="\n"+Census.caption(town_rank,hour,town_name)
 	if crowd_field!=null: crowd_field.present(hour,camera,elapsed,effects.wind,clampf(float(weather.get("wetness", weather.get("precip", 0.))),0.,1.))
 	if selection == HAWK_VIEW and tracked_animal.is_empty(): caption.text += "　" + nature.wildlife.avian_brief()
 	if selection == YARD_VIEW and tracked_animal.is_empty(): caption.text += "　" + poultry.brief()
