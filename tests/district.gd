@@ -26,7 +26,7 @@ func run()->void:
 	probe.from=Transform3D(Basis.IDENTITY,Vector3(0,0,54))
 	probe.motion=Vector3(0,0,-18)
 	check(not PhysicsServer3D.body_test_motion(city.walker.get_rid(),probe),"South gate must allow walking")
-	probe.from.origin=Vector3(14,0,54)
+	probe.from.origin=Vector3(24,0,58)
 	check(PhysicsServer3D.body_test_motion(city.walker.get_rid(),probe),"City wall must stop pedestrians")
 	check(absf(city.camera.position.y-city.walker.position.y-1.68)<.001,"Eye level must be in metres")
 	var month=atlas.season

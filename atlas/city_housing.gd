@@ -10,8 +10,12 @@ var _reserved:Dictionary={}
 var _builder:SurfaceTool
 var _gardens:Array=[]
 var _trees:Dictionary={}
+var _rank:=3
+var _belt:=0
 
-func build(layout:Dictionary,land,seed_value:int)->void:
+func build(layout:Dictionary,land,seed_value:int,rank:int=3,belt:int=0)->void:
+	_rank=rank
+	_belt=belt
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=seed_value+61
 	for group in [layout.sites,layout.lots]:
@@ -22,21 +26,36 @@ func build(layout:Dictionary,land,seed_value:int)->void:
 			if plot.id.begins_with("home_"):
 				_house(center,plot.size,plot.angle,land,rng)
 	for block:Rect2 in layout.blocks:
-		var cols:=floori(block.size.x/20.)
-		var rows:=floori(block.size.y/18.)
+		var pitch:=Vector2(20.,18.)
+		var keep:=1.
+		if _rank<=0:
+			pitch=Vector2(32.,28.)
+			keep=.40
+		elif _rank==1:
+			pitch=Vector2(27.,23.)
+			keep=.55
+		elif _rank==2:
+			pitch=Vector2(23.,20.)
+			keep=.72
+		var cols:=maxi(1,floori(block.size.x/pitch.x))
+		var rows:=maxi(1,floori(block.size.y/pitch.y))
 		var garden_row:=rng.randi_range(0,maxi(rows-1,0))
 		var garden_col:=rng.randi_range(0,maxi(cols-1,0))
-		var has_garden:=rng.randf()<.78
+		var has_garden:=rng.randf()<(.92 if _rank<3 else .78)
 		var axis:=rng.randi_range(0,1)
 		for row in rows:
 			for col in cols:
 				var center:=block.position+Vector2((col+.5)*block.size.x/cols,(row+.5)*block.size.y/rows)
 				center+=Vector2(rng.randf_range(-1.35,1.35),rng.randf_range(-1.0,1.))
 				var size:=Vector2(rng.randf_range(10.,14.),rng.randf_range(6.6,8.7))
+				if _rank<3: size*=rng.randf_range(.78,.92)
 				var angle:float=(PI if row%2 else 0.) if axis==0 else (PI*.5 if col%2 else -PI*.5)
 				var envelope:=size if axis==0 else Vector2(size.y,size.x)
 				var footprint:=Rect2(center-envelope*.5,envelope).grow(1.6)
 				if _occupied(footprint): continue
+				if rng.randf()>keep:
+					_garden(center,land,rng)
+					continue
 				if has_garden and row==garden_row and absi(col-garden_col)<2:
 					_garden(center,land,rng)
 				else:
@@ -48,7 +67,7 @@ func build(layout:Dictionary,land,seed_value:int)->void:
 	if land!=null: land.exposed_surfaces.append(mat)
 	var shells:Array[ArrayMesh]=[]
 	var trim_meshes:Array[ArrayMesh]=[]
-	for variety in 3:
+	for variety in 5:
 		shells.append(_model(variety,false))
 		trim_meshes.append(_model(variety,true))
 	for key:Vector3i in _batches:
@@ -89,9 +108,15 @@ func _occupied(rect:Rect2)->bool:
 
 func _house(center:Vector2,size:Vector2,angle:float,land,rng:RandomNumberGenerator)->void:
 	var cell:=Vector2i((center/CELL).floor())
-	var key:=Vector3i(cell.x,cell.y,rng.randi_range(0,2))
+	var key:=Vector3i(cell.x,cell.y,rng.randi_range(0,4))
 	var y:float=land.height_at(center.x,center.y) if land!=null else 0.
 	var pose:=Transform3D(Basis(Vector3.UP,angle).scaled_local(Vector3(size.x/BASE.x,rng.randf_range(.91,1.12),size.y/BASE.y)),Vector3(center.x,y,center.y))
+	if land!=null:
+		var axis:=Vector2(pose.basis.x.x,pose.basis.x.z).normalized()
+		var eave_pad:=1.55 if _belt==1 else (.92 if _belt==2 else 1.2)
+		var roof_rise:=2.08 if _belt==1 else (1.36 if _belt==2 else 1.7)
+		land.weather_roofs.append({"center":Vector3(center.x,y+3.2,center.y),"axis":axis,
+			"rise":roof_rise*pose.basis.y.length(),"half":Vector2(size.x,size.y)*.5+Vector2(eave_pad,eave_pad)})
 	if not _batches.has(key): _batches[key]=[]
 	_batches[key].append(pose)
 	if not _obstacles.has(cell): _obstacles[cell]=PackedVector3Array()
@@ -155,6 +180,17 @@ func _instances(mesh:Mesh,poses:Array,material:Material,trim:bool)->void:
 	var stand:=MultiMeshInstance3D.new()
 	stand.multimesh=mm
 	stand.material_override=material
+	var local:=mesh.get_aabb()
+	var bounds:=AABB()
+	var primed:=false
+	for pose in poses:
+		var piece:AABB=pose*local
+		if not primed:
+			bounds=piece
+			primed=true
+		else:
+			bounds=bounds.merge(piece)
+	if primed: stand.custom_aabb=bounds.grow(1.5)
 	if trim:
 		stand.visibility_range_end=220.
 		stand.visibility_range_end_margin=18.
@@ -192,56 +228,101 @@ func _box(at:Vector3,size:Vector3,color:Color)->void:
 func _model(variety:int,trim:bool)->ArrayMesh:
 	_builder=SurfaceTool.new()
 	_builder.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var walls:Color=[Color("#a08967"),Color("#b3a286"),Color("#9f8d74")][variety]
+	var walls:Color=[Color("#a08967"),Color("#b3a286"),Color("#9f8d74"),Color("#ab9778"),Color("#96856c")][variety]
+	if _belt==2: walls=[Color("#9a8460"),Color("#a8906c"),Color("#8f7a58"),Color("#a38b64"),Color("#877456")][variety]
+	elif _belt==1: walls=[Color("#8f7d62"),Color("#9d8b70"),Color("#86755c"),Color("#948266"),Color("#7f6e56")][variety]
 	walls.a=.5
-	var roof:Color=[Color("#535650"),Color("#65645b"),Color("#5d5d54")][variety]
-	roof.a=.16
+	var thatch:=_rank<3
+	var roof:Color=[Color("#535650"),Color("#65645b"),Color("#5d5d54"),Color("#4b4e4a"),Color("#6a675c")][variety]
+	if _belt==1: roof=[Color("#3e4744"),Color("#4a524c"),Color("#454c48"),Color("#38423f"),Color("#525850")][variety]
+	elif _belt==2: roof=[Color("#6a675c"),Color("#757266"),Color("#615e55"),Color("#5a584f"),Color("#7a7668")][variety]
+	if thatch: roof=[Color("#8f7848"),Color("#846f42"),Color("#9a8450"),Color("#7c6a3c"),Color("#a08a54")][variety]
+	if thatch and _belt==2: roof=[Color("#9a8450"),Color("#8f7a48"),Color("#a89058"),Color("#867444"),Color("#b09660")][variety]
+	roof.a=.78 if thatch else .16
 	var timber:=Color("#56473b")
 	var sill:=Color("#786f61")
-	var ridge_length:float=[4.6,5.45,6.5][variety]
-	var ridge_height:float=[4.86,5.68,4.58][variety]
+	var ridge_length:float=[4.6,5.45,6.5,3.9,5.85][variety]
+	var ridge_height:float=[5.05,5.62,4.78,5.28,4.92][variety] if thatch else [4.86,5.68,4.58,5.12,4.72][variety]
 	if not trim:
-		_box(Vector3(0,1.55,0),Vector3(12.,3.1,8.),walls)
-		_box(Vector3(0,.16,0),Vector3(12.15,.34,8.17),sill)
-		var a:=Vector3(-6.55,3.05,-4.65)
-		var b:=Vector3(6.55,3.05,-4.65)
-		var eave:=5.34 if variety==1 else 4.65
-		var c:=Vector3(6.55,3.05,eave)
-		var d:=Vector3(-6.55,3.05,eave)
-		var left:=Vector3(-ridge_length,ridge_height,0)
-		var right:=Vector3(ridge_length,ridge_height,0)
-		_quad(a,b,right,left,Vector3.UP,roof)
-		_quad(d,c,right,left,Vector3.UP,roof)
-		_face(a,d,left,Vector3.UP,roof)
-		_face(b,c,right,Vector3.UP,roof)
+		var floor_y:=.96 if _belt==1 else (.10 if _belt==2 else .16)
+		var wall_w:=12.72 if _belt==2 else 12.
+		var wall_d:=8.58 if _belt==2 else 8.
+		_box(Vector3(0,1.55+floor_y*.35,0),Vector3(wall_w,3.1,wall_d),walls)
+		_box(Vector3(0,floor_y,0),Vector3(wall_w+.15,.34+floor_y,wall_d+.17),sill)
+		if _belt==1:
+			for x:float in [-5.15,5.15]:
+				for z:float in [-3.15,3.15]:
+					_box(Vector3(x,floor_y*.5,z),Vector3(.32,floor_y,.32),timber)
+			_box(Vector3(0,.18,wall_d*.5+.42),Vector3(2.4,.36,.72),sill)
+		# Common houses use a timber-and-earth shell under an overhanging gable roof.
+		var eave:=5.85 if _belt==1 else (4.18 if _belt==2 else 4.85)
+		var eave_x:=7.18 if _belt==1 else (6.38 if _belt==2 else 6.7)
+		var ridge_z:=0.
+		var eave_y:=3.02+floor_y*.35
+		var ridge_y:=ridge_height+(.42 if _belt==1 else (-.46 if _belt==2 else 0.))
+		if _rank>=3 and (variety==2 or variety==4) and not thatch:
+			var hip:=ridge_length*.5+1.1
+			_quad(Vector3(-eave_x,eave_y,-eave),Vector3(eave_x,eave_y,-eave),Vector3(hip,ridge_y,ridge_z),Vector3(-hip,ridge_y,ridge_z),Vector3.UP,roof)
+			_quad(Vector3(-eave_x,eave_y,eave),Vector3(eave_x,eave_y,eave),Vector3(hip,ridge_y,ridge_z),Vector3(-hip,ridge_y,ridge_z),Vector3.UP,roof)
+			_face(Vector3(-eave_x,eave_y,-eave),Vector3(-eave_x,eave_y,eave),Vector3(-hip,ridge_y,0),Vector3.LEFT,roof)
+			_face(Vector3(eave_x,eave_y,-eave),Vector3(eave_x,eave_y,eave),Vector3(hip,ridge_y,0),Vector3.RIGHT,roof)
+		else:
+			_quad(Vector3(-eave_x,eave_y,-eave),Vector3(eave_x,eave_y,-eave),Vector3(eave_x,ridge_y,ridge_z),Vector3(-eave_x,ridge_y,ridge_z),Vector3.UP,roof)
+			_quad(Vector3(-eave_x,eave_y,eave),Vector3(eave_x,eave_y,eave),Vector3(eave_x,ridge_y,ridge_z),Vector3(-eave_x,ridge_y,ridge_z),Vector3.UP,roof)
+			_face(Vector3(-eave_x,eave_y,-eave),Vector3(-eave_x,eave_y,eave),Vector3(-eave_x,ridge_y,ridge_z),Vector3.LEFT,walls)
+			_face(Vector3(eave_x,eave_y,-eave),Vector3(eave_x,eave_y,eave),Vector3(eave_x,ridge_y,ridge_z),Vector3.RIGHT,walls)
+			if thatch:
+				var drop:=Vector3.DOWN*.18
+				var under:=roof.darkened(.22)
+				_quad(Vector3(-eave_x,eave_y,-eave)+drop,Vector3(eave_x,eave_y,-eave)+drop,Vector3(eave_x,ridge_y,ridge_z)+drop,Vector3(-eave_x,ridge_y,ridge_z)+drop,Vector3.DOWN,under)
+				_quad(Vector3(-eave_x,eave_y,eave)+drop,Vector3(eave_x,eave_y,eave)+drop,Vector3(eave_x,ridge_y,ridge_z)+drop,Vector3(-eave_x,ridge_y,ridge_z)+drop,Vector3.DOWN,under)
+		var yard:=Color("#8d7a5c")
+		yard.a=.5
+		_box(Vector3(-7.15,0.92,0.2),Vector3(.38,1.84,11.4),yard)
+		_box(Vector3(7.15,0.92,0.2),Vector3(.38,1.84,11.4),yard)
+		_box(Vector3(0,0.92,-5.55),Vector3(14.6,1.84,.38),yard)
+		_box(Vector3(-4.55,0.92,5.75),Vector3(5.3,1.84,.38),yard)
+		_box(Vector3(4.55,0.92,5.75),Vector3(5.3,1.84,.38),yard)
 	else:
-		var door:float=[0.,-1.2,1.03][variety]
-		_box(Vector3(door,1.04,4.04),Vector3(1.51,2.08,.12),timber.darkened(.24))
-		_box(Vector3(door,2.11,4.14),Vector3(1.76,.17,.19),timber)
-		_box(Vector3(door,.12,4.33),Vector3(1.68,.24,.65),sill)
+		var door:float=[0.,-1.2,1.03,.62,-.74][variety]
+		var front:=4.04 if _belt!=2 else 4.33
+		_box(Vector3(door,1.04,front),Vector3(1.51,2.08,.12),timber.darkened(.24))
+		_box(Vector3(door,2.11,front+.10),Vector3(1.76,.17,.19),timber)
+		_box(Vector3(door,.12,front+.29),Vector3(1.68,.24,.65),sill)
 		for index in 6:
 			var plank_tone:=timber.lightened(.03+float(index%3)*.055)
-			_box(Vector3(door+(index-2.5)*.231,1.10,4.127),Vector3(.214,1.88,.044),plank_tone)
+			_box(Vector3(door+(index-2.5)*.231,1.10,front+.087),Vector3(.214,1.88,.044),plank_tone)
 		for side in [-1.,1.]:
-			_box(Vector3(door+side*.78,1.12,4.145),Vector3(.13,2.10,.20),timber)
-			_box(Vector3(door+side*.14,1.19,4.174),Vector3(.079,.13,.045),Color("#846e49"))
-		_box(Vector3(0,3.02,4.01),Vector3(12.16,.18,.18),timber)
+			_box(Vector3(door+side*.78,1.12,front+.105),Vector3(.13,2.10,.20),timber)
+			_box(Vector3(door+side*.14,1.19,front+.134),Vector3(.079,.13,.045),Color("#846e49"))
+		_box(Vector3(0,3.02,front-.03),Vector3(12.16,.18,.18),timber)
 		for col in 11:
-			_box(Vector3((col-5)*1.10,2.94,4.26),Vector3(.12,.17,.48),timber)
+			_box(Vector3((col-5)*1.10,2.94,front+.22),Vector3(.12,.17,.48),timber)
 		for side:float in [-1.,1.]:
 			var x:=side*3.64
-			_box(Vector3(x,1.73,4.06),Vector3(1.65,.96,.13),timber)
-			_box(Vector3(x,1.73,4.14),Vector3(1.43,.77,.025),Color("#bda985"))
+			_box(Vector3(x,1.73,front+.02),Vector3(1.65,.96,.13),timber)
+			_box(Vector3(x,1.73,front+.10),Vector3(1.43,.77,.025),Color("#bda985"))
 			for offset:float in [-.42,0.,.42]:
-				_box(Vector3(x+offset,1.73,4.17),Vector3(.05,.78,.05),timber)
-			_box(Vector3(x,1.73,4.17),Vector3(1.45,.055,.05),timber)
-			_box(Vector3(x,1.18,4.125),Vector3(1.79,.11,.24),timber)
-			_box(Vector3(side*5.77,1.72,4.035),Vector3(.13,2.67,.14),timber)
-			_box(Vector3(side*5.07,.18,4.36),Vector3(.81,.32,.52),sill)
-			_box(Vector3(side*5.07,.33,4.36),Vector3(.92,.069,.61),timber)
-		_box(Vector3(0,ridge_height+.035,0),Vector3(ridge_length*2.+.25,.18,.22),roof)
+				_box(Vector3(x+offset,1.73,front+.13),Vector3(.05,.78,.05),timber)
+			_box(Vector3(x,1.73,front+.13),Vector3(1.45,.055,.05),timber)
+			_box(Vector3(x,1.18,front+.085),Vector3(1.79,.11,.24),timber)
+			_box(Vector3(side*5.77,1.72,front-.005),Vector3(.13,2.67,.14),timber)
+			_box(Vector3(side*5.07,.18,front+.32),Vector3(.81,.32,.52),sill)
+			_box(Vector3(side*5.07,.33,front+.32),Vector3(.92,.069,.61),timber)
+		var ridge_y:=ridge_height+(.42 if _belt==1 else (-.46 if _belt==2 else 0.))
+		_box(Vector3(0,ridge_y+.035,0),Vector3(13.5,.34 if thatch else .18,.36 if thatch else .22),roof)
+		if thatch:
+			var eave_z:=5.45 if _belt==1 else (4.38 if _belt==2 else 4.85)
+			_box(Vector3(0,3.08,-eave_z),Vector3(13.3,.26,.34),roof)
+			_box(Vector3(0,3.08,eave_z),Vector3(13.3,.26,.34),roof)
+		_box(Vector3(0,.08,5.75),Vector3(2.15,.16,.72),sill)
 		if variety==1:
 			for x:float in [-5.52,5.52]:
 				_box(Vector3(x,1.48,5.03),Vector3(.17,2.95,.17),timber)
 			_box(Vector3(0,2.91,5.03),Vector3(11.71,.15,.16),timber)
+		else:
+			for x:float in [-4.85,4.85]:
+				_box(Vector3(x,1.42,front+.92),Vector3(.15,2.72,.15),timber)
+			_box(Vector3(0,2.78,front+.92),Vector3(10.1,.14,.15),timber)
+			_box(Vector3(0,.10,front+1.05),Vector3(10.4,.16,.72),sill)
 	return _builder.commit()

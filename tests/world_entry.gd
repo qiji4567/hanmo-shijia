@@ -23,14 +23,24 @@ func run():
 		await RenderingServer.frame_post_draw
 		assert(root.get_texture().get_image().save_png(OS.get_environment("HANMO_ENTRY_SHOT"))==OK)
 	assert(d.elapsed>initial and atlas.atmosphere_time>before)
-	for code in [KEY_F8,KEY_ESCAPE,KEY_ESCAPE]:
+	for code in [KEY_F8,KEY_ESCAPE,KEY_F10,KEY_ESCAPE]:
 		var press=InputEventKey.new()
 		press.pressed=true
 		press.keycode=code
+		press.physical_keycode=code
 		root.push_input(press)
 		await process_frame
-		if code==KEY_F8:assert(not d.controls.visible)
-		elif atlas.district!=null:assert(d.controls.visible)
+		assert(atlas.district==d and not paused)
+		assert(d.controls.visible==(code==KEY_ESCAPE))
+	for expected_pause in [true,false]:
+		var press=InputEventKey.new()
+		press.pressed=true
+		press.keycode=KEY_ESCAPE
+		root.push_input(press)
+		await process_frame
+		assert(atlas.district==d and paused==expected_pause)
+	d.return_button.pressed.emit()
+	await process_frame
 	assert(atlas.district==null and atlas.cam.current)
-	print("PASS launched main atlas street, clock, HUD toggle and return")
+	print("PASS launched main atlas street, clock, HUD toggle, pause and return")
 	quit()

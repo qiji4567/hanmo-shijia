@@ -34,6 +34,26 @@ func run() -> void:
 		var digits:=Wardrobe.decode(id)
 		for i in digits.size(): check(panel.selectors[i].selected==digits[i],"衣样选择与预览不一致")
 	check(town.people[1][0]!=panel.preview,"试衣必须独立于街上居民")
+	check(Wardrobe.cloth_amp(9.)>Wardrobe.cloth_amp(1.2),"强风时衣摆幅度必须大于微风")
+	town.set_wind(Vector2(7.4,.8))
+	town.animate(1.4,10.)
+	var figure:Array=town.people[0]
+	var coat:MeshInstance3D
+	for part in figure[0].get_node("Attire").find_children("*","MeshInstance3D",true,false):
+		if part.material_override is ShaderMaterial:
+			coat=part
+			break
+	check(coat!=null,"街上衣服必须使用可摆动的布料")
+	var trousers:MeshInstance3D=figure[3][0].get_node_or_null("Trousers")
+	check(trousers!=null and trousers.material_override is ShaderMaterial,"裤腿必须使用可摆动的布料")
+	Wardrobe.drive_cloth(figure[0],figure[4],1.1,.4,.2,figure[3])
+	check(is_equal_approx(float(coat.get_instance_shader_parameter("cloth_stride")),1.1),"走路时衣摆必须跟上步态")
+	check(is_equal_approx(float(trousers.get_instance_shader_parameter("cloth_stride")),1.1),"走路时裤腿必须跟上步态")
+	Wardrobe.drive_cloth(figure[0],figure[4],0.,.4,.7,figure[3])
+	check(is_equal_approx(float(coat.get_instance_shader_parameter("cloth_stride")),0.) and is_equal_approx(float(coat.get_instance_shader_parameter("cloth_work")),.7),
+		"干活时衣袖衣摆必须跟上动作")
+	town.set_wet(.72)
+	check(is_equal_approx(float((coat.material_override as ShaderMaterial).get_shader_parameter("wetness")),.72),"下雨后衣服必须变湿")
 	panel.hide()
 	check(panel.stage.render_target_update_mode==SubViewport.UPDATE_DISABLED,"隐藏后仍在渲染试衣")
 	panel.free()

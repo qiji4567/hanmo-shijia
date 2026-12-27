@@ -13,7 +13,7 @@ func run() -> void:
 	atlas.automatic = false
 	var area := Geo.coverage(atlas.relief.hydro,atlas.relief.W,atlas.relief.H)
 	assert(absf(area.total-24104588.5)<1. and absf(area.sea-5712592.1)<1.)
-	assert("2410.46" in atlas.coverage_label.text and "32 条通路" in atlas.coverage_label.text)
+	assert("2410.46" in atlas.coverage_label.text and ("%d 条通路" % atlas.scenario.routes.size()) in atlas.coverage_label.text)
 	assert(is_equal_approx(Geo.local_hour(10.,73.)+4., Geo.local_hour(10.,133.)))
 	atlas.visit(21) # Dunhuang, west of the register's reference meridian.
 	assert(is_equal_approx(atlas.district.local_hour, Geo.local_hour(10.,94.66)))
@@ -22,7 +22,7 @@ func run() -> void:
 	atlas.return_to_map()
 	atlas.road_button.pressed.emit()
 	var layer = atlas.road_atlas
-	assert(layer.visible and layer.route_picker.item_count == 32 and layer.road_mesh.mesh)
+	assert(layer.visible and layer.route_picker.item_count == atlas.scenario.routes.size() and layer.road_mesh.mesh)
 	var sum_km := 0.0
 	var crews := 0
 	for route: Dictionary in layer.layout.routes:
@@ -60,6 +60,6 @@ func run() -> void:
 	atlas.close_country()
 	assert(layer.visible and layer.controls.is_visible_in_tree())
 	atlas.regenerate()
-	assert(layer.visible and layer.road_mesh.mesh and layer.route_picker.item_count==32)
+	assert(layer.visible and layer.road_mesh.mesh and layer.route_picker.item_count==atlas.scenario.routes.size())
 	print("PASS atlas area, local clocks, overland roads, live party and ground tracking; %d route km, %d crews" % [roundi(sum_km),crews])
 	quit()

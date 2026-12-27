@@ -42,6 +42,9 @@ func _initialize() -> void:
 		var bounds:Rect2 = layout.bounds
 		check(layout.walled==(rank>=Places.Rank.COUNTY), "Only county and larger cities get outer walls")
 		check(is_equal_approx(layout.area_m2,bounds.get_area()) and layout.area_m2>last_area, "Area must match physical bounds and increase with rank")
+		if last_area > 0.:
+			var step:float = layout.area_m2 / last_area
+			check(step >= 1.45 and step <= 2.15, "Each rank must step up by a similar area ratio, not a cliff")
 		check(layout.lots.size()>last_homes,"Higher ranks must provide more homes")
 		last_area = layout.area_m2
 		last_homes = layout.lots.size()

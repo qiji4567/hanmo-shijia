@@ -6,6 +6,7 @@ static var scalps:Dictionary={}
 static var skins := {}
 static var hair_materials:Dictionary={}
 static var ears:Dictionary={}
+const LABOR_ROLES := ["农人","脚夫","渡工","饼师","磨工","陶工","木匠","更夫","巡吏"]
 static var hair_tie:TorusMesh
 static var bun_mesh:SphereMesh
 static var hair_pin:ArrayMesh
@@ -151,8 +152,18 @@ static func strands(grey:int,knot:bool,style:int,wisps:bool=false)->ShaderMateri
 		mat.set_shader_parameter("knot",knot)
 		mat.set_shader_parameter("wisps",wisps)
 		mat.set_shader_parameter("parting",[0.,.36,-.40,.22][style])
+		mat.set_shader_parameter("weather_wind",preload("res://atlas/wardrobe.gd").cloth_wind)
+		mat.set_shader_parameter("wetness",preload("res://atlas/wardrobe.gd").cloth_wet)
 		hair_materials[key]=mat
 	return hair_materials[key]
+
+static func set_wind(wind:Vector2)->void:
+	for mat:ShaderMaterial in hair_materials.values():
+		mat.set_shader_parameter("weather_wind",wind)
+
+static func set_wet(wet:float)->void:
+	for mat:ShaderMaterial in hair_materials.values():
+		mat.set_shader_parameter("wetness",clampf(wet,0.,1.))
 
 static func _curve(a:Vector3,b:Vector3,c:Vector3,t:float)->Vector3:
 	return a.lerp(b,t).lerp(b.lerp(c,t),t)
@@ -272,6 +283,68 @@ static func skin_material(index:int,skin:Color,tone:int,part:int)->ShaderMateria
 		skins[key]=mat
 	return skins[key]
 
+static func express(face:MeshInstance3D,person:Dictionary,talking:bool)->void:
+	if face==null: return
+	var voice:=int(person.get("voice",0))
+	var smile:=.12
+	var frown:=0.
+	var surprise:=0.
+	match voice:
+		0,7:
+			smile=.46
+		1:
+			smile=.05
+		3:
+			smile=.04
+			frown=.20
+		4:
+			smile=.18
+			surprise=.24
+		5:
+			smile=.30
+		6:
+			frown=.26
+			smile=.02
+		_:
+			smile=.20
+	if talking:
+		smile=minf(1.,smile+.20)
+		frown*=.35
+		surprise*=.4
+	face.set_instance_shader_parameter("smile",smile)
+	face.set_instance_shader_parameter("frown",frown)
+	face.set_instance_shader_parameter("surprise",surprise)
+	face.set_instance_shader_parameter("speech",1. if talking else 0.)
+
+static func body_metrics(person:Dictionary,role:String)->Dictionary:
+	var female:bool=int(person.variant)==1
+	var age:int=int(person.age)
+	var form:int=int(person.form)
+	var adult:=age>=18
+	var mass:float=[.92,1.00,1.12,.97,1.06][form]
+	var labor:bool=role in LABOR_ROLES
+	var growth:=clampf((age-1)/17.,0.,1.)
+	var shoulder:=mass*(.93 if female and adult else 1.07 if adult else 1.)*(1.06 if labor else 1.)
+	var hip:=mass*(1.09 if female and adult else .95 if adult else 1.)
+	var waist:=mass*(1.07 if form==2 else .94 if form==0 else 1.)*(1.03 if age>=60 else 1.)
+	var limb:=lerpf(.90,1.12,(mass-.92)/.20)*(1.08 if labor else 1.)
+	if age<18: limb*=lerpf(.70,1.,growth)
+	return {"mass":mass,"shoulder":shoulder,"hip":hip,"waist":waist,"limb":limb,"labor":labor}
+
+static func shape_figure(actor:Node3D,arms:Array,legs:Array,person:Dictionary,role:String)->void:
+	var metrics:=body_metrics(person,role)
+	actor.set_meta("body",metrics)
+	var attire:=actor.get_node_or_null("Attire") as Node3D
+	if attire:
+		attire.scale=Vector3(metrics.shoulder,1.,lerpf(metrics.waist,metrics.hip,.5))
+	for arm:Node3D in arms:
+		arm.scale.x=metrics.limb
+		arm.scale.z=metrics.limb
+	var female:bool=int(person.variant)==1 and int(person.age)>=18
+	for leg:Node3D in legs:
+		leg.scale.x=metrics.limb*(1.05 if female else 1.)
+		leg.scale.z=metrics.limb
+
 static func pin_mesh()->ArrayMesh:
 	if hair_pin: return hair_pin
 	var st:=SurfaceTool.new()
@@ -304,6 +377,8 @@ static func build(head:Node3D,person:Dictionary,skin:Color,ball:Mesh) -> void:
 	face.name="Face"
 	face.set_instance_shader_parameter("hair_style",float(style))
 	face.set_instance_shader_parameter("hair_grey",grey/6.)
+	face.set_instance_shader_parameter("speech",0.)
+	express(face,person,false)
 	Wardrobe.mesh_part(head,scalps[scalp_key],strands(grey,false,style)).name="Hair"
 	Wardrobe.mesh_part(head,flyaway_mesh(age_band,style,person.age>=15),strands(grey,false,style,true)).name="Flyaways"
 	for side:int in [-1,1]:

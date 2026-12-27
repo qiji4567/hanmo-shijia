@@ -131,7 +131,7 @@ NORMAL=terrain_bump(NORMAL,VERTEX,height);
 near_turf(floor_color,NORMAL,mat3(VIEW_MATRIX),uv,footprint,(1.-pack.x)*(1.-depressions),(1.-max(road,yard))*(1.-pressed.r)*(1.-bank),soil,meadow);
 floor_color=mix(floor_color*(1.-wet*.28),vec3(.09,.14,.15),depressions*.65);
 ALBEDO=mix(floor_color,snow_reflectance(pack.z),pack.x)+rain_rings(uv,rain_rate,TIME,footprint)*depressions*.20;
-ROUGHNESS=mix(mix(.95-wet*.22,.24,depressions),.90,pack.x);
-SPECULAR=mix(.13,.48,depressions*(1.-pack.x));
+ROUGHNESS=mix(mix(.94-wet*.28,.18,depressions),.90,pack.x);
+SPECULAR=mix(.14,.58,max(wet*.55,depressions)*(1.-pack.x));
 }
 

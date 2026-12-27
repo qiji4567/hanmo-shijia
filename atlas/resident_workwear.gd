@@ -10,6 +10,8 @@ static var hat_shape:ArrayMesh
 static var clerk_cap_shape:ArrayMesh
 static var straw:ShaderMaterial
 static var fabrics:Dictionary={}
+static var cloth_wind := Vector2(1.6, 0.35)
+static var cloth_wet := 0.
 static var dough_surface:ShaderMaterial
 static var dough_shape:ArrayMesh
 static var shoe_shape:ArrayMesh
@@ -238,8 +240,20 @@ static func fabric(tint:Color,flour:float)->ShaderMaterial:
 		mat.set_shader_parameter("linen",preload("res://atlas/surfaces/ramie.jpg"))
 		mat.set_shader_parameter("tint",tint)
 		mat.set_shader_parameter("flour",flour)
+		mat.set_shader_parameter("weather_wind",cloth_wind)
+		mat.set_shader_parameter("wetness",cloth_wet)
 		fabrics[key]=mat
 	return fabrics[key]
+
+static func set_wind(wind:Vector2)->void:
+	cloth_wind=wind
+	for mat:ShaderMaterial in fabrics.values():
+		mat.set_shader_parameter("weather_wind",wind)
+
+static func set_wet(wet:float)->void:
+	cloth_wet=clampf(wet,0.,1.)
+	for mat:ShaderMaterial in fabrics.values():
+		mat.set_shader_parameter("wetness",cloth_wet)
 
 static func apron_shape()->Mesh:
 	if apron: return apron

@@ -11,9 +11,11 @@ const CountryEcology = preload("res://atlas/country_ecology.gd")
 const CountryLand = preload("res://atlas/country_land.gd")
 const LEAF = ["#75a85a","#386941","#ba783d","#afbdad"]
 const Places = preload("res://atlas/settlement_catalog.gd")
+const Census = preload("res://atlas/census.gd")
 const Scenario = preload("res://framework/atlas_scenario.gd")
 const HanScenario = preload("res://atlas/han_scenario.gd")
 const MapCamera = preload("res://atlas/map_camera.gd")
+const GamePause = preload("res://atlas/game_pause.gd")
 
 @export var scenario: Scenario = HanScenario.new()
 @export_file("*.tscn") var campaign_scene: String
@@ -93,6 +95,7 @@ var nature_layer: CanvasLayer
 var nature_panel: NaturePanel
 var river_labels := Node3D.new()
 var title_font := SystemFont.new()
+var pause_overlay := GamePause.new()
 var district
 var country
 var country_hidden: Array[Node3D] = []
@@ -139,6 +142,11 @@ var arrival_index:=0
 var travel_ui:=CanvasLayer.new()
 var travel_status:=Label.new()
 var itinerary:=MeshInstance3D.new()
+var ride
+var ride_button:Button
+var short_ride:=false
+var short_ride_progress:=0.
+var short_ride_home:=-1
 var planet
 var planet_hidden:Array[Node3D]=[]
 var previous_camera:Camera3D
@@ -158,6 +166,8 @@ var last_foot:=Vector2.ZERO
 
 func _ready() -> void:
 	Preferences.initialize()
+	if scenario is HanScenario and "--legacy-atlas" in OS.get_cmdline_user_args():
+		scenario = HanScenario.new(true)
 	var problem := scenario.validation_error() if scenario != null else "未设置地图配置"
 	if not problem.is_empty():
 		push_error("地图配置无效：" + problem + "；已使用汉末地图")
@@ -168,6 +178,8 @@ func _ready() -> void:
 				report_indices.append(i)
 				break
 	title_font.font_names=PackedStringArray(["Microsoft YaHei","SimHei","PingFang SC","Hiragino Sans GB","Heiti SC","Noto Sans CJK SC"])
+	pause_overlay.font=title_font
+	add_child(pause_overlay)
 	add_child(map_surface)
 	map_surface.add_child(terrain)
 	map_surface.add_child(markers)
@@ -243,6 +255,14 @@ func _ready() -> void:
 				if scenario.cities[i][0]=="洛阳":
 					visit(i)
 					district.select_view(11)
+					district.set_clean_view(true)
+					break
+			break
+		if arg=="--luoyang-dusk" or arg=="--luoyang-rain-night":
+			for i in scenario.cities.size():
+				if scenario.cities[i][0]=="洛阳":
+					visit(i)
+					apply_cinematic_slice("dusk" if arg=="--luoyang-dusk" else "rain_night")
 					district.set_clean_view(true)
 					break
 			break
@@ -421,6 +441,7 @@ func hud() -> void:
 	add_child(notice_timer)
 	notice_timer.one_shot = true
 	notice_timer.timeout.connect(save_notice.hide)
+	ride_button=toolbar_button(trip_bar,"上马骑行",toggle_journey_ride)
 	for variant in ["normal","hover","pressed"]:
 		var chip=StyleBoxFlat.new()
 		chip.bg_color=Color("#294442") if variant=="normal" else Color("#425e54")
@@ -459,7 +480,7 @@ func hud() -> void:
 	road_button=toolbar_button(bar,"道路车马",toggle_roads)
 	toolbar_button(bar,"推演 8 小时",manual_advance)
 	bar.add_child(place_picker)
-	place_picker.add_item("全国视角")
+	place_picker.add_item("国家 · " + Census.realm_title(scenario.cities))
 	for city in scenario.cities: place_picker.add_item("%s · %s" % [Places.LABELS[city[3]], city[0]])
 	place_picker.item_selected.connect(jump)
 	town_button=toolbar_button(bar,"游历"+str(scenario.cities[0][0]),visit_selected)
@@ -1265,11 +1286,15 @@ func camera_update(weight:float=1.0) -> void:
 
 func _unhandled_input(event:InputEvent) -> void:
 	if occurrence_panel!=null and occurrence_panel.visible: return
-	if planet!=null or district!=null or country!=null or not trip.is_empty(): return
-	if atlas_chart.mode>0 and event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
-		atlas_chart.choose(0)
+	var overview := planet==null and district==null and country==null and trip.is_empty()
+	if GamePause.is_escape(event):
 		get_viewport().set_input_as_handled()
+		if overview and atlas_chart.mode>0:
+			atlas_chart.choose(0)
+		else:
+			pause_overlay.pause_game()
 		return
+	if not overview: return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index==MOUSE_BUTTON_LEFT and event.double_click:
 			if showing_habitats:
@@ -1649,13 +1674,13 @@ func record_footstep()->void:
 func _input(event:InputEvent)->void:
 	if not is_processing_unhandled_input(): return
 	if occurrence_panel!=null and occurrence_panel.visible:
-		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+		if GamePause.is_escape(event):
 			occurrence_panel.hide()
 			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_M,KEY_V]:
 		if get_viewport().gui_get_focus_owner() is LineEdit: return
-		if not trip.is_empty() or (district!=null and district.has_modal()): return
+		if ride!=null or not trip.is_empty() or (district!=null and district.has_modal()): return
 		get_viewport().set_input_as_handled()
 		if event.physical_keycode==KEY_V:
 			if planet!=null: planet.chart.toggle_sky()
@@ -1666,7 +1691,7 @@ func _input(event:InputEvent)->void:
 		else: open_planet()
 
 func open_planet(from_wheel:bool=false,location:Variant=null,altitude:float=0.)->void:
-	if planet!=null or not trip.is_empty() or not is_processing_unhandled_input(): return
+	if planet!=null or ride!=null or not trip.is_empty() or not is_processing_unhandled_input(): return
 	if district!=null and district.has_modal(): return
 	country_entry_pending=false
 	planet_entry_pending=false
@@ -1956,7 +1981,7 @@ func update_reports() -> void:
 		var range_limit:=55. if is_city else 9.
 		labels[i].visible=selected or view_distance<range_limit or scenario.cities[i][0] in scenario.overview_places
 		if not labels[i].visible: continue
-		var name_text:String="%s · %s" % [Places.LABELS[scenario.cities[i][3]], scenario.cities[i][0]] if selected else scenario.cities[i][0]
+		var name_text:String="%s · %s · %s" % [Places.LABELS[scenario.cities[i][3]], scenario.cities[i][0], Census.format_realm(Census.realm_km2(scenario.cities[i][3], scenario.cities[i][0]))] if selected else scenario.cities[i][0]
 		if analysis_layer.visible:
 			var p:=labels[i].position
 			name_text+=" · "+SKIES[climate.sample_at(p.x,p.z).kind]
@@ -1973,9 +1998,13 @@ func update_reports() -> void:
 		report_labels[i].text="%s %d°　" % [SKIES[w.kind],roundi(w.temp)]
 	town_button.text="游历"+str(scenario.cities[visit_destination()][0])
 	var local=climate.sample_at(focus.x,focus.z)
-	var place="地图中心"
-	if place_picker.selected>0: place=scenario.cities[place_picker.selected-1][0]
-	status.text="山河舆图　　%s · 地方时 %02d 时　／　%s　 %s　%d°C　 湿度 %d%%　 风速 %.1f m/s" % [Almanac.summary(calendar)+" · "+str(local.season_label),floori(Geography.local_hour(atmosphere_time+10.,Geography.longitude(focus.x))),place,SKIES[local.kind],roundi(local.temp),roundi(local.humidity*100.),local.wind.length()]
+	var place="国家 · " + Census.realm_title(scenario.cities)
+	var realm_text := Census.nation_caption("", Census.realm_title(scenario.cities))
+	if place_picker.selected>0:
+		var chosen:Array = scenario.cities[place_picker.selected-1]
+		place=chosen[0]
+		realm_text = "%s · %s　辖区 %s" % [Places.LABELS[chosen[3]], chosen[0], Census.format_realm(Census.realm_km2(chosen[3], chosen[0]))]
+	status.text="山河舆图　　%s · 地方时 %02d 时　／　%s　 %s　%d°C　 湿度 %d%%　 风速 %.1f m/s　｜　%s" % [Almanac.summary(calendar)+" · "+str(local.season_label),floori(Geography.local_hour(atmosphere_time+10.,Geography.longitude(focus.x))),place,SKIES[local.kind],roundi(local.temp),roundi(local.humidity*100.),local.wind.length(),realm_text]
 	if analysis_layer.visible:
 		status.text+="　　 蓝 · 降水　 白 · 积雪　 黄灰 · 雾"
 		if not active.is_empty(): status.text+="　 赭圈 · 灾区"
@@ -2026,7 +2055,7 @@ func observation_clock_rate() -> float:
 func _process(dt:float) -> void:
 	if occurrence_panel!=null and occurrence_panel.visible: return
 	if planet!=null: return
-	globe_shortcut.visible=trip.is_empty() and (district==null or (not district.clean_view and not district.has_modal()))
+	globe_shortcut.visible=trip.is_empty() and ride==null and (district==null or (not district.clean_view and not district.has_modal()))
 	record_footstep()
 	if not footprints.is_empty():
 		trail_refresh-=dt
@@ -2046,8 +2075,14 @@ func _process(dt:float) -> void:
 		tick_report_wait()
 		return
 	time+=dt
+	if ride!=null and short_ride:
+		progress_short_ride(dt)
+		if ride!=null: return
 	if not trip.is_empty():
 		progress_journey(dt)
+		if ride!=null:
+			present_ride(dt)
+			return
 		if district!=null: return
 	elif automatic:
 		advance_time(dt * observation_clock_rate())
@@ -2140,6 +2175,9 @@ func visit(index:int,receipt:String="")->void:
 	district.zoomed_out.connect(zoom_out_of_district)
 	district.crossed_boundary.connect(district_boundary)
 	district.depart_requested.connect(start_journey)
+	district.ride_requested.connect(start_ride_journey)
+	district.short_ride_requested.connect(start_short_ride)
+	district.slice_requested.connect(apply_cinematic_slice)
 	district.advance_requested.connect(manual_advance)
 	district.dusk_requested.connect(wait_until_dusk)
 	district.season_requested.connect(change_season)
@@ -2183,7 +2221,13 @@ func travel_day()->int:
 	return floori((atmosphere_time+10.)/24.)
 
 func start_journey(destination:String)->void:
-	if district==null or not trip.is_empty(): return
+	begin_journey(destination,false)
+
+func start_ride_journey(destination:String)->void:
+	begin_journey(destination,true)
+
+func begin_journey(destination:String,riding:bool)->void:
+	if district==null or not trip.is_empty() or ride!=null: return
 	if not roads.closure_note(district.town_name,destination).is_empty(): return
 	var quote:Dictionary=roads.quote(district.town_name,destination,district.road_kind,travel_day(),-1,atmosphere_time+10.)
 	if quote.is_empty(): return
@@ -2204,6 +2248,119 @@ func start_journey(destination:String)->void:
 	draw_itinerary(start,end)
 	camera_update()
 	show_travel_progress()
+	if riding: open_ride(false)
+
+func toggle_journey_ride()->void:
+	if short_ride:
+		finish_short_ride()
+		return
+	if trip.is_empty(): return
+	if ride==null: open_ride(false)
+	else: close_ride()
+
+func start_short_ride()->void:
+	if district==null or ride!=null or not trip.is_empty(): return
+	short_ride=true
+	short_ride_progress=0.
+	short_ride_home=district_index
+	var home:String=district.town_name
+	var toward:String=home
+	if roads.neighbors.has(home) and not roads.neighbors[home].is_empty():
+		toward=roads.neighbors[home][0]
+	return_to_map()
+	if country!=null: close_country(false)
+	atlas_ui.hide()
+	travel_ui.show()
+	travel_status.text="短途试骑　%s 驿道" % home
+	open_ride(true,home,toward)
+
+func open_ride(local_only:bool,from_place:String="",to_place:String="")->void:
+	if ride!=null: return
+	if from_place.is_empty():
+		from_place=trip.origin
+		to_place=trip.destination
+	ride=preload("res://atlas/post_ride.gd").new()
+	add_child(ride)
+	ride.build(from_place,to_place,title_font,local_only,relief,scenario)
+	for item in get_children():
+		if item is Node3D and item!=ride and item!=cam and item.visible:
+			hidden_during_visit.append(item)
+			item.hide()
+	atmosphere.environment=ride.atmosphere
+	if ride_button!=null:
+		ride_button.text="结束试骑" if local_only else "下马看图"
+		for button in ride_button.get_parent().get_children():
+			if button is Button and button!=ride_button: button.visible=not local_only
+	present_ride(0.)
+
+func close_ride()->void:
+	if ride==null: return
+	ride.queue_free()
+	ride=null
+	for item in hidden_during_visit:
+		if is_instance_valid(item): item.show()
+	hidden_during_visit.clear()
+	atmosphere.environment=env
+	cam.current=true
+	if ride_button!=null:
+		ride_button.text="上马骑行"
+		for button in ride_button.get_parent().get_children():
+			if button is Button: button.show()
+	if not trip.is_empty():
+		camera_update()
+		itinerary.show()
+
+func present_ride(dt:float)->void:
+	if ride==null: return
+	var city=scenario.cities[district_index]
+	var pos=relief.lonlat(city[1],city[2])
+	var w=climate.sample_at(pos.x,pos.z)
+	add_almanac(w,city[2],city[1])
+	var along:=0. if trip.is_empty() else roads.journey_fraction(trip,travelled+minf(travel_ticks,1.))
+	if short_ride: along=short_ride_progress
+	ride.set_progress(along)
+	ride.present(0. if travel_paused and not short_ride else dt,w,Geography.local_hour(atmosphere_time+10.,city[1]))
+
+func progress_short_ride(dt:float)->void:
+	short_ride_progress=minf(1.,short_ride_progress+dt*.12)
+	present_ride(dt)
+	if short_ride_progress>=1.:
+		finish_short_ride()
+
+func finish_short_ride()->void:
+	if not short_ride: return
+	short_ride=false
+	close_ride()
+	travel_ui.hide()
+	var home:=short_ride_home
+	short_ride_home=-1
+	if home>=0: visit(home)
+
+func apply_cinematic_slice(kind:String)->void:
+	if district==null: return
+	automatic=false
+	cycle_button.text="继续推演"
+	seek_slice_time(kind)
+	district.frame_cinematic_slice(kind)
+	var city=scenario.cities[district_index]
+	var pos=relief.lonlat(city[1],city[2])
+	var w=climate.sample_at(pos.x,pos.z)
+	add_almanac(w,city[2],city[1])
+	district.present(0,w,SEASONS[season],WorldWeather.caption(w),fposmod(atmosphere_time+10.,24.))
+
+func seek_slice_time(kind:String)->void:
+	var city=scenario.cities[district_index]
+	var pos=relief.lonlat(city[1],city[2])
+	for step in 24*40*4:
+		var w=climate.sample_at(pos.x,pos.z)
+		add_almanac(w,city[2],city[1])
+		var hour:=fposmod(atmosphere_time+10.,24.)
+		if kind=="dusk":
+			if hour>=16. and hour<=18.2 and w.sun_dir.y<.02 and w.sun_dir.y>-.12:
+				return
+		elif w.kind==2 and w.daylight<.12 and (hour>=19. or hour<=5.):
+			return
+		advance_time(.25)
 
 func journey_route() -> Dictionary:
 	for route in road_atlas.layout.routes:
@@ -2254,6 +2411,8 @@ func progress_journey(dt:float)->void:
 	focus.y=relief.elevation(focus.x,focus.z)
 	camera_update()
 	show_travel_progress()
+	if ride!=null:
+		ride.set_progress(progress)
 
 func finish_journey(arrived:bool)->void:
 	if trip.is_empty(): return
@@ -2262,6 +2421,7 @@ func finish_journey(arrived:bool)->void:
 	var note:=roads.receive(trip) if arrived else "已折返%s，已过 %d 小时，乡货未交割。" % [trip.origin,travelled]
 	trip={}
 	travel_paused = false
+	close_ride()
 	itinerary.hide()
 	travel_ui.hide()
 	jump(landing+1)

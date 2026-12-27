@@ -5,6 +5,7 @@ render_mode cull_disabled;
 #include "res://atlas/meadow_bend.gdshaderinc"
 uniform float blade_water;
 uniform float snow=0.;
+uniform float damp=0.;
 uniform float dormancy=0.;
 varying vec3 stem;
 void vertex(){
@@ -37,14 +38,17 @@ void fragment(){
 		blade*=1.22+distance_fade*(vein*.12+streaks);
 	}
 	blade=mix(mix(blade,vec3(.63,.67,.65),snow*.72),vec3(.54,.65,.64),beads*.65);
+	blade*=1.-.12*damp;
 	ALBEDO=OUTPUT_IS_SRGB ? blade : pow(blade,vec3(2.2));
 	EMISSION=ALBEDO*.035;
-	ROUGHNESS=mix(.96,.12,beads);
-	SPECULAR=mix(.1,.76,beads);
+	BACKLIGHT=ALBEDO*vec3(.28,.40,.16)*(1.-snow*.65);
+	ROUGHNESS=mix(mix(.94,.48,damp),.12,beads);
+	SPECULAR=mix(mix(.10,.32,damp),.76,beads);
 }
 
 void light(){
-	float transmission=.18+.53*abs(dot(NORMAL,LIGHT));
+	float incidence=dot(NORMAL,LIGHT);
+	vec3 transmission=vec3(.18+.53*abs(incidence))+BACKLIGHT*max(0.,-incidence);
 	DIFFUSE_LIGHT+=LIGHT_COLOR*ATTENUATION*transmission/PI;
 	if(ROUGHNESS<.95){
 		float shine=pow(max(0.,dot(NORMAL,normalize(LIGHT+VIEW))),26.);

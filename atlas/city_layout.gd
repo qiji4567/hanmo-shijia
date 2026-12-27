@@ -1,14 +1,18 @@
 extends RefCounted
 ## District geometry in metres. Vector2 is local (east, south). Bounds are the
 ## wall centreline for cities and the mapped settlement footprint for villages.
-## Luoyang's 9.5 km² enclosure is a gameplay reconstruction. The local survey
-## describes approximately 10 km² for the Eastern Han city (not its jurisdiction).
+## The walkable enclosure stays metre-scale so streets, gates and the 10 km
+## horizon remain playable. Registered jurisdiction lives in census.gd and
+## tops out at one million square kilometres for the nation, then steps down
+## through capital, province, commandery, county, town, township and village.
 ## https://oss.ly.gov.cn/luoyang_mengjinqu/ueditor/upload/file/20211215/1639556584535075421.pdf#page=146
 const Places = preload("res://atlas/settlement_catalog.gd")
-const WIDTH := [144., 182., 240., 320., 640., 960., 2500.]
-const DEPTH := [172., 192., 224., 260., 500., 800., 3800.]
-const EAST := [72., 91., 120., 160., 205., 220., 230.]
-const PITCH := [48., 48., 50., 54., 66., 76., 126.]
+# Rank footprints step down from Luoyang's 2500 x 3800 m enclosure.
+# Each lower rank keeps about three-fifths to two-thirds of the area above it.
+const WIDTH := [620., 860., 1120., 1420., 1760., 2140., 2500.]
+const DEPTH := [740., 1020., 1340., 1720., 2200., 2860., 3800.]
+const EAST := [230., 280., 340., 400., 460., 500., 230.]
+const PITCH := [54., 62., 70., 80., 92., 108., 126.]
 const CORE := Rect2(-72., -51., 144., 104.)
 # Normalised planning positions for the larger settlements, measured from their
 # northwest corner. Names below describe the game districts, not excavated toponyms.
@@ -36,14 +40,14 @@ static func footprint(rank:int) -> Rect2:
 	rank = clampi(rank, Places.Rank.VILLAGE, Places.Rank.CAPITAL)
 	return Rect2(EAST[rank] - WIDTH[rank], 45. - DEPTH[rank], WIDTH[rank], DEPTH[rank])
 
-static func make(rank: int) -> Dictionary:
+static func make(rank: int, fortified:bool=false) -> Dictionary:
 	rank = clampi(rank, Places.Rank.VILLAGE, Places.Rank.CAPITAL)
 	var bounds := footprint(rank)
 	var west := bounds.position.x
 	var north := bounds.position.y
 	var east := bounds.end.x
 	var latitude_road := 5.
-	var walled := rank >= Places.Rank.COUNTY
+	var walled := rank >= Places.Rank.COUNTY or fortified
 	var gates := {"south":Vector2(0,45), "north":Vector2(0,north), "west":Vector2(west,5), "east":Vector2(east,5)}
 	var layout := {
 		"bounds":bounds, "area_m2":bounds.get_area(), "walled":walled, "gates":gates,
@@ -244,10 +248,11 @@ static func route(layout:Dictionary, start:Vector2, finish:Vector2) -> PackedVec
 # playable settlement. Keep just the drawing geometry for repeated ranks.
 static var _maps: Dictionary = {}
 
-static func landmarks(rank:int) -> Dictionary:
-	if _maps.has(rank):
-		return _maps[rank]
-	var plan := make(rank)
+static func landmarks(rank:int, fortified:bool=false) -> Dictionary:
+	var key := rank * 2 + int(fortified)
+	if _maps.has(key):
+		return _maps[key]
+	var plan := make(rank, fortified)
 	var walls: Array[Dictionary] = []
 	var bounds:Rect2 = plan.bounds
 	if plan.walled:
@@ -259,6 +264,6 @@ static func landmarks(rank:int) -> Dictionary:
 			var end := Vector2(bounds.end.x,gate.y) if horizontal else Vector2(gate.x,bounds.end.y)
 			walls.append({"a":start,"b":gate-axis*4.5})
 			walls.append({"a":gate+axis*4.5,"b":end})
-	_maps[rank] = {"bounds":bounds,"walls":walls,"gates":plan.gates,"roads":plan.roads,
+	_maps[key] = {"bounds":bounds,"walls":walls,"gates":plan.gates,"roads":plan.roads,
 		"lots":plan.lots,"sites":plan.sites,"walled":plan.walled}
-	return _maps[rank]
+	return _maps[key]

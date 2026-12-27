@@ -32,13 +32,17 @@ void fragment(){
 		ALBEDO=texel.rgb*mix(.53,1.08,COLOR.r)*(.84+.34*fresh)*crown_light*spray.y;
 	}
 	ALBEDO=mix(ALBEDO*(1.-.15*damp),vec3(.70,.76,.79),snow*.88*crown_light*smoothstep(.04,.27,green));
-	EMISSION=ALBEDO*.09;
+	EMISSION=ALBEDO*.04;
 	ALPHA=spray.x;
 	ALPHA_SCISSOR_THRESHOLD=.40;
-	ROUGHNESS=.92;
-	SPECULAR=.17;
+	BACKLIGHT=ALBEDO*vec3(.42,.55,.22)*(1.-snow*.7);
+	ROUGHNESS=mix(.90,.42,damp);
+	SPECULAR=mix(.16,.38,damp);
 }
 void light(){
-	float translucent=.15+.68*abs(dot(NORMAL,LIGHT));
+	float incidence=dot(NORMAL,LIGHT);
+	vec3 translucent=vec3(.15+.68*abs(incidence))+BACKLIGHT*max(0.,-incidence);
 	DIFFUSE_LIGHT+=LIGHT_COLOR*ATTENUATION*translucent/PI;
+	float shine=pow(max(0.,dot(NORMAL,normalize(LIGHT+VIEW))),mix(42.,8.,ROUGHNESS));
+	SPECULAR_LIGHT+=LIGHT_COLOR*ATTENUATION*shine*(1.-ROUGHNESS)*.2;
 }

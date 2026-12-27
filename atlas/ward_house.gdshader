@@ -38,6 +38,18 @@ void fragment(){
 		float eave=smoothstep(2.55,3.04,local_pos.y);
 		paint=mix(paint,earth,.35)*(1.-.25*footing-.14*eave);
 		height=.021*plaster;
+	}else if(COLOR.a<.88){
+		vec2 slope=abs(local_normal.x)>abs(local_normal.z)?local_pos.zy:local_pos.xy;
+		float fibre=sin(slope.x*42.+address.x*6.);
+		float course=fract(slope.y*3.4);
+		float lap=1.-smoothstep(.0,.16,course);
+		float fade=1.-smoothstep(.1,.65,max(fwidth(slope.x*42.),fwidth(slope.y*3.4)));
+		paint*=1.+fade*(fibre*.14-lap*.16);
+		paint*=1.-.15*surface_wet;
+		float snow=surface_snow*smoothstep(.35,.82,local_normal.y);
+		paint=mix(paint,vec3(.78,.84,.91),snow);
+		height=fade*(fibre*.007-lap*.011);
+		roughness=mix(.94-.16*surface_wet,.90,snow);
 	}else{
 		vec2 wood_uv=vec2(local_pos.y,local_pos.x+local_pos.z)*vec2(.33,.47)+address;
 		float grain=dot(texture(timber_grain,wood_uv).rgb,vec3(.29,.55,.16));

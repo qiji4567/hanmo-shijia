@@ -216,6 +216,8 @@ func _town_selection(atlas, data: Dictionary) -> int:
 				return INVALID_TOWN_VIEW
 			return WATERFALL_VIEW if has_stream else SANDBAR_VIEW
 		if selection >= 9: selection += 3
+	if data.version >= 7 and selection in [preload("res://atlas/district.gd").DUSK_VIEW, preload("res://atlas/district.gd").RAIN_NIGHT_VIEW]:
+		return selection
 	if selection == preload("res://atlas/district.gd").HAWK_VIEW and (place == "柳溪村" or atlas.scenario is HanScenario):
 		return selection
 	if selection == preload("res://atlas/district.gd").YARD_VIEW and place == "柳溪村":
@@ -457,6 +459,9 @@ func restore(data: Dictionary) -> bool:
 		atlas.return_to_map()
 	if atlas.country != null:
 		atlas.close_country()
+	atlas.close_ride()
+	atlas.short_ride = false
+	atlas.short_ride_home = -1
 	atlas.trip = {}
 	atlas.itinerary.hide()
 	atlas.travel_ui.hide()

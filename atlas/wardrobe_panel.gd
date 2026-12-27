@@ -16,7 +16,9 @@ var close_view := false
 var turntable := Node3D.new()
 var preview:Node3D
 var preview_arms := []
+var preview_legs := []
 var current := 1
+var cloth_time := 0.
 
 func setup(bar:Container, residents, font:Font) -> void:
 	townsfolk=residents
@@ -196,6 +198,11 @@ func open() -> void:
 	popup_centered()
 	stage.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 
+func _process(dt:float) -> void:
+	if not visible or preview==null: return
+	cloth_time+=dt
+	Wardrobe.drive_cloth(preview,preview_arms,.35+.25*sin(cloth_time*1.7),cloth_time,.12,preview_legs)
+
 func rotate_view(event:InputEvent) -> void:
 	if event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_LEFT:
 		turntable.rotate_y(event.relative.x*.012)
@@ -209,6 +216,7 @@ func select_resident(i:int) -> void:
 	var figure:Dictionary=townsfolk.make_resident(i,role,current)
 	preview=figure.actor
 	preview_arms=figure.arms
+	preview_legs=figure.legs
 	turntable.add_child(preview)
 	turntable.rotation.y=.13
 	frame_figure()

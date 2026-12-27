@@ -7,6 +7,8 @@ const Market = preload("res://atlas/market_stories.gd")
 const Poultry = preload("res://atlas/village_poultry.gd")
 const HAWK_VIEW := 14
 const YARD_VIEW := 15
+const DUSK_VIEW := 16
+const RAIN_NIGHT_VIEW := 17
 const MEADOW_EDGE := Vector3(-17.30,1.,64.25)
 
 signal observation_requested(subject: Dictionary)
@@ -16,6 +18,9 @@ signal zoomed_out
 signal crossed_boundary(offset:Vector2,walking:bool)
 signal relocated
 signal depart_requested(destination:String)
+signal ride_requested(destination:String)
+signal short_ride_requested
+signal slice_requested(kind:String)
 signal advance_requested
 signal season_requested
 signal term_requested(index:int)
@@ -34,19 +39,33 @@ var slide_site := Vector2.INF
 const Places = preload("res://atlas/settlement_catalog.gd")
 const CityLayout = preload("res://atlas/city_layout.gd")
 const MapCamera = preload("res://atlas/map_camera.gd")
+const WalkerBody = preload("res://atlas/walker_body.gd")
+const MeshLod = preload("res://atlas/mesh_lod.gd")
+const SliceDetail = preload("res://atlas/slice_detail.gd")
+const StreetAudio = preload("res://atlas/street_audio.gd")
+const Census = preload("res://atlas/census.gd")
+const CrowdField = preload("res://atlas/crowd_field.gd")
 const EYE_HEIGHT = MapCamera.EYE_HEIGHT
 const WALK_SPEED = 1.45
+const FOLLOW_DISTANCE = 3.55
 var land=preload("res://atlas/district_land.gd").new()
 var nature=preload("res://atlas/local_nature.gd").new()
 var poultry: Poultry
 var camera:=Camera3D.new()
 var walker:=CharacterBody3D.new()
 var households = preload("res://atlas/district_households.gd").new()
+var walker_body:Node3D
+var third_person:=false
+var person_button:Button
 var townsfolk=preload("res://atlas/townsfolk.gd").new()
 var lamp:=DirectionalLight3D.new()
 var oil_lamps=preload("res://atlas/oil_lamps.gd").new()
 var atmosphere:=Environment.new()
 var effects = preload("res://atlas/ground_weather.gd").new()
+var street_audio:Node
+var slice_detail:Node3D
+var crowd_field:Node3D
+var lod_close:=false
 var flight_weather = preload("res://atlas/flight_weather.gd").new()
 var weather_origin := Vector2.ZERO
 var rain:CPUParticles3D = effects.rain
@@ -153,7 +172,7 @@ func build(name_value:String,seed_value:int,altitude:float,font:Font,rank:int=-1
 	field_seed=seed_value
 	town_name=name_value
 	town_rank=Places.tier(name_value) if rank < 0 else rank
-	city_layout=CityLayout.make(town_rank)
+	city_layout=CityLayout.make(town_rank, Places.fortified(town_name))
 	add_child(land)
 	land.build(seed_value, altitude, city_layout, name_value)
 	walk_bounds=Rect2(-land.LIMIT,-land.LIMIT,2.*land.LIMIT,2.*land.LIMIT).merge(city_layout.bounds.grow(160.))
@@ -170,6 +189,9 @@ func build(name_value:String,seed_value:int,altitude:float,font:Font,rank:int=-1
 	add_child(traces)
 	var architecture = preload("res://atlas/city_architecture.gd").new()
 	architecture.build(self,seed_value,town_name,land,town_rank,city_layout)
+	slice_detail=SliceDetail.new()
+	add_child(slice_detail)
+	slice_detail.build(city_layout,land,town_name,town_rank)
 	effects.roofs=land.weather_roofs
 	preload("res://atlas/shop_cabinets.gd").furnish(self,land,city_layout.sites)
 	preload("res://atlas/shop_joinery.gd").new().furnish(self,land,city_layout.sites)
@@ -182,6 +204,9 @@ func build(name_value:String,seed_value:int,altitude:float,font:Font,rank:int=-1
 	if registry != null: farmsteads.build(self,registry,font)
 	add_child(townsfolk)
 	townsfolk.build(town_name,land,town_rank,seed_value,city_layout)
+	crowd_field=CrowdField.new()
+	add_child(crowd_field)
+	crowd_field.build(city_layout,land,town_rank,seed_value)
 	add_child(oil_lamps)
 	oil_lamps.build(city_layout,land)
 	add_child(households)
@@ -224,17 +249,17 @@ func build(name_value:String,seed_value:int,altitude:float,font:Font,rank:int=-1
 	lamp.directional_shadow_split_2=.20
 	lamp.directional_shadow_split_3=.49
 	lamp.directional_shadow_blend_splits=true
-	lamp.shadow_bias=.026
-	lamp.shadow_normal_bias=.82
+	lamp.shadow_bias=.018
+	lamp.shadow_normal_bias=.64
 	Almanac.install_sky(atmosphere,true)
 	atmosphere.sky.sky_material.set_shader_parameter("layered_clouds",true)
 	if RenderingServer.get_current_rendering_method()=="forward_plus":
-		lamp.light_angular_distance=.52
-		atmosphere.ssao_radius=1.04
-		atmosphere.ssao_intensity=1.92
-		atmosphere.ssao_detail=.73
-		atmosphere.ssao_light_affect=.16
-		atmosphere.tonemap_exposure=1.05
+		lamp.light_angular_distance=.53
+		atmosphere.ssao_radius=1.08
+		atmosphere.ssao_intensity=2.05
+		atmosphere.ssao_detail=.78
+		atmosphere.ssao_light_affect=.18
+		atmosphere.tonemap_exposure=1.02
 	# Diffuse sky gives walkways, roof undersides and sun-facing walls different fill.
 	# Keep a diffuse bounce term indoors and a sky reflection for rain-polished earth.
 	atmosphere.ambient_light_source=Environment.AMBIENT_SOURCE_SKY
@@ -262,8 +287,14 @@ func build(name_value:String,seed_value:int,altitude:float,font:Font,rank:int=-1
 	collision.shape=body_shape
 	collision.position.y=.84
 	walker.add_child(collision)
+	walker_body=WalkerBody.new()
+	walker.add_child(walker_body)
+	walker_body.build()
+	walker_body.hide()
 	effects.rng.seed = seed_value+509
 	add_child(effects)
+	street_audio=StreetAudio.new()
+	add_child(street_audio)
 	add_child(flight_weather)
 	build_ui(font)
 	add_child(street_marker)
@@ -426,6 +457,8 @@ func build_ui(font:Font)->void:
 	places.append("河湾沙滩")
 	if land.watershed.has_stream: places.append("山溪瀑布")
 	for title in places: viewpoint.add_item(title)
+	viewpoint.add_item("南门黄昏" if not rural else "村口黄昏",DUSK_VIEW)
+	viewpoint.add_item("雨夜市集" if town_rank>Places.Rank.VILLAGE else "雨夜村集",RAIN_NIGHT_VIEW)
 	viewpoint.item_selected.connect(func(index: int): select_view(viewpoint.get_item_id(index)))
 	var directory:=Button.new()
 	directory.text="坊市与百业"
@@ -461,6 +494,10 @@ func build_ui(font:Font)->void:
 		if info[0]=="返回全国": return_button=button
 		button.pressed.connect(info[1])
 		bar.add_child(button)
+	person_button=Button.new()
+	person_button.text="第三人称"
+	person_button.pressed.connect(toggle_third_person)
+	bar.add_child(person_button)
 	if households.village_world != null:
 		var roster := Button.new()
 		roster.text = "村民名册"
@@ -513,6 +550,14 @@ func build_ui(font:Font)->void:
 	depart.text="启程"
 	route_bar.add_child(depart)
 	depart.pressed.connect(func(): depart_requested.emit(destination_picker.get_item_text(destination_picker.selected)))
+	var ride:=Button.new()
+	ride.text="骑乘启程"
+	ride.pressed.connect(func(): ride_requested.emit(destination_picker.get_item_text(destination_picker.selected)))
+	route_bar.add_child(ride)
+	var trial:=Button.new()
+	trial.text="短途试骑"
+	trial.pressed.connect(func(): short_ride_requested.emit())
+	route_bar.add_child(trial)
 	road_panel.add_child(quote_label)
 	traffic_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	road_panel.add_child(traffic_label)
@@ -658,6 +703,7 @@ func observe_resident(index:int)->void:
 	if p.is_empty():return
 	watched=index
 	on_foot=false
+	if walker_body!=null: walker_body.hide()
 	clear_zoom_requests()
 	sky_watch=false
 	target=p.position+Vector3.UP*1.1
@@ -743,14 +789,31 @@ func select_view(i:int)->void:
 	frame_pack_zoom = watching_pack
 	viewpoint.select(viewpoint.get_item_index(i))
 	on_foot=false
+	if walker_body!=null: walker_body.hide()
 	camera_blend=0.
 	clear_zoom_requests()
 	match i:
 		0:
-			target=Vector3(0,5.4,41)
-			radius=39.
-			heading=-.22
-			elevation=.185
+			if city_layout.walled and town_rank>=Places.Rank.PROVINCE:
+				target=Vector3(0,6.6,47)
+				radius=44.
+				heading=0.
+				elevation=.09
+			elif city_layout.walled and town_rank>=Places.Rank.COUNTY:
+				target=Vector3(0,4.9,46.)
+				radius=29.
+				heading=0.
+				elevation=.08
+			elif city_layout.walled:
+				target=Vector3(0,4.15,45.)
+				radius=30.
+				heading=0.
+				elevation=.10
+			else:
+				target=Vector3(0,3.55,40.1)
+				radius=24.
+				heading=0.
+				elevation=.09
 		1:
 			if merchant == null:
 				frame_storefront(city_layout.sites[0])
@@ -761,10 +824,21 @@ func select_view(i:int)->void:
 				heading=1.35
 				elevation=.18
 		2:
-			target=Vector3(0,4,-34)
-			radius=28.
-			heading=.38
-			elevation=.26
+			if town_rank>=Places.Rank.CAPITAL:
+				target=Vector3(0,6.4,-27.5)
+				radius=27.
+				heading=0.
+				elevation=.10
+			elif town_rank>=Places.Rank.COUNTY:
+				target=Vector3(0,5.8,-29.0)
+				radius=20.
+				heading=0.
+				elevation=.24
+			else:
+				target=Vector3(0,4.4,-26.)
+				radius=28.
+				heading=0.
+				elevation=.09
 		3:
 			target=Vector3(land.river_x(-65),0,-65)
 			radius=95.
@@ -833,6 +907,59 @@ func select_view(i:int)->void:
 			radius = 7.5
 			heading = .82
 			elevation = .30
+		DUSK_VIEW:
+			frame_dusk_gate()
+			slice_requested.emit("dusk")
+			return
+		RAIN_NIGHT_VIEW:
+			frame_storefront(city_layout.sites[0])
+			refresh_camera()
+			slice_requested.emit("rain_night")
+			return
+	refresh_camera()
+
+func frame_south_gate()->void:
+	target=Vector3(0,6.6,47)
+	radius=44.
+	heading=0.
+	elevation=.09
+	refresh_camera()
+
+func frame_dusk_gate()->void:
+	if city_layout.walled and town_rank>=Places.Rank.PROVINCE:
+		frame_street_subject(Vector2(0.2,46.8),2.6,Vector2(-1.8,33.2),1.78)
+	elif city_layout.walled and town_rank>=Places.Rank.COUNTY:
+		frame_street_subject(Vector2(0.2,46.2),2.5,Vector2(-1.7,34.0),1.74)
+	elif city_layout.walled:
+		frame_street_subject(Vector2(0.2,45.),2.5,Vector2(-1.7,32.4),1.74)
+	else:
+		frame_street_subject(Vector2(0.2,40.1),2.4,Vector2(-1.6,28.6),1.72)
+	refresh_camera()
+
+func frame_cinematic_slice(kind:String)->void:
+	clear_activity()
+	stop_following()
+	chart.set_mode(0)
+	sky_watch=false
+	on_foot=false
+	camera_blend=0.
+	clear_zoom_requests()
+	if kind=="dusk":
+		selection=DUSK_VIEW
+		viewpoint.select(viewpoint.get_item_index(selection))
+		frame_dusk_gate()
+	else:
+		selection=RAIN_NIGHT_VIEW
+		viewpoint.select(viewpoint.get_item_index(selection))
+		frame_storefront(city_layout.sites[0])
+		refresh_camera()
+
+func toggle_third_person()->void:
+	third_person=not third_person
+	if person_button!=null:
+		person_button.text="第一人称" if third_person else "第三人称"
+	if walker_body!=null:
+		walker_body.visible=third_person and on_foot
 	refresh_camera()
 
 func bakery()->Dictionary:
@@ -888,6 +1015,10 @@ func street()->void:
 		7: starting=Vector3(-36,0,93)
 		8: starting=Vector3(-14,0,62)
 		9: starting=Vector3(8.3,0,2.8)
+		DUSK_VIEW: starting=Vector3(0,0,54)
+		RAIN_NIGHT_VIEW:
+			visit_frontage(city_layout.sites[0])
+			return
 		12:
 			var p:Vector2=land.watershed.sand_point()
 			starting=Vector3(p.x,0.,p.y)
@@ -917,6 +1048,7 @@ func start_walk(point:Vector3)->void:
 	view_inspection_height=EYE_HEIGHT
 	camera_blend=0.
 	clear_zoom_requests()
+	if walker_body!=null: walker_body.visible=third_person
 	refresh_camera()
 
 func walk_at_focus(keep_focus:bool=false)->bool:
@@ -948,6 +1080,7 @@ func overview()->void:
 		elevation=.54
 		radius=65.
 		on_foot=false
+		if walker_body!=null: walker_body.hide()
 		refresh_camera()
 	else: select_view(4)
 
@@ -957,6 +1090,16 @@ func under_water(x:float,z:float,height:float)->bool:
 	var width:float=42.*(1.-land.regional_weight(Vector2(axis,z)))
 	return height< -1. and absf(x-axis)<width
 
+func follow_camera_position(pivot:Vector3,desired:Vector3)->Vector3:
+	if not is_inside_tree(): return desired
+	var query:=PhysicsRayQueryParameters3D.create(pivot,desired)
+	query.collision_mask=1
+	query.exclude=[walker.get_rid()]
+	var hit:=get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty(): return desired
+	var pulled:Vector3=hit.position+(pivot-desired).normalized()*.22
+	return pulled
+
 func walk_height(x:float,z:float)->float:
 	var bed:float=land.height_at(x,z)
 	if absf(z+65.)<2.65 and absf(x-land.river_x(-65.))<39.:
@@ -964,15 +1107,28 @@ func walk_height(x:float,z:float)->float:
 	return bed
 
 func refresh_camera(weight:float=1.)->void:
+	if not on_foot and walker_body!=null: walker_body.hide()
 	camera.near=.09
 	if on_foot:
 		var ground_height:=walker.position.y
 		if view_inspection_height<EYE_HEIGHT:
 			ground_height=land.street_height_at(walker.position.x,walker.position.z)
 			camera.near=clampf(view_inspection_height*.12,.001,.09)
-		camera.position=Vector3(walker.position.x,ground_height+view_inspection_height,walker.position.z)
-		var tilt:=MapCamera.inspection_pitch(view_inspection_height,elevation)
-		camera.look_at(camera.global_position+MapCamera.aim_direction(heading,tilt))
+		if third_person and view_inspection_height>=EYE_HEIGHT:
+			var back:=Vector3(sin(heading),0,cos(heading))
+			var pivot:=Vector3(walker.position.x,ground_height+1.38,walker.position.z)
+			var desired:=Vector3(walker.position.x,ground_height,walker.position.z)+Vector3.UP*(1.52+elevation*.85)+back*FOLLOW_DISTANCE
+			camera.position=follow_camera_position(pivot,desired)
+			camera.position.y=maxf(camera.position.y,walk_height(camera.position.x,camera.position.z)+.42)
+			camera.look_at(Vector3(walker.position.x,ground_height+1.22,walker.position.z))
+			if walker_body!=null:
+				walker_body.show()
+				walker_body.present(walker.velocity.length()>.05,0.016,heading,walker.velocity.length()>2.4)
+		else:
+			if walker_body!=null: walker_body.hide()
+			camera.position=Vector3(walker.position.x,ground_height+view_inspection_height,walker.position.z)
+			var tilt:=MapCamera.inspection_pitch(view_inspection_height,elevation)
+			camera.look_at(camera.global_position+MapCamera.aim_direction(heading,tilt))
 		if view_inspection_height<EYE_HEIGHT:
 			map_scale.measure(camera,Vector3(walker.position.x,ground_height,walker.position.z),Vector2.ONE)
 	else:
@@ -1011,8 +1167,8 @@ func refresh_camera(weight:float=1.)->void:
 	chart.aim_camera()
 	map_scale.visible=chart.mode==0 and (not on_foot or inspection_height<EYE_HEIGHT)
 	instructions.text=("滚轮近看地表 · WASD 移动 · 右键转向" if on_foot and inspection_height<EYE_HEIGHT else (
-		"WASD 行走 · Shift 跑动 · 滚轮向前近看、向后升空 · 右键环视" if on_foot else
-		"滚轮缩放 · 左键平移 · 右键环视 · WASD 移动"))+" · F10 隐藏界面 · Esc 返回"
+		("WASD 行走 · Shift 跑动 · 第三人称跟随 · 右键环视 · T 切换镜头" if third_person else "WASD 行走 · Shift 跑动 · 滚轮向前近看、向后升空 · 右键环视 · T 第三人称") if on_foot else
+		"滚轮缩放 · 左键平移 · 右键环视 · WASD 移动"))+" · F8/F10 隐藏界面 · Esc 暂停"
 	instructions.text = instructions.text.replace("WASD",Preferences.movement_hint()).replace("Shift",Preferences.key_name("run"))
 	instructions.text += " · 近处可点鸟兽"
 	if households.village_world != null: instructions.text += "或村民"
@@ -1050,6 +1206,7 @@ func zoom(inward:bool)->void:
 		elevation=flight_elevation
 		radius=5.
 		on_foot=false
+		if walker_body!=null: walker_body.hide()
 		refresh_camera()
 		return
 	if walking_pending:
@@ -1449,11 +1606,15 @@ func translate_target(delta:Vector3)->void:
 
 func _unhandled_input(event:InputEvent)->void:
 	if not is_visible_in_tree(): return
-	if city_book.visible and event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+	if city_book.visible and event is InputEventKey and event.keycode==KEY_ESCAPE and event.pressed and not event.echo:
 		city_book.hide()
 		get_viewport().set_input_as_handled()
 		return
 	if has_modal(): return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_T and on_foot:
+		toggle_third_person()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_F10 or event.keycode==KEY_F8):
 		set_clean_view(not clean_view)
 		get_viewport().set_input_as_handled()
@@ -1482,18 +1643,16 @@ func _unhandled_input(event:InputEvent)->void:
 						inspect_observation(subject)
 			click_origin = Vector2.INF
 		return
-	if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
-		get_viewport().set_input_as_handled()
+	if event is InputEventKey and event.keycode==KEY_ESCAPE and event.pressed and not event.echo:
 		if chart.mode>0:
 			chart.choose(0)
-			return
-		if clean_view:
+		elif clean_view:
 			set_clean_view(false)
-			return
-		if not following_name.is_empty():
+		elif not following_name.is_empty():
 			stop_following()
+		else:
 			return
-		leave()
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseMotion:
 		if event.button_mask&MOUSE_BUTTON_MASK_RIGHT:
@@ -1683,10 +1842,15 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	var altitude:=view_inspection_height if on_foot else maxf(0.,camera.position.y-walk_height(camera.position.x,camera.position.z))
 	effects.drop_material.set_shader_parameter("aggregate",weather.get("snow_aggregate",0.))
 	effects.present(dt,weather,camera,altitude)
+	townsfolk.set_wind(effects.wind)
+	townsfolk.set_wet(clampf(float(weather.get("wetness", weather.get("precip", 0.))), 0., 1.))
 	flight_weather.set_column(dt,weather,0.)
 	flight_weather.present(dt,camera,altitude,weather_origin,Vector2.ZERO,heavens,effects.wind,effects.flash)
 	nature.set_wind(effects.wind)
 	Almanac.illuminate(atmosphere,lamp,heavens,weather.cloud,effects.flash,effects.bolt_azimuth)
+	if heavens.daylight<.42:
+		atmosphere.ambient_light_energy=maxf(atmosphere.ambient_light_energy,.22)
+		lamp.light_energy=maxf(lamp.light_energy,.28)
 	# Human-scale cascades keep feet and posts anchored. Increase coverage for roof views.
 	lamp.directional_shadow_max_distance=48. if not tracked_animal.is_empty() else (145. if on_foot else clampf(140.+view_radius*.94,160.,1250.))
 	lamp.shadow_opacity=1.-.59*smoothstep(.48,.98,weather.cloud)
@@ -1706,12 +1870,25 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	atmosphere.adjustment_enabled=true
 	atmosphere.adjustment_saturation=1.03-weather.cloud*.09
 	atmosphere.adjustment_contrast=1.07
+	Almanac.present_air(atmosphere,weather,heavens.daylight,on_foot or radius<120.,altitude)
+	MeshLod.present(self,on_foot or radius<180.,camera)
+	lod_close=bool(get_meta("lod_close",false))
+	if walker_body!=null and third_person and on_foot:
+		walker_body.present(walker.velocity.length()>.05,dt,heading,walker.velocity.length()>2.4)
+		var walker_band:int=MeshLod.choose_band(camera.global_position.distance_to(walker_body.global_position),0)
+		walker_body.set_lod(walker_band)
+	if street_audio!=null:
+		var walking:=on_foot and walker.velocity.length()>.05
+		var market_near:=local_point().distance_to(Vector2(-82.,0.))<48. or selection in [1,RAIN_NIGHT_VIEW]
+		street_audio.present(dt,walking,walker.velocity.length()>2.4,false,market_near,hour>=19. or hour<6.,1. if on_foot or radius<80. else .35)
 	var mode=("地面步行" if inspection_height>=EYE_HEIGHT else "视高 "+MapCamera.altitude_text(view_inspection_height)) if on_foot else "%d 米视距" % roundi(radius)
 	var time_label := "%02d:%02d" % [floori(hour),floori(fposmod(hour,1.)*60.)]
 	var local_season := preload("res://atlas/seasonal_climate.gd").calendar_caption(season_name,weather)
 	caption.text="%s · %s　　%s · %s · %s　%d°C　｜　%s" % [Places.LABELS[town_rank],town_name,weather.get("term_caption",season_name)+" · "+local_season,"地方时 "+time_label,weather_name,roundi(weather.temp),mode]
 	caption.text += "　·　"+WorldWeather.wind_caption(effects.wind.length())
 	if on_foot or radius<120.:caption.text+="　·　"+neighborhood(local_point())
+	caption.text+="　·　"+Census.caption(town_rank,hour,town_name)
+	if crowd_field!=null: crowd_field.present(hour,camera,elapsed,effects.wind,clampf(float(weather.get("wetness", weather.get("precip", 0.))),0.,1.))
 	if selection == HAWK_VIEW and tracked_animal.is_empty(): caption.text += "　" + nature.wildlife.avian_brief()
 	if selection == YARD_VIEW and tracked_animal.is_empty(): caption.text += "　" + poultry.brief()
 	if watching_pack:
@@ -1737,8 +1914,3 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 			caption.text += "　摊主当值" if staffed else "　摊位无人当值"
 		else:
 			caption.text += "　开市" if townsfolk.on_shift("摊主",hour) else "　收市"
-
-
-
-
-

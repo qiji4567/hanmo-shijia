@@ -34,6 +34,6 @@ func run():
 		print("Checked ",row[0]," ",market.street_title," ",market.climate)
 		market.free()
 		await process_frame
-	assert(locations.size()==30 and levels.size()==7)
-	print("PASS all 30 location streets at 7 settlement levels")
+	assert(locations.size()==Places.CITIES.size() and levels.size()==7)
+	print("PASS all ",locations.size()," location streets at 7 settlement levels")
 	quit()

@@ -28,6 +28,8 @@ static var trousers: ArrayMesh
 static var cloth_materials:Dictionary={}
 static var binding_materials:Dictionary={}
 static var sleeve_skin:Skin
+static var cloth_wind := Vector2(1.6, 0.35)
+static var cloth_wet := 0.
 const ELBOW_Y := -.247
 const STITCH_LENGTH := .007
 
@@ -280,6 +282,7 @@ static func mesh_part(parent:Node3D, mesh:Mesh, mat:Material, pos:=Vector3.ZERO,
 	part.material_override = mat
 	part.position = pos
 	part.scale = stretch
+	part.extra_cull_margin = .16
 	parent.add_child(part)
 	return part
 
@@ -302,6 +305,8 @@ static func dyed_cloth(dye:int,pattern:int,tinted_shirt:bool=false,silk:bool=fal
 	cloth.set_shader_parameter("silk",silk)
 	cloth.set_shader_parameter("drapery",preload("res://atlas/surfaces/robe_drapery.jpg"))
 	cloth.set_shader_parameter("flax",preload("res://atlas/surfaces/ramie.jpg"))
+	cloth.set_shader_parameter("weather_wind",cloth_wind)
+	cloth.set_shader_parameter("wetness",cloth_wet)
 	cloth_materials[key]=cloth
 	return cloth
 
@@ -313,6 +318,8 @@ static func woven_binding(color:Color) -> ShaderMaterial:
 	cloth.set_shader_parameter("thread",color.lightened(.30) if color.get_luminance()<.42 else color.darkened(.32))
 	cloth.set_shader_parameter("binding",true)
 	cloth.set_shader_parameter("flax",preload("res://atlas/surfaces/ramie.jpg"))
+	cloth.set_shader_parameter("weather_wind",cloth_wind)
+	cloth.set_shader_parameter("wetness",cloth_wet)
 	binding_materials[color]=cloth
 	return cloth
 
@@ -336,6 +343,57 @@ static func sleeve_mount(arm:Node3D,elbow:Node3D,mesh:Mesh,material:Material) ->
 	sleeve.skeleton=NodePath("..")
 	sleeve.extra_cull_margin=.26
 	return rig
+
+static func cloth_amp(speed:float,loose:float=1.) -> float:
+	return loose*(.012+minf(speed,14.)*.0072)
+
+static func set_wind(wind:Vector2) -> void:
+	cloth_wind=wind
+	for mat:ShaderMaterial in cloth_materials.values():
+		mat.set_shader_parameter("weather_wind",wind)
+	for mat:ShaderMaterial in binding_materials.values():
+		mat.set_shader_parameter("weather_wind",wind)
+	preload("res://atlas/resident_workwear.gd").set_wind(wind)
+	preload("res://atlas/resident_head.gd").set_wind(wind)
+
+static func set_wet(wet:float) -> void:
+	cloth_wet=clampf(wet,0.,1.)
+	for mat:ShaderMaterial in cloth_materials.values():
+		mat.set_shader_parameter("wetness",cloth_wet)
+	for mat:ShaderMaterial in binding_materials.values():
+		mat.set_shader_parameter("wetness",cloth_wet)
+	preload("res://atlas/resident_workwear.gd").set_wet(cloth_wet)
+	preload("res://atlas/resident_head.gd").set_wet(cloth_wet)
+
+static func drive_cloth(actor:Node3D,arms:Array,stride:float,phase:float,work:float=0.,legs:Array=[]) -> void:
+	var hosts:Array=[actor]
+	for arm:Node3D in arms:
+		hosts.append(arm)
+		var elbow:=arm.get_node_or_null("Elbow") as Node3D
+		if elbow: hosts.append(elbow)
+	for host:Node3D in hosts:
+		if host==null: continue
+		var attire:=host.get_node_or_null("Attire")
+		if attire==null: continue
+		_drive_parts(attire,stride,phase,work)
+	for leg:Node3D in legs:
+		if leg: _drive_parts(leg,stride,phase,work)
+
+static func _drive_parts(host:Node,stride:float,phase:float,work:float) -> void:
+	for part in host.find_children("*","MeshInstance3D",true,false):
+		var mat:=part.material_override as ShaderMaterial
+		if mat==null or mat.shader==null: continue
+		var path:String=mat.shader.resource_path
+		if path.ends_with("wardrobe_cloth.gdshader") or path.ends_with("resident_linen.gdshader"):
+			part.set_instance_shader_parameter("cloth_stride",stride)
+			part.set_instance_shader_parameter("cloth_phase",phase)
+			part.set_instance_shader_parameter("cloth_work",work)
+	if host is MeshInstance3D:
+		var own:=(host as MeshInstance3D).material_override as ShaderMaterial
+		if own!=null and own.shader!=null and str(own.shader.resource_path).ends_with("wardrobe_cloth.gdshader"):
+			(host as MeshInstance3D).set_instance_shader_parameter("cloth_stride",stride)
+			(host as MeshInstance3D).set_instance_shader_parameter("cloth_phase",phase)
+			(host as MeshInstance3D).set_instance_shader_parameter("cloth_work",work)
 
 static func sync_sleeves(arms:Array) -> void:
 	for arm:Node3D in arms:

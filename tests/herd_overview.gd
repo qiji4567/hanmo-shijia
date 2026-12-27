@@ -22,7 +22,8 @@ func run():
 	var ledger=panel.herd_ledger
 	ledger.overview.button_pressed=true
 	assert(ledger.ranges.visible and not ledger.roster.visible)
-	assert(ledger.range_rows.size()==30 and "540 只鹿" in ledger.summary.text)
+	var count:int = atlas.scenario.cities.size()
+	assert(ledger.range_rows.size()==count and ("%d 只鹿" % (count*18)) in ledger.summary.text)
 	if not out.is_empty(): DirAccess.make_dir_recursive_absolute(out)
 	for m in 2:
 		ledger.month_button.pressed.emit()
@@ -52,5 +53,5 @@ func run():
 	assert(ledger.shown_town=="" and ledger.roster.visible and not ledger.ranges.visible)
 	atlas.close_nature()
 	atlas.free()
-	print("PASS 30 settlement live census, 60 days, kill ranking, animal register and zebra switch")
+	print("PASS ",count," settlement live census, 60 days, kill ranking, animal register and zebra switch")
 	quit()

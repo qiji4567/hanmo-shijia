@@ -61,7 +61,7 @@ func build(ground, cell:Vector2i, seed_value:int, settlement) -> void:
 	var field_track := PackedVector3Array(anchors.farm_path)
 	if anchors.has("hearth"): hearth = anchors.hearth-origin
 	for source: Dictionary in settlement.houses:
-		homes.append({"facade":source.facade, "lane":source.lane, "door":source.door})
+		homes.append({"facade":source.facade, "floor_y":source.get("floor_y",.24), "lane":source.lane, "door":source.door})
 	if homes.is_empty(): return
 	for job in 5:
 		var house: Dictionary = homes[job % homes.size()]
@@ -348,7 +348,7 @@ func populate() -> void:
 	for house: Dictionary in homes:
 		var facade: Transform3D = house.facade
 		var lamps := Node3D.new()
-		lamps.transform = facade
+		lamps.transform = facade.translated_local(Vector3.UP*(house.floor_y-.24))
 		add_child(lamps)
 		for x in [1.44,2.88]:
 			var pane := piece(lamps,models.pane,Vector3(x,1.71,2.62))
@@ -400,8 +400,11 @@ func _make_person(slot: int) -> void:
 	var hoe: MeshInstance3D
 	var sickle: MeshInstance3D
 	if job == Job.FARMER:
-		hoe = piece(arms[1].get_meta("wrist"),models.hoe,Vector3.UP*.40)
-		sickle = piece(arms[1].get_meta("wrist"),models.sickle,Vector3.UP*.40)
+		var grip := Node3D.new()
+		arms[1].get_meta("wrist").add_child(grip)
+		grip.position = Vector3.UP*.40
+		hoe = piece(grip,models.hoe)
+		sickle = piece(grip,models.sickle)
 	if job == Job.WATCH:
 		piece(arms[0],models.glow,Vector3(0,-.66,-.1)).material_override = lamp_material
 	var whetstone: MeshInstance3D
@@ -435,10 +438,12 @@ func present(dt:float,season_index:int,hour:float,weather:Dictionary) -> void:
 	if people.is_empty(): populate()
 	var snap := needs_placement
 	needs_placement = false
-	var breeze:Vector2=weather.get("wind",Vector2.ZERO)
+	var breeze:Vector2=weather.get("surface_wind",weather.get("wind",Vector2.ZERO))
 	cloth_wind=Vector3(breeze.x,0.,breeze.y).limit_length(6.)
 	var farm_phase := Crop.field_phase(hour,season_index,farm_stage if not farm_stage.is_empty() else "fallow",weather)
 	var wet := float(weather.get("precip",0.)) >= .36 or int(weather.get("kind",0)) == 4
+	Wardrobe.set_wind(breeze)
+	Wardrobe.set_wet(clampf(float(weather.get("wetness", weather.get("precip", 0.))), 0., 1.))
 	if smoke:
 		smoke.emitting = (hour>=5. and hour<8.) or (hour>=16.5 and hour<20.)
 		var wind:Vector2 = weather.get("wind",Vector2.ZERO)
@@ -534,7 +539,7 @@ func update_person(slot:int,dt:float,season:int,hour:float,wet:bool,snap:bool,fa
 		pos += Vector3(-direction.z,0,direction.x).normalized()*.36*smoothstep(porch,porch+2.,distance)
 	pos.y = land.height_at(origin.x+pos.x,origin.z+pos.z)
 	var facade: Transform3D = house.facade
-	pos.y = lerpf(pos.y,facade.origin.y+.24,1.-smoothstep(.8,1.8,distance))
+	pos.y = lerpf(pos.y,facade.origin.y+house.floor_y,1.-smoothstep(.8,1.8,distance))
 	if record.get("transition",false) and not snap:
 		# Walk over to the next strip at the afternoon change of duty.
 		var next := actor.position.move_toward(pos,dt*speed)
@@ -600,6 +605,12 @@ func update_person(slot:int,dt:float,season:int,hour:float,wet:bool,snap:bool,fa
 		var elbow:Node3D=person.arms[j].get_meta("elbow")
 		elbow.rotation.x=.31+.17*wave if farm else (.24 if vending or job==Job.CARTER else .13)
 	Wardrobe.sync_sleeves(person.arms)
+	Wardrobe.drive_cloth(person.upper,person.arms,1.1 if walking else 0.,elapsed+phase+job,.64 if farm or vending else .16,person.legs)
+	person.upper.position.y = 0.
+	var head:Node3D=person.upper.get_meta("head")
+	var face:MeshInstance3D=head.get_node_or_null("Face") if head!=null else null
+	if face!=null:
+		preload("res://atlas/resident_head.gd").express(face,person.profile,false)
 
 	# Keep the stop, shift and cart state of this exact household member.
 	var camera=get_viewport().get_camera_3d() if is_inside_tree() else null
@@ -616,8 +627,8 @@ func update_person(slot:int,dt:float,season:int,hour:float,wet:bool,snap:bool,fa
 		person.detailed=close
 		person.detail.visible=close
 		if not close:
-			if person.hoe!=null:person.hoe.transform=Transform3D(Basis.IDENTITY,Vector3.UP*.40)
-			if person.sickle!=null:person.sickle.transform=Transform3D(Basis.IDENTITY,Vector3.UP*.40)
+			if person.hoe!=null:person.hoe.transform=Transform3D.IDENTITY
+			if person.sickle!=null:person.sickle.transform=Transform3D.IDENTITY
 			MealBowl.restore(person.bowl)
 			if person.bowl!=null:person.bowl.transform=Transform3D(Basis.IDENTITY,Vector3(0,-.50,-.13))
 		for item in person.simple:item.layers=0 if close else 1

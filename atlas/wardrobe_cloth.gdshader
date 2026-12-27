@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+#include "res://atlas/cloth_motion.gdshaderinc"
 
 uniform vec4 dye : source_color;
 uniform vec4 thread : source_color;
@@ -8,6 +9,7 @@ uniform bool binding = false;
 uniform bool silk = false;
 uniform sampler2D drapery : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D flax : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float wetness = 0.0;
 
 float stroke(float value, float width) {
 	float edge = abs(fract(value + 0.5) - 0.5);
@@ -29,6 +31,10 @@ float weave_mark(vec2 p) {
 	if (weave == 8) mark = 1.0 - smoothstep(0.21,0.32,abs(cell.x)*1.6+abs(cell.y)*0.75);
 	if (weave == 9) mark = max(stroke(length(cell)*2.0,0.095), stroke(p.y*0.5,0.07)*0.6);
 	return mark;
+}
+
+void vertex() {
+	VERTEX += cloth_offset(VERTEX, UV, MODEL_MATRIX) * (1.0 - wetness * 0.42);
 }
 
 void fragment() {
@@ -74,5 +80,8 @@ void fragment() {
 	vec3 u=cross(dpdy,NORMAL), v=cross(NORMAL,dpdx);
 	float det=dot(dpdx,u);
 	NORMAL=normalize(abs(det)*NORMAL-sign(det)*(dFdx(height)*u+dFdy(height)*v)+NORMAL*.0000001);
+	ALBEDO *= 1.0 - wetness * 0.20;
+	ROUGHNESS = mix(ROUGHNESS, max(ROUGHNESS - 0.22, 0.28), wetness);
 	SPECULAR=silk?.31:.16;
+	SPECULAR = mix(SPECULAR, SPECULAR + 0.12, wetness);
 }

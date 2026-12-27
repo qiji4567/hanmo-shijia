@@ -474,10 +474,9 @@ func clear_selection()->void:
 	menu.text="全球地名"
 
 func _unhandled_input(event:InputEvent)->void:
-	if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+	if chart.mode>0 and event is InputEventKey and event.keycode==KEY_ESCAPE and event.pressed and not event.echo:
 		get_viewport().set_input_as_handled()
-		if chart.mode>0: chart.choose(0)
-		else: closed.emit()
+		chart.choose(0)
 		return
 	if event is InputEventMouseButton and event.pressed:
 		match event.button_index:

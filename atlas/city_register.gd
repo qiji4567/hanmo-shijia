@@ -182,8 +182,14 @@ func open_book()->void:
 	var layout:Dictionary=town.city_layout
 	var extent:Vector2=layout.bounds.size
 	title_label.text=town.town_name+" · 坊市与百业"
-	area_label.text="%s　东西 %.0f 米 × 南北 %.0f 米　·　%.3f 平方公里　｜　游戏登记居民 %d 人" % [
-		"城墙以内" if layout.walled else "聚落范围",extent.x,extent.y,extent.x*extent.y/1000000.,town.townsfolk.population_size()]
+	var Census = preload("res://atlas/census.gd")
+	var realm:Vector2 = Census.realm_span_km(town.town_rank, town.town_name)
+	area_label.text="%s　｜　辖区　东西 %.0f 公里 × 南北 %.0f 公里　·　%s　｜　%s 东西 %.0f 米 × 南北 %.0f 米　｜　在籍 %s 人 / %s 户　｜　近景名册 %d 人" % [
+		Census.nation_caption(town.town_name),
+		realm.x, realm.y, Census.format_realm(Census.realm_km2(town.town_rank, town.town_name)),
+		"城墙以内" if layout.walled else "聚落范围", extent.x, extent.y,
+		Census.format_count(Census.people_at(town.town_rank)),Census.format_count(Census.households_at(town.town_rank)),
+		town.townsfolk.population_size()]
 	show()
 	street_map.set_player(town.local_point())
 	refresh_roster()

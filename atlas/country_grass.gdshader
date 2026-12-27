@@ -32,6 +32,7 @@ void fragment(){
 	float beads=blade_beads(stem,blade_water,max(length(dFdx(stem)),length(dFdy(stem))))*(1.-snow);
 	ALBEDO=mix(ALBEDO,vec3(.54,.65,.64),beads*.65);
 	EMISSION=ALBEDO*(.08+.08*smoothstep(.08,.4,stem.y));
-	ROUGHNESS=mix(.99,.12,beads);
-	SPECULAR=mix(.055,.76,beads);
+	BACKLIGHT=ALBEDO*vec3(.30,.42,.16)*(1.-snow*.6);
+	ROUGHNESS=mix(mix(.96,.50,damp),.12,beads);
+	SPECULAR=mix(mix(.07,.30,damp),.76,beads);
 }
