@@ -90,7 +90,8 @@ func _update_plot(index: int, f: Dictionary) -> void:
 func refresh(d, absolute_hour: float, season: int, force := false) -> void:
 	if book == null: return
 	var now := floori(absolute_hour)
-	var next_shift := preload("res://atlas/map_geography.gd").local_hour(absolute_hour,book.sites[place].longitude)>=13.
+	var local_hour := preload("res://atlas/map_geography.gd").local_hour(absolute_hour,book.sites[place].longitude)
+	var next_shift := local_hour>=13.
 	if not force and updated_hour==now and updated_season==season and afternoon==next_shift: return
 	updated_hour = now
 	afternoon = next_shift
@@ -111,6 +112,10 @@ func refresh(d, absolute_hour: float, season: int, force := false) -> void:
 				d.households.street_evening._travel(r,r.row[1],"outward")
 			r.assigned_plot = next
 		r.field_state = plots[next].state
+		# The worker lays out the implement for the afternoon strip before
+		# sitting. This is a visual choice only, never a shift reassignment.
+		var afternoon_plot:int=book.worker_plot(place,r.worker_id,absolute_hour+maxf(0.,13.1-local_hour))
+		r.after_lunch_sickle=afternoon_plot>=0 and plots[afternoon_plot].state.stage=="ripe"
 		r.row[0].set_meta("household_plot",next)
 
 func select_plot(d, index: int) -> void:

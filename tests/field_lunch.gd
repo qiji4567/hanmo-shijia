@@ -38,7 +38,7 @@ func run():
 			assert(r.meal!=null and r.meal.is_visible_in_tree() and r.meal.has_meta("simple_bowl"))
 			assert(r.visual.active)
 			var tool=actor.get_meta("field_tool")
-			assert(tool.visible==tool.get_node("Hoe").visible)
+			assert(tool.visible and tool.get_node("Sickle").visible==r.after_lunch_sickle)
 			if tool.visible:assert(tool.global_transform.is_equal_approx(r.planted))
 			var body=r.visual.model
 			assert(body.activity=="eat" and body.kneel>.98 and body.rig.get_bone_count()==39)

@@ -73,13 +73,10 @@ func field_tools(hand: Node3D) -> Node3D:
 	piece(hoe,box,"reed",Vector3(0,0,-.34),Vector3(.035,.035,1.18))
 	var blade := piece(hoe,box,"trim",Vector3(0,-.09,-.90),Vector3(.19,.18,.04))
 	blade.rotation.x = -.33
-	var sickle := Node3D.new()
+	var sickle := MeshInstance3D.new()
+	sickle.mesh=preload("res://atlas/harvest_sickle.gd").mesh()
 	sickle.name = "Sickle"
 	tools.add_child(sickle)
-	piece(sickle,box,"reed",Vector3(0,0,-.08),Vector3(.045,.045,.36))
-	piece(sickle,box,"trim",Vector3(.09,0,-.25),Vector3(.21,.024,.065))
-	var tip := piece(sickle,box,"trim",Vector3(.21,0,-.21),Vector3(.10,.02,.045))
-	tip.rotation.y = -.75
 	sickle.hide()
 	tools.hide()
 	return tools
@@ -388,7 +385,7 @@ func animate(t:float,hour:float=10.)->void:
 					"书吏":activity="read"
 					"更夫":activity="light"
 					"农人":
-						activity="hoe" if actor.get_meta("field_tool").get_node("Hoe").visible else "farm"
+						activity="hoe" if actor.get_meta("field_tool").get_node("Hoe").visible else "reap"
 						actor.rotation.x=0.
 					"行商","乡人":
 						activity=r.salute
@@ -398,8 +395,8 @@ func animate(t:float,hour:float=10.)->void:
 					"长者":activity="weave"
 			if role=="农人":
 				var implements=actor.get_meta("field_tool")
-				if Pickup.prepare(r,model,implements,self):activity="lift_hoe"
-				elif r.walking and implements.visible and implements.get_node("Hoe").visible:activity="carry_hoe"
+				if Pickup.prepare(r,model,implements,self):activity="lift_sickle" if implements.get_node("Sickle").visible else "lift_hoe"
+				elif r.walking and implements.visible:activity="carry_hoe" if implements.get_node("Hoe").visible else "carry_sickle"
 				model.ground_height=field_height
 				model.uneven_ground=preload("res://atlas/district_farmsteads.gd").near_bank(Vector2(actor.position.x,actor.position.z),street_evening.plot_count)
 			model.serve_time=r.porch_time if r.eating and (r.has("finish_time") or (r.stage=="porch" and r.has("stand"))) else 0.
@@ -411,7 +408,7 @@ func animate(t:float,hour:float=10.)->void:
 			if r.sitting:visual.on_ground=r.stage=="meal" or r.has("finish_time")
 			var ground_seat=visual.get("on_ground",false)
 			model.kneel=smoothstep(0.,1.,r.bend) if ground_seat else 0.
-			model.follow(t,actor.position,0. if ground_seat else r.bend,reach,r.walking or activity in ["farm","hoe"])
+			model.follow(t,actor.position,0. if ground_seat else r.bend,reach,r.walking or activity in ["farm","hoe","reap"])
 			adjust_props(r,model,t)
 			if role=="摊主":sample.present(model,activity=="show_goods")
 

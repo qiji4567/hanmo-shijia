@@ -17,6 +17,11 @@ func check(rig:Rig):
 	assert(rig.guard.material_override==rig.animal.material_override)
 	var blended:=0
 	var longest:=0.
+	var ruff:=0
+	var muzzle:=0
+	var light_ends:=0
+	var dark_ends:=0
+	var shades:PackedColorArray=data[Mesh.ARRAY_COLOR]
 	for i in range(0,points.size(),3):
 		assert(zones[i].y in [6.,7.] and normals[i].is_normalized())
 		var total:=0.
@@ -30,7 +35,15 @@ func check(rig:Rig):
 		if links>1: blended+=1
 		assert(absf(total-1.)<.00015)
 		var root_point:Vector3=(points[i]+points[i+1])*.5
-		longest=maxf(longest,root_point.distance_to(points[i+2]))
+		var span:=root_point.distance_to(points[i+2])
+		longest=maxf(longest,span)
+		if rig.wolf:
+			if root_point.x>.57 and root_point.x<.68 and absf(root_point.z)>.085 and span>.04:ruff+=1
+			if root_point.x>.815 and span<.022:muzzle+=1
+			if shades[i+2].r>shades[i].r+.04:light_ends+=1
+			if shades[i+2].r<shades[i].r-.04:dark_ends+=1
+	if rig.wolf:
+		assert(ruff>70 and muzzle>70 and light_ends>500 and dark_ends>500)
 	assert(blended>1000 and longest<.095)
 	print("Hair triangles ",points.size()/3," blended ",blended," longest ",longest)
 	return longest

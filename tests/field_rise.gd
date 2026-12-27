@@ -5,6 +5,14 @@ func run():
 	root.add_child(atlas)
 	atlas.automatic=false
 	atlas.advance_time(2.9)
+	var sickle=OS.has_environment("SICKLE")
+	if sickle:
+		var name="桑田乡"
+		for i in atlas.farms.plot_count(name):
+			var plot=atlas.farms.ledgers[name].plots[i]
+			if atlas.farms.scheduled_plot(name,i,0,13.1):
+				plot.stage="ripe"
+				plot.ripe=120
 	atlas.visit(25)
 	var d=atlas.district
 	d.select_view(1)
@@ -29,8 +37,10 @@ func run():
 	var tool=actor.get_meta("field_tool")
 	assert(tool.is_visible_in_tree() and r.has("planted"))
 	var rest_pose=tool.global_transform
-	var blade=tool.to_global(Vector3(0.,-.182,-.903))
-	assert(absf(blade.y-f.field_height(blade.x,blade.z)+.022)<.001)
+	assert(tool.get_node("Sickle").visible==sickle)
+	var toe=Vector3(-.101,0.,-.373) if sickle else Vector3(0.,-.182,-.903)
+	var blade=tool.to_global(toe)
+	assert(absf(blade.y-f.field_height(blade.x,blade.z)+(.01 if sickle else .022))<.001)
 	var grabbed:=0
 	var offset:=0.
 	var last_tip=blade
@@ -61,14 +71,14 @@ func run():
 				worst_turn=maxf(worst_turn,absf(wrapf(actor.rotation.y-last_yaw,-PI,PI)))
 			last_yaw=actor.rotation.y
 			assert(tool.is_visible_in_tree())
-			if r.finish_time<=3.23:assert(tool.global_transform.is_equal_approx(rest_pose))
-			if r.finish_time>=3.18:
+			if r.finish_time<=(3.078 if sickle else 3.23):assert(tool.global_transform.is_equal_approx(rest_pose))
+			if r.finish_time>=(3.041 if sickle else 3.18):
 				grabbed+=1
-				offset=maxf(offset,tool.to_global(Vector3(0,0,-.2)).distance_to(b.palm(0)))
+				offset=maxf(offset,tool.to_global(Vector3.ZERO if sickle else Vector3(0,0,-.2)).distance_to(b.palm(0)))
 			if r.porch_time>=10.17 and r.porch_time<10.33:
 				contact+=1
 				grip=maxf(grip,((b.palm(0)+b.palm(1))*.5).distance_to(dest-Vector3.UP*.031))
-		var edge=tool.to_global(Vector3(0.,-.182,-.903))
+		var edge=tool.to_global(toe)
 		if r.has("finish_time") or r.position.distance_to(start)<.3:tip_jump=maxf(tip_jump,edge.distance_to(last_tip))
 		last_tip=edge
 		if r.get("left_bowl",false):

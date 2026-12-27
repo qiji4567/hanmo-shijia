@@ -15,11 +15,13 @@ float undercoat(vec3 p, float seed, float coarseness, float wet) {
 		float cheek=smoothstep(.48,.78,p.x);
 		float bend=.026*sin(6.4*p.x+.53*seed)+.013*sin(p.y*10.6-p.z*8.);
 		float strand=p.y-.23*p.x+bend+.33*abs(p.z)+.12*cheek*p.x;
+		float throat=smoothstep(.18,.42,p.x)*(1.-smoothstep(.56,.82,p.x));
+		strand-=.38*(p.x-.46)*throat+.016*throat*sin(12.*p.y+2.8*abs(p.z));
 		vec2 uv=vec2(p.x+.41*p.y, strand)/coarseness;
 		float part=fur_noise(uv*vec2(12.,39.),seed);
 		uv.y+=.004*part;
 		float tufts=fur_noise(uv*vec2(28.,234.),seed);
-		coat+=mid*((.11+.09*wet)*tufts+.056*part);
+		coat+=mid*((.21+.10*wet)*tufts+.074*part);
 		if(fine>0.){
 			vec2 at=uv*vec2(53.,838.);
 			float row=floor(at.y);
@@ -30,7 +32,7 @@ float undercoat(vec3 p, float seed, float coarseness, float wet) {
 			float length_mask=smoothstep(0.,.29,tip)*(1.-smoothstep(.61,1.,tip));
 			float shaft=abs(fract(at.y)-.5+(tip-.5)*(.46*shade-.23));
 			float taper=1.-smoothstep(.04,.41-.15*tip,shaft);
-			coat+=fine*((shade-.39)*.44*length_mask*taper+.14*fur_noise(uv*vec2(83.,1190.),seed));
+			coat+=fine*((shade-.39)*.57*length_mask*taper+.14*fur_noise(uv*vec2(83.,1190.),seed));
 		}
 	}
 	return coat;

@@ -598,6 +598,45 @@ func close_grass() -> void:
 	if not blooms.is_empty(): patch.get_node("Blossoms").visible = flowers.visible
 	grass_cells[tile] = patch
 
+# The daily routine supplies a destination, never a per-frame teleport.
+# On a fresh tile or a calendar skip, the encounter history is authoritative.
+func advance_deer(animal:Dictionary, goal:Vector2, forward:float, dt:float, reset:bool) -> Vector2:
+	var body:Node3D=animal.body
+	var here:=Vector2(body.position.x,body.position.z)
+	var alarm:bool=animal.alert>.01
+	var rig=animal.get("rig")
+	if reset or not animal.has("pace"):
+		body.rotation.y=forward
+		animal.pace=0.
+		animal.hesitation=0.
+		animal.alarmed=alarm
+		if rig!=null: rig.steer(Vector3.ZERO,0.)
+		return goal
+	if dt<=0.: return here
+	if alarm and not animal.alarmed:
+		animal.hesitation=.13+.09*absf(sin(animal.phase))
+		animal.pace=0.
+	animal.alarmed=alarm
+	animal.hesitation=maxf(0.,animal.hesitation-dt)
+	var gap:=here.distance_to(goal)
+	var travel:=here.direction_to(goal)
+	var facing:=forward
+	if gap>.012 and (alarm or gap>.065):
+		facing=-travel.angle()
+	elif alarm:
+		facing=body.rotation.y
+	var direction:=Vector3(cos(facing),0.,-sin(facing))
+	if rig!=null and rig.visible:
+		rig.steer(direction,dt,alarm)
+	else:
+		body.rotation.y=rotate_toward(body.rotation.y,facing,(7. if alarm else 2.35)*dt)
+	var alignment:=smoothstep(.28,.95,body.basis.x.normalized().dot(Vector3(travel.x,0.,travel.y)))
+	var accel:=11. if alarm else 2.1
+	var limit:=5.1 if alarm else 1.6
+	var desired:=minf(limit,sqrt(2.*accel*gap))
+	animal.pace=move_toward(animal.pace,desired if animal.hesitation<=0. else 0.,accel*dt)
+	return here.move_toward(goal,animal.pace*alignment*dt)
+
 func present(dt:float, season_index:int, hour:float, weather:Dictionary, absolute_hour := -1.0, observer_present := true) -> void:
 	var wind:Vector2 = weather.get("surface_wind",weather.get("wind",Vector2.ZERO))
 	var season := clampi(weather.get("foliage_season",season_index),0,3)
@@ -624,9 +663,10 @@ func present(dt:float, season_index:int, hour:float, weather:Dictionary, absolut
 			mat.set_shader_parameter("blade_water",blade_water)
 		for mat in [grass_material,flower_material,rock_material,leaf_material,pine_material,reed_material,bark_material]:
 			mat.set_shader_parameter("snow",snow)
-		for mat in [grass_material,flower_material,rock_material,leaf_material,pine_material,bark_material]:
+		for mat in [grass_material,flower_material,rock_material,leaf_material,pine_material,reed_material,bark_material]:
 			mat.set_shader_parameter("damp",damp)
 	close_grass()
+	var reset_motion := absf(last_world_hour-absolute_hour)>.25 or dt>.65
 	last_world_hour = absolute_hour
 	var persistent := fauna!=null and absolute_hour>=0.
 	if persistent:
@@ -675,9 +715,7 @@ func present(dt:float, season_index:int, hour:float, weather:Dictionary, absolut
 		var spot := base.lerp(home + dir * lerpf(sin(step)*3.8*(1.-rest),retreat*4.0,alert),maxf(1.-water_trip,alert))
 		var body:Node3D = animal.body
 		var last := Vector2(body.position.x,body.position.z)
-		body.position = Vector3(spot.x,height(spot)-.51*body.scale.y*rest,spot.y)
-		# Slow turns at the end of each short graze, with diagonal leg pairs.
-		body.rotation.y = -dir.angle() + PI * smoothstep(-0.18,0.18,-lerpf(run,retreat,alert))*(1.-rest)
+		var heading := -dir.angle() + PI * smoothstep(-0.18,0.18,-lerpf(run,retreat,alert))*(1.-rest)
 		animal.head.rotation.z = lerpf(lerpf(-.85-.27*sin(elapsed*.66+phase),-.22,rest),.19,alert)
 		if alert>.01: animal.activity = "抬头避让"
 		elif water_trip>=.999: animal.activity = "到水边饮水"
@@ -690,8 +728,12 @@ func present(dt:float, season_index:int, hour:float, weather:Dictionary, absolut
 			animal.head.rotation.z = -.12
 		if water_trip>.01 and alert<.01:
 			var toward := home.direction_to(watering)
-			body.rotation.y = -toward.angle() + (PI if local>21. or (local>11.5 and local<20.) else 0.)
+			heading = -toward.angle() + (PI if local>21. or (local>11.5 and local<20.) else 0.)
 			animal.head.rotation.z = -.96 if water_trip>=.999 else -.12
+		spot=advance_deer(animal,spot,heading,dt,reset_motion)
+		body.position=Vector3(spot.x,height(spot)-.51*body.scale.y*rest,spot.y)
+		var speed:=last.distance_to(spot)/dt if dt>0. and not reset_motion else 0.
+		if alert>.01 and speed>1.4:animal.activity="受惊奔逃"
 		if local_eye.distance_squared_to(body.position)<30.*30.:
 			# Fit the hoof plane at inspection distance. The third sample also
 			# follows cross-slopes when the herd is walking along a hillside.
@@ -709,7 +751,6 @@ func present(dt:float, season_index:int, hour:float, weather:Dictionary, absolut
 			body.rotation.x=0.
 		if near_subject(animal,camera,88.):
 			animal.rig.weather_coat(season,damp)
-			var speed := minf(6.,last.distance_to(spot)/dt) if dt>0. else 0.
 			var bite := float(water_trip>=.999 or ((feeding or catchup) and water_trip==0.))
 			animal.rig.pose(elapsed,dt,speed,rest,bite*(1.-rest)*(1.-alert),alert,false,height)
 			continue

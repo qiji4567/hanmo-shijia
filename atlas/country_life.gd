@@ -263,13 +263,7 @@ static func setup_models() -> void:
 	b.tube(Vector3(0,-.49,.16),Vector3(0,-.49,-1.04),.022,.022,WOOD)
 	b.tube(Vector3(0,-.49,-1.04),Vector3(0,-.67,-1.07),.046,.062,DARK,5)
 	models.hoe = b.finish()
-	b = Builder.new()
-	b.tube(Vector3(0,-.49,.06),Vector3(0,-.49,-.36),.022,.019,WOOD)
-	var iron := Color("#78796d")
-	b.tri(Vector3(0,-.49,-.32),Vector3(0,-.55,-.40),Vector3(.15,-.54,-.50),iron)
-	b.tri(Vector3(0,-.49,-.32),Vector3(.15,-.54,-.50),Vector3(.15,-.50,-.44),iron)
-	b.tri(Vector3(.15,-.50,-.44),Vector3(.15,-.54,-.50),Vector3(.31,-.50,-.44),iron)
-	models.sickle = b.finish()
+	models.sickle = preload("res://atlas/harvest_sickle.gd").mesh()
 	b = Builder.new()
 	for i in 16:
 		var a := Vector3(0,cos(i*TAU/16.),sin(i*TAU/16.))*.34
@@ -404,7 +398,8 @@ func _make_person(slot: int) -> void:
 		arms[1].get_meta("wrist").add_child(grip)
 		grip.position = Vector3.UP*.40
 		hoe = piece(grip,models.hoe)
-		sickle = piece(grip,models.sickle)
+		sickle = piece(arms[1],models.sickle,Vector3.DOWN*.49)
+		sickle.material_override=null
 	if job == Job.WATCH:
 		piece(arms[0],models.glow,Vector3(0,-.66,-.1)).material_override = lamp_material
 	var whetstone: MeshInstance3D
@@ -628,17 +623,18 @@ func update_person(slot:int,dt:float,season:int,hour:float,wet:bool,snap:bool,fa
 		person.detail.visible=close
 		if not close:
 			if person.hoe!=null:person.hoe.transform=Transform3D.IDENTITY
-			if person.sickle!=null:person.sickle.transform=Transform3D.IDENTITY
+			if person.sickle!=null:person.sickle.transform=Transform3D(Basis.IDENTITY,Vector3.DOWN*.49)
 			MealBowl.restore(person.bowl)
 			if person.bowl!=null:person.bowl.transform=Transform3D(Basis.IDENTITY,Vector3(0,-.50,-.13))
 		for item in person.simple:item.layers=0 if close else 1
 	if close:
 		var body=person.detail
 		body.position.y=.22*person.seated
-		body.activity="farm" if farm else ("eat" if meal else ("sell" if vending else ("light" if job==Job.WATCH else "")))
+		body.activity="reap" if farm else ("eat" if meal else ("sell" if vending else ("light" if job==Job.WATCH else "")))
 		body.fabric.wind=cloth_wind
 		if farm and person.hoe.visible:body.activity="hoe"
 		elif walking and person.hoe!=null and person.hoe.visible:body.activity="carry_hoe"
+		elif walking and person.sickle!=null and person.sickle.visible:body.activity="carry_sickle"
 		if job==Job.BUYER and at_yard:body.activity="drink"
 		if seated:person.on_ground=meal
 		var ground_seat=person.get("on_ground",false)
@@ -651,6 +647,6 @@ func update_person(slot:int,dt:float,season:int,hour:float,wet:bool,snap:bool,fa
 			else:
 				person.hoe.global_transform=Transform3D(actor.global_basis,body.palm(1)+Vector3.UP*.49)
 		if person.sickle!=null and person.sickle.visible:
-			person.sickle.global_transform=Transform3D(actor.global_basis,body.palm(1)+Vector3.UP*.49)
+			preload("res://atlas/harvest_sickle.gd").hold(body,person.sickle)
 		if person.bowl!=null and person.bowl.visible:
 			MealBowl.hold(person.bowl,body)

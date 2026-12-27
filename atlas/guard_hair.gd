@@ -41,7 +41,10 @@ func grow(source:Mesh,kind:String)->ArrayMesh:
 		var area:=ab.cross(ac).length()*.5
 		var tail:=links[4*a] in [8,9]
 		var face:=points[a].x>(.62 if wolf else (.87 if draft else .68))
-		var count:=floori(area*density*(2.24 if face or tail else (1. if zone==2 else .58))+rng.randf())
+		var ruff:=wolf and zone==2 and points[a].x>.31 and points[a].x<.715
+		var coverage:=2.24 if face or tail else (1. if zone==2 else .58)
+		if ruff:coverage=2.95
+		var count:=floori(area*density*coverage+rng.randf())
 		if count==0: continue
 		# Each loft triangle spans two rings with at most two weights each.
 		var ids:=PackedInt32Array()
@@ -72,29 +75,45 @@ func grow(source:Mesh,kind:String)->ArrayMesh:
 			if tail: direction=Vector3(-.96,-.84,0.)
 			elif zone==1: direction=Vector3(-.18,-1.,0.)
 			elif face: direction=Vector3(-1.,-.08-.37*absf(n.z),0.)
+			# Sweep the throat downwards and part the winter ruff below
+			# the ear. Adjacent follicles share a large-scale comb direction.
+			var cheek:=0.
+			if wolf and zone==2 and not tail:
+				cheek=smoothstep(.41,.60,root.x)*(1.-smoothstep(.663,.768,root.x))
+				cheek*=smoothstep(.042,.117,absf(root.z))*(1.-smoothstep(.993,1.07,root.y))
+				direction=direction.lerp(Vector3(-.71,-.77,.54*signf(root.z)),cheek)
 			var along:=direction.slide(n)
 			if along.length_squared()<.001: along=Vector3.BACK.slide(n)
-			along=along.normalized().rotated(n,rng.randf_range(-.38,.38))
+			var swirl:=.19*sin(38.*root.x+10.*absf(root.z)+sin(root.y*27.))+.12*sin(51.*root.y)
+			along=along.normalized().rotated(n,rng.randf_range(-.26,.26)+signf(root.z)*swirl)
 			var length:=.026 if wolf else (.011 if kind=="马" else .016)
 			length*=rng.randf_range(.57,1.45)
 			if tail: length*=1.75
 			elif face or zone==1: length*=.49
 			elif wolf: length*=1.+.87*neck
+			length=lerpf(length,.051*(1.+swirl)*rng.randf_range(.70,1.18),cheek) if cheek>.0 else length
 			var tilt:=rng.randf_range(.24,.68) if wolf else rng.randf_range(.16,.44)
-			var axis:Vector3=(along+n*tilt).normalized()
+			var axis:Vector3=(along+n*(tilt+.33*cheek)).normalized()
 			var side:=n.cross(along).rotated(axis,rng.randf_range(-1.2,1.2))
 			var radius:=minf(.00078,length*.058)*rng.randf_range(.6,1.28)
+			radius*=1.+.64*cheek
 			var foot:=root-axis*length*.09
 			var w:Vector4=blend[0]*t+blend[1]*u+blend[2]*v
 			var tint:Color=(palette[a]*t+palette[b]*u+palette[c]*v)*rng.randf_range(.90,1.11)
+			var silver:=rng.randf() if wolf else 0.
 			var start:=pos.size()
 			for j in 3:
 				pos.append(root+axis*length if j==2 else foot+side*radius*(1. if j==1 else -1.))
-				normal.append(n)
+				normal.append((n+along*.19).normalized() if j==2 else n)
 				uv.append(Vector2(root.x,root.y))
 				uv2.append(Vector2(root.z,5.+zone))
 				tint.a=1. if j==2 else 0.
-				colour.append(tint)
+				var fibre:=tint
+				if wolf and j==2:
+					# A mixture of pale ends and banded dark guard hairs.
+					fibre=tint.lerp(Color(.94,.89,.80,1.),smoothstep(.66,.96,silver)*.36)
+					fibre=fibre.darkened(.33*(1.-smoothstep(.11,.30,silver)))
+				colour.append(fibre)
 				joints.append_array(ids)
 				weights.append_array(PackedFloat32Array([w.x,w.y,w.z,w.w]))
 			indices.append_array(PackedInt32Array([start,start+1,start+2,start+2,start+1,start]))

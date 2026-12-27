@@ -1,5 +1,5 @@
 extends SceneTree
-## WORLD_STUDY=step|cloth|vendor|grip|turn|greet|pass|hem|road|shoulder|sift|portrait|hoe|return_home|ridge|edge|cuff|ledger|meal|lunch|chew|rim|porch|rise|swap|haft|basket|pickup|turn_field|detour|awning|produce. Run the actual atlas district at 24 fps.
+## WORLD_STUDY=step|cloth|vendor|grip|turn|greet|pass|hem|road|shoulder|sift|portrait|hoe|return_home|ridge|edge|cuff|ledger|meal|lunch|chew|rim|porch|rise|swap|haft|basket|pickup|turn_field|detour|awning|produce|reap|lift_sickle. Run the actual atlas district at 24 fps.
 var atlas
 var d
 var traveler
@@ -48,14 +48,34 @@ func open():
 		atlas.automatic=false
 		atlas.advance_time(7.)
 		atlas.village_world.setup(190,17)
-	if study in ["lunch","chew","rim","rise","swap","haft","basket","pickup","turn_field"]:
+	if study in ["lunch","chew","rim","rise","swap","haft","basket","pickup","turn_field","lift_sickle"]:
 		atlas.automatic=false
 		atlas.advance_time(2.9)
-	atlas.visit(29 if study in ["awning","produce"] else 25 if study in ["lunch","chew","rim","rise","swap","haft","basket","pickup","turn_field"] else 24 if study in ["meal","sift","portrait","return_home","ridge","edge"] else 0)
+	if study in ["reap","lift_sickle"]:
+		atlas.automatic=false
+		# Set the in-memory crop to maturity, leaving the production
+		# scheduler, worker assignment, terrain and camera intact.
+		for field in atlas.farms.ledgers["桑田乡"].plots:
+			field.stage="ripe"
+			field.ripe=120
+	atlas.visit(25 if study=="reap" else 29 if study in ["awning","produce"] else 25 if study in ["lunch","chew","rim","rise","swap","haft","basket","pickup","turn_field","lift_sickle"] else 24 if study in ["meal","sift","portrait","return_home","ridge","edge"] else 0)
 	d=atlas.district
 	d.select_view(1)
 	d.street()
 	d.controls.hide()
+	if study=="reap":
+		var f=d.households
+		for worker in f.street_evening.routines:
+			if worker.has("worker_id") and worker.stage=="duty":
+				traveler=worker
+				break
+		assert(traveler!=null and traveler.field_state.stage=="ripe")
+		d.walker.position=traveler.row[0].position+Vector3(1.8,0.,1.3)
+		d.refresh_camera()
+		for j in 12:
+			d.elapsed+=.05
+			f.animate(d.elapsed,d.local_hour)
+		start=traveler.position
 	if study in ["swap","haft","basket"]:
 		var f=d.households
 		for r in f.street_evening.routines:
@@ -130,6 +150,27 @@ func _process(_dt):
 		if tick==141:
 			print("travel m ",traveler.global_position.distance_to(start)," peak grade ",incline)
 			assert(traveler.detailed.visible and traveler.global_position.distance_to(start)>2. and d.camera.current)
+		tick+=1
+		return tick>=144
+	if study=="reap":
+		var actor=traveler.row[0]
+		var tool=actor.get_meta("field_tool")
+		var body=traveler.visual.model
+		var frame=actor.global_basis.orthonormalized()
+		var aim=actor.global_position+frame*Vector3(.035,.878,-.31)
+		var off=frame*Vector3(2.14,.29,-1.89+.72*tick/144.)
+		d.walker.position=aim+off-Vector3.UP*1.68
+		d.heading=atan2(off.x,off.z)
+		d.elevation=-atan2(off.y,Vector2(off.x,off.z).length())
+		d.camera.fov=40.
+		d.refresh_camera()
+		assert(d.camera.current and tool.get_node("Sickle").is_visible_in_tree() and body.activity=="reap")
+		incline=maxf(incline,tool.global_position.distance_to(body.palm(0)))
+		var tip=tool.to_global(preload("res://atlas/harvest_sickle.gd").TIP)
+		clearance=minf(clearance,tip.y-d.households.field_height(tip.x,tip.z))
+		if tick==141:
+			print("Sickle ",traveler.worker_id," grip ",incline," tip height ",clearance," moved ",traveler.position.distance_to(start))
+			assert(incline<.001 and clearance>0. and traveler.position.distance_to(start)>3.)
 		tick+=1
 		return tick>=144
 	if study=="basket":
@@ -312,18 +353,18 @@ func _process(_dt):
 			assert(together>100 and walked>4.5 and walked<7.4 and worker.high_detail)
 		tick+=1
 		return tick>=144
-	if study in ["lunch","chew","rim","rise","swap","haft","basket","pickup","turn_field"]:
+	if study in ["lunch","chew","rim","rise","swap","haft","basket","pickup","turn_field","lift_sickle"]:
 		if traveler==null:
 			print("Lunch ",d.town_name," local hour ",d.local_hour)
 			for r in d.households.street_evening.routines:
 				if r.row[5]=="农人" and r.eating:
-					if study in ["pickup","turn_field"] and atlas.farms.worker_plot(d.town_name,r.worker_id,13.15)==r.assigned_plot:continue
+					if study in ["pickup","turn_field","lift_sickle"] and atlas.farms.worker_plot(d.town_name,r.worker_id,13.15)==r.assigned_plot:continue
 					traveler=r
 					break
 			assert(traveler!=null)
 			if traveler==null:return true
 		var farmer=traveler.row[0]
-		if study in ["rise","pickup","turn_field"]:
+		if study in ["rise","pickup","turn_field","lift_sickle"]:
 			if tick==0:start=traveler.position
 			if tick==(4 if study=="turn_field" else 17):atlas.advance_time(.25)
 			var body=traveler.visual.get("model")
@@ -337,15 +378,16 @@ func _process(_dt):
 					turn_frames+=1
 					assert(traveler.position.distance_to(start)<.001)
 					incline=maxf(incline,traveler.pivot_arc)
-			if study=="pickup":
+			if study in ["pickup","lift_sickle"]:
 				aim+=Vector3(.162,-.051,-.107)
 				off=Vector3(1.08+1.04*rise,.28,-1.32-.51*rise)
 				if traveler.has("finish_time"):
 					var tool=farmer.get_meta("field_tool")
 					assert(tool.is_visible_in_tree())
-					if traveler.finish_time>=3.18:
+					if study=="lift_sickle":assert(tool.get_node("Sickle").visible)
+					if traveler.finish_time>=(3.041 if study=="lift_sickle" else 3.18):
 						turn_frames+=1
-						incline=maxf(incline,tool.to_global(Vector3(0,0,-.20)).distance_to(body.palm(0)))
+						incline=maxf(incline,tool.to_global(Vector3.ZERO if study=="lift_sickle" else Vector3(0,0,-.20)).distance_to(body.palm(0)))
 			d.walker.position=aim+off-Vector3.UP*1.68
 			d.heading=atan2(off.x,off.z)
 			d.elevation=-atan2(off.y,Vector2(off.x,off.z).length())
@@ -361,7 +403,7 @@ func _process(_dt):
 				if study=="turn_field":
 					print("Field pivot frames ",turn_frames," angle ",rad_to_deg(incline))
 					assert(turn_frames>=12 and incline>1.26 and incline<1.84)
-				if study=="pickup":
+				if study in ["pickup","lift_sickle"]:
 					print("Pickup ",turn_frames," maximum grip error ",incline)
 					assert(turn_frames>=12 and incline<.025)
 				print("Exit frames ",together," bowl stationary ",contacts," walking metres ",traveler.position.distance_to(start)," stage ",traveler.stage," hour ",d.local_hour)

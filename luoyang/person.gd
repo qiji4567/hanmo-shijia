@@ -130,6 +130,8 @@ var pick_target:=Vector3.ZERO
 var carry_adjust:=0.
 var last_carry:=-1.
 var carry_gap:=INF
+var sickle_axis:=Vector3(-.46,-.64,.60)
+var gather_grip:=0.
 var tool_axis:=Vector3.FORWARD
 var action_time:=0.
 var last_action:=""
@@ -262,6 +264,38 @@ func gesture(dt:float):
 			wanted=Vector2.ONE
 			lean_to=.166+.453*(1.-raised)+.038*sin(beat*4.3)
 			look_at_work=Vector2(.205+.11*raised,-.128)
+		"lift_sickle":
+			wanted.x=1.
+			targets[0]=Vector3(-.354,.846,.14)
+			var effort=smoothstep(.0,.17,pick_time)*(1.-smoothstep(.28,.8,pick_time))
+			lean_to=.083+.271*effort
+			look_at_work=Vector2(.39,-.39)*effort
+			sickle_axis=Vector3(-.46,-.64,.60)
+		"carry_sickle":
+			wanted.x=1.
+			targets[0]=Vector3(-.354,.846+.018*cos(phase*2.),.14+.055*sin(phase-.45))
+			sickle_axis=sickle_axis.lerp(Vector3(-.46,-.64,.60),1.-exp(-dt*10.))
+			lean_to=.049
+			look_at_work=Vector2(.14,.063*sin(action_time))
+		"reap":
+			# Brace the stems above the blade, draw the hook across the
+			# stalks, then lift the free hand before resetting the wrist.
+			var beat=fposmod(action_time*(1.+.046*sin(identifier)),2.57)
+			var gather=smoothstep(.08,.73,beat)
+			var dip=smoothstep(.32,.99,beat)
+			var cut=smoothstep(1.02,1.53,beat)
+			var lift=smoothstep(1.47,2.29,beat)
+			var reset=smoothstep(1.75,2.48,beat)
+			var low=dip*(1.-lift)
+			var pull=cut*(1.-reset)
+			gather_grip=gather*(1.-smoothstep(1.85,2.28,beat))
+			wanted=Vector2.ONE
+			targets[0]=Vector3(-.32+.219*low-.332*pull,.899-.271*low,.203+.409*low-.139*pull)
+			targets[1]=Vector3(.242-.199*gather_grip+.11*pull,1.009-.134*gather_grip+.23*pull,.246+.402*gather_grip-.11*pull)
+			lean_to=.153+.64*low+.152*gather_grip
+			look_at_work=Vector2(.26-.127*low,.093-.298*pull)
+			var axis=Vector3(-.46+.689*low-.351*pull,-.64-.117*low,.60+.09*low)
+			sickle_axis=sickle_axis.lerp(axis,1.-exp(-dt*12.))
 		"farm":
 			var lift=.5-.5*cos(action_time*2.6+identifier)
 			wanted=Vector2.ONE
@@ -345,6 +379,10 @@ func reach_hand(j:int,b:int,base:float):
 		var retract=smoothstep(10.33,10.83,serve_time)
 		var grip=dish_spot+Vector3((2*j-1)*(.078+.074*retract),-.031+.095*retract,-.122*retract)
 		target=target.lerp(grip,settle)
+	if activity=="lift_sickle" and j==0:
+		var approach=smoothstep(.0,.17,pick_time)
+		hold.x=maxf(hold.x,approach)
+		target=target.lerp(pick_target,approach*(1.-smoothstep(.26,.79,pick_time)))
 	if activity=="lift_hoe" and j==0:
 		var approach=smoothstep(.02,.315,pick_time)
 		var lift=smoothstep(.43,.89,pick_time)
@@ -662,6 +700,9 @@ func pose(t:float,stride:float,amount:float,bend:float,task:=0.,reach:=Vector2.Z
 		if activity=="show_goods":close=.12+.62*smoothstep(1.44,1.84,trade_beat)*(1.-smoothstep(3.92,4.32,trade_beat))
 		elif activity=="sift":close=.67
 		elif activity=="read":close=.61
+		elif activity=="reap":close=.93 if j==0 else .13+.68*gather_grip
+		elif activity=="carry_sickle" and j==0:close=.93
+		elif activity=="lift_sickle" and j==0:close=.1+.83*smoothstep(.14,.25,pick_time)
 		elif activity=="lift_hoe":close=.11+.8*smoothstep(.27,.42,pick_time)
 		elif activity in ["carry","carry_hoe","light","weave","farm","hoe","eat","drink"]:close=.88
 		elif activity in ["greet","wave"]:close=0.

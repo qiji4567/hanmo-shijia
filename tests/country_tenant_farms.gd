@@ -74,6 +74,18 @@ func run() -> void:
 	yard.set_plot_farm(reaper.actor.get_meta("household_plot"),{"crop":"粟","stage":"ripe"})
 	folk.present(.1,2,15.,w)
 	assert(reaper.activity=="收割" and reaper.sickle.visible and not reaper.hoe.visible)
+	camera=Camera3D.new()
+	root.add_child(camera)
+	camera.global_position=reaper.actor.global_position+Vector3(1.7,1.3,1.)
+	camera.make_current()
+	for frame in 32:
+		folk.present(1./24.,2,15.,w)
+		assert(reaper.detailed and reaper.detail.activity=="reap")
+		assert(reaper.sickle.global_position.distance_to(reaper.detail.palm(0))<.001)
+	camera.position+=Vector3.RIGHT*70.
+	folk.present(.05,2,15.,w)
+	assert(not reaper.detailed and reaper.sickle.position.is_equal_approx(Vector3.DOWN*.49))
+	camera.free()
 	folk.sync_farm(22)
 	for tick in 2400: folk.present(.1,0,22.,w)
 	for actor in seen.values():

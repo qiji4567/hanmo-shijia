@@ -246,7 +246,7 @@ func _finish_lunch(r:Dictionary,hour:float,dt:float,first:bool) -> bool:
 		r.pivot=signf(r.depart_angle)*turn
 		r.pivot_arc=absf(r.depart_angle)
 		r.row[0].rotation.y=r.depart_angle*smoothstep(.08,.92,turn)
-		r.action="提锄转身去下一块田" if r.row[0].get_meta("field_tool").get_node("Hoe").visible else "转身去下一块田"
+		r.action="提锄转身去下一块田" if r.row[0].get_meta("field_tool").get_node("Hoe").visible else "提镰转身去下一块田"
 	return true
 
 func _field_day(r: Dictionary, hour: float, dt: float, first: bool) -> void:
@@ -462,8 +462,10 @@ func present(t: float, hour: float, on_shift: Callable, ground, camera: Camera3D
 		if farmer:
 			var tool: Node3D = actor.get_meta("field_tool")
 			tool.visible = not r.has("finish_time") and r.stage in ["duty","outward","homeward"]
-			tool.get_node("Sickle").visible = r.get("field_state",field_state).stage == "ripe"
-			tool.get_node("Hoe").visible = r.get("field_state",field_state).stage != "ripe"
+			var sickle:bool=r.get("field_state",field_state).stage=="ripe"
+			if r.stage=="meal" and not r.has("finish_time"):sickle=r.get("after_lunch_sickle",sickle)
+			tool.get_node("Sickle").visible = sickle
+			tool.get_node("Hoe").visible = not sickle
 			actor.rotation.x = .13 + .08*sin(t*2.6+i) if r.stage == "duty" else 0.
 		var on_porch: bool = r.stage == "porch"
 		var eating: bool = r.eating

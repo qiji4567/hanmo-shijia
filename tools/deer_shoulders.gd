@@ -38,11 +38,11 @@ func run():
 			assert(c.on_foot)
 		atlas._process(1./24.)
 		var body:Node3D=deer.body
-		var aim:=body.to_global(Vector3(.24,.84,0.))
+		var aim:=body.to_global(Vector3(.24,.84+.16*smoothstep(40.,56.,f),0.))
 		c.camera.global_position=aim+body.global_basis*Vector3(.36,.14,2.51)
 		c.camera.look_at(aim)
-		c.camera.fov=41.
-		if f%8==0:
+		c.camera.fov=41.+10.*smoothstep(40.,56.,f)
+		if f%8==0 or f in [55,57,59,61]:
 			print(f," ",deer.activity," ",deer.rig.graze," ",body.global_position)
 			await RenderingServer.frame_post_draw
 			var result:=root.get_texture().get_image().save_png(out.path_join("%03d.png"%f))

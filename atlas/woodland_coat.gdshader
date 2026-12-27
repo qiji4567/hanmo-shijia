@@ -32,10 +32,10 @@ void fragment() {
 	float zone=UV2.y-(fibre?5.:0.);
 	float rough=.82;
 	float spec=.15;
+	float detail=1.-smoothstep(.002,.011,length(fwidth(p)));
 	if (zone>.5) {
 		// Limit guard-hair contrast below the pixel footprint.
 		vec2 fur=vec2(p.x+p.y*.43,p.y-p.x*.24+.09*sin(p.x*11.)+p.z*.67);
-		float detail=1.-smoothstep(.002,.011,length(fwidth(p)));
 		float grain=hash(floor(fur*vec2(136.,440.)));
 		float fleck=hash(floor(fur*vec2(42.,115.)));
 		base*=1.+variation*.11+(grain-.5)*.055*detail+(fleck-.5)*.018*detail;
@@ -65,6 +65,9 @@ void fragment() {
 				cell+=.38*vec2(hash(floor(cell)),hash(floor(cell)+3.))-.08;
 				float rand=hash(floor(cell));
 				float edge=length((fract(cell)-.5)*vec2(1.58,1.));
+				// Break the spot edge in the direction of the flank hair.
+				float strays=fur_noise(vec2(p.x*77.,(p.y-.31*p.x)*495.),variation);
+				edge+=detail*(strays*.16+.068*(grain-.5));
 				float dots=1.-smoothstep(.17+rand*.12,.28+rand*.12,edge);
 				float band=smoothstep(.78,.875,p.y)*(1.-smoothstep(1.065,1.135,p.y))
 					*(1.-smoothstep(.08,.31,p.x))*smoothstep(.018,.105,abs(p.z));
@@ -105,8 +108,27 @@ void fragment() {
 		rough=mix(rough,.82,lid);
 	}
 	if(zone>.5 && zone<2.5) {
-		if (fibre) base*=mix(.86,1.16,COLOR.a);
-		else base*=undercoat(p,variation,wolf?1.06:.92,soaked);
+		if (fibre) {
+			float tip=COLOR.a;
+			float band=smoothstep(.32,.65,tip)*(1.-smoothstep(.72,.89,tip));
+			base*=mix(.77,1.21,tip)*(1.-(wolf?.20:.08)*band);
+			rough=mix(rough,.49,tip*.51);
+		}
+		else {
+			float soft=undercoat(p,variation,wolf?1.06:.92,soaked);
+			// Around the brow use the arc across the skull. Planar stripes
+			// otherwise converge into rings above each eye.
+			float mask=smoothstep(.50,.69,p.x)*smoothstep(wolf?.72:1.18,wolf?.96:1.42,p.y);
+			if(mask>0.) {
+				float arc=atan(abs(p.z)+.0001,p.y-(wolf?.98:1.47));
+				vec2 comb=vec2(p.x,.102*arc+.011*sin(12.*p.x+arc*1.2));
+				comb.y+=.004*fur_noise(comb*vec2(21.,65.),variation);
+				float tufts=fur_noise(comb*vec2(51.,327.),variation);
+				float wisps=fur_noise(comb*vec2(94.,877.),variation);
+				soft=mix(soft,1.+(.15*tufts+.17*wisps)*detail,mask);
+			}
+			base*=soft;
+		}
 	}
 	ALBEDO=OUTPUT_IS_SRGB ? base : pow(base,vec3(2.2));
 	ROUGHNESS=rough;
