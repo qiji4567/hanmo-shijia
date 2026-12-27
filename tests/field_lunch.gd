@@ -9,13 +9,20 @@ func run():
 	var total:=0
 	var checked:=0
 	var ranks={}
-	for index in atlas.scenario.cities.size():
+	var indices:=range(atlas.scenario.cities.size())
+	if OS.has_environment("WORLD_LIST"):
+		indices.clear()
+		for n in OS.get_environment("WORLD_LIST").split(","):indices.append(int(n))
+	var expected:=indices.size()
+	for index in indices:
 		atlas.visit(index)
 		var d=atlas.district
 		var folk=d.households
 		# Liuxi's meal has a real inventory and is tested in village_evening.
 		assert(d.town_name==atlas.scenario.cities[index][0])
 		if folk.village_world!=null:
+			assert(d.town_name=="柳溪村")
+			expected-=1
 			atlas.return_to_map()
 			await process_frame
 			continue
@@ -58,6 +65,7 @@ func run():
 		ranks[d.town_rank]=true
 		atlas.return_to_map()
 		await process_frame
-	assert(checked==atlas.scenario.cities.size()-1 and ranks.size()==7)
+	assert(checked==expected and ranks.size()==7)
+	if not OS.has_environment("WORLD_LIST"):assert(checked==atlas.scenario.cities.size()-1)
 	print("PASS ",total," lunches in ",checked," districts, all seven tiers, remote props restored, work resumed")
 	quit()

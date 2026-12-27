@@ -115,6 +115,7 @@ func attach_hair(kind:String) -> void:
 
 func muzzle_point() -> Vector3:
 	var tip:=Vector3(.963,1.398,0.) if last_style==2 else Vector3(1.033,1.382,0.)
+	if wolf:tip=Vector3(.898,.968,0.) if last_style==4 else Vector3(.977,.966,0.)
 	return get_bone_global_pose(HEAD)*(tip-points[HEAD])
 
 func weather_coat(season:int, wetness:float) -> void:

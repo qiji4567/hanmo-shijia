@@ -14,9 +14,16 @@ func run() -> void:
 	var counted := 0
 	var checked := 0
 	var seen := {}
-	for index in atlas.scenario.cities.size():
+	var expected := 0
+	var indices := range(atlas.scenario.cities.size())
+	if OS.has_environment("WORLD_LIST"):
+		indices.clear()
+		for n in OS.get_environment("WORLD_LIST").split(","): indices.append(int(n))
+	for index in indices:
 		var place: String = atlas.scenario.cities[index][0]
-		if not atlas.farms.registers.has(place): continue
+		if place == "柳溪村": continue
+		assert(atlas.farms.registers.has(place))
+		expected += 3 + int(atlas.scenario.cities[index][3])
 		atlas.visit(index)
 		var d = atlas.district
 		var folk = d.households
@@ -85,5 +92,7 @@ func run() -> void:
 		atlas.return_to_map()
 		await process_frame
 	print("PASS %d named children and elders in %d districts, shared real doors, sheltered courtyards, night sleep and minute-accurate field rotation" % [counted,checked])
-	assert(counted==194 and checked==29)
+	assert(counted==expected and counted==seen.size() and checked>0)
+	if not OS.has_environment("WORLD_LIST"):
+		assert(checked==atlas.scenario.cities.size()-1 and checked==atlas.farms.registers.size())
 	quit()

@@ -35,7 +35,7 @@ func run():
 			for digit in 5:
 				var base=body.rig.digit_base(0,digit)
 				for joint in 2:
-					var pose=body.rig.get_bone_global_pose(base+joint)
+					var pose=body.global_transform*body.rig.get_bone_global_pose(base+joint)
 					var start=tool.to_local(pose.origin)
 					var end=tool.to_local(pose*(Vector3.DOWN*body.rig.FINGER_LENGTH[digit]*(.52 if joint==0 else .48)))
 					var nearest=Geometry3D.get_closest_point_to_segment(Vector3.ZERO,Vector3(start.x,start.y,0.),Vector3(end.x,end.y,0.))

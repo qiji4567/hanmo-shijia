@@ -81,9 +81,11 @@ func run() -> void:
 	quit()
 
 func test_market_lane(atlas) -> void:
-	# The expanded Luoyang footprint occupies the previous farm lot.
-	var cell := Vector2i(1690,-136)
-	atlas.focus = Vector3(26.47860,0,-1.502918)
+	# The expanded road network runs through the former lot. Seed 190
+	# has a working access lane from 吕家庄 southeast of the city.
+	var cell := Vector2i(1690,-134)
+	var point := preload("res://atlas/country_land.gd").unproject(Vector2(cell)*512.)
+	atlas.focus = Vector3(point.x,0,point.y)
 	atlas.open_country(.004)
 	var scene = atlas.country
 	scene.synchronous_tile = true

@@ -76,8 +76,8 @@ func articulate(j:int,grip:float,spread:float):
 func wrap_handle(weight:float):
 	for i in 5:
 		var first=digit_base(0,i)
-		var flex:float=[.26,.28,.33,.31,.87][i]
-		var distal:float=[1.26,1.18,1.12,1.19,-.73][i]
+		var flex:float=[.032,.08,.12,.08,.86][i]
+		var distal:float=[.69,1.08,1.34,1.12,-.12][i]
 		for j in 2:
 			var q=Quaternion(Vector3.BACK,flex if j==0 else distal)
 			set_bone_pose_rotation(first+j,get_bone_pose_rotation(first+j).slerp(q,weight))

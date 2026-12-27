@@ -183,6 +183,9 @@ static func valid_histories(histories: Variant, latest: int, populations := {}) 
 			if key == "pack":
 				var pack = residents[key]
 				if not pack is Dictionary or not pack.get("hour") is int or pack.hour < 0 or pack.hour > latest: return false
+				if pack.has("provided_day"):
+					if not pack.provided_day is int or pack.provided_day<0 or pack.provided_day>floori(pack.hour/24.):return false
+					if not populations.has(town) or pack.provided_day>populations[town].range_state.last_hunt:return false
 				if not pack.get("prey") is int or pack.prey < -1 or pack.prey >= deer_count: return false
 				if pack.prey >= 0 and (not residents.get("fallen") is Dictionary or not residents.fallen.has(pack.prey)): return false
 				for field in ["meat","fullness"]:

@@ -31,6 +31,12 @@ var lead_wolf := 0
 var prey_velocity := Vector3.ZERO
 var recover_time := 0.
 var pack_fullness := 0.
+# A returning adult can give part of its latest meal to the litter once.
+# Den reserves already include the kill in the ten-day population model.
+const DEN_TABLE:=WOLF_DEN+Vector3(0.,0.,-.82)
+var provided_day:=-1
+var sharing:=0.
+var den_ready:=false
 var last_hour := -1.
 var history := preload("res://atlas/wildlife_history.gd").new()
 var last_feeding_clock := -1
@@ -73,6 +79,9 @@ func bind_life_history(town_history: Dictionary) -> void:
 		deer.roll = 1.43
 		pose_fallen_deer(deer,0.)
 	var saved: Dictionary = town_history.get("pack",{})
+	provided_day=saved.get("provided_day",-1)
+	sharing=0.
+	den_ready=false
 	if not saved.is_empty():
 		pack_fullness = saved.fullness
 		last_feeding_clock = saved.hour
@@ -88,6 +97,7 @@ func _remember_pack() -> void:
 		return
 	history.entries["pack"] = {"prey":animals.find(carcass) if not carcass.is_empty() else -1,
 		"meat":float(carcass.get("meat_left",0.)), "fullness":pack_fullness, "hour":history.hour}
+	if provided_day>=0:history.entries.pack.provided_day=provided_day
 
 func model(parent:Node3D,mesh:Mesh) -> MeshInstance3D:
 	var part=MeshInstance3D.new()
@@ -355,9 +365,18 @@ func sync_den(count:int) -> void:
 		var home := WOLF_DEN+Vector3(-.8+i*1.12,0.,-1.54-.47*(i%2))
 		pups.append(canine(i+2,home,.42))
 
+func delivering() -> bool:
+	if pups.is_empty() or not carcass.is_empty() or not quarry.is_empty():return false
+	if sharing>0.:return true
+	if pack_fullness<.48 or not population.has("range_state"):return false
+	var hunt:int=population.range_state.last_hunt
+	return hunt>provided_day and hunt>=0 and population.day-hunt<=3
+
 func animate_den(elapsed:float,dt:float) -> void:
 	if pups.is_empty(): return
 	var age := clampf((posmod(population.day,360)-40.)/210.,0.,1.)
+	var gather:=delivering() and den_ready
+	var feeding_count:=0
 	for i in pups.size():
 		var pup := pups[i]
 		var body:Node3D = pup.body
@@ -367,11 +386,34 @@ func animate_den(elapsed:float,dt:float) -> void:
 		var sleep := maxf(bedding(hour,i),smoothstep(.65,.96,sin(t*.32)))
 		var goal:Vector3 = pup.home+Vector3(.44*cos(t),0.,.86*sin(t*.81))
 		var foot := Vector3(body.position.x,0.,body.position.z)
-		var aligned:float=pup.rig.steer(goal-foot,dt,false,sleep)
+		var wish:=goal-foot
+		var close:=false
+		if gather:
+			sleep=0.
+			var angle:=(float(i)-.5*(pups.size()-1))*.73
+			var fan:=Vector3.FORWARD.rotated(Vector3.UP,angle)
+			goal=DEN_TABLE+fan*(.72*scale_y+.054)
+			close=foot.distance_to(goal)<.048
+			wish=DEN_TABLE-foot if close else goal-foot
+		var aligned:float=pup.rig.steer(wish,dt,false,sleep)
 		var step := foot.move_toward(goal,dt*(1.-sleep)*1.1*aligned)
 		body.position = step - Vector3.UP*sleep*.39*scale_y
 		pup.activity = "偎在窝边打盹" if sleep>.6 else "在窝口追逐嬉闹"
-		pup.rig.pose(elapsed,dt,step.distance_to(foot)/dt if dt>0. else 0.,sleep,0.,.28*(1.-sleep))
+		var biting:=close and body.basis.x.normalized().dot(foot.direction_to(DEN_TABLE))>.93
+		pup.rig.pose(elapsed,dt,step.distance_to(foot)/dt if dt>0. else 0.,sleep,float(biting),.28*(1.-sleep))
+		if gather:
+			var tip:Vector3=body.transform*pup.rig.muzzle_point()
+			if biting and tip.distance_to(DEN_TABLE)<.21:
+				feeding_count+=1
+				pup.activity="低头接食"
+			else:
+				pup.activity="凑向归窝的成狼"
+	if dt>0. and gather and feeding_count>0 and sharing<=0.:
+		provided_day=population.range_state.last_hunt
+		pack_fullness=maxf(0.,pack_fullness-.034*pups.size())
+		sharing=5.4
+		history.record("狼",0,"它回到窝口，俯身给窝里的 %d 只幼狼分食。"%pups.size())
+	sharing=maxf(0.,sharing-dt)
 
 func choose_quarry() -> Dictionary:
 	var registered := population.has("range_state")
@@ -458,6 +500,7 @@ func animate_wolves(elapsed: float, dt: float) -> void:
 		var motion:Vector3=quarry.get("velocity",Vector3.ZERO)
 		prey_velocity=prey_velocity.lerp(motion.limit_length(8.1),1.-exp(-dt*7.))
 	var eaters := 0
+	den_ready=false
 	for i in wolves.size():
 		var wolf: Dictionary = wolves[i]
 		var previous: String = wolf.activity
@@ -493,6 +536,13 @@ func animate_wolves(elapsed: float, dt: float) -> void:
 			speed=lerpf(2.7,7.4,sprint)*(1.-.19*smoothstep(5.5,8.,chase_time))
 			wolf.activity="追赶鹿群" if i==lead_wolf else "从侧面包抄"
 			crouch = 0.
+		elif i==0 and delivering():
+			goal=den
+			speed=2.23
+			crouch=0.
+			at_meal=Vector2(body.position.x,body.position.z).distance_to(Vector2(den.x,den.z))<.058
+			eating_point=DEN_TABLE
+			wolf.activity="俯身喂幼狼" if at_meal else "带食归窝"
 		elif pack_fullness>.55:
 			goal = den
 			crouch = 1. if body.position.distance_squared_to(den)<1. else 0.
@@ -509,10 +559,17 @@ func animate_wolves(elapsed: float, dt: float) -> void:
 		if at_meal: face = eating_point-next
 		var aligned:float=wolf.rig.steer(face,dt,not quarry.is_empty(),crouch)
 		if dt>0. and not feeding: next=trunks.slide(old,old.lerp(next,aligned),.49)
+		if i==0:
+			var posture:float=wolf.get("crouch",crouch)
+			crouch=move_toward(posture,crouch,dt*1.75) if dt>0. else crouch
+			wolf.crouch=crouch
 		body.position = next - Vector3.UP*.39*crouch
 		wolf.patrolling = crouch < .8
 		var pace := next.distance_to(old)/dt if dt>0. else 0.
 		wolf.rig.pose(elapsed,dt,pace,crouch,float(at_meal and body.basis.x.dot(face.normalized())>.55),float(not quarry.is_empty()))
+		if i==0 and at_meal and carcass.is_empty():
+			var muzzle:Vector3=body.transform*wolf.rig.muzzle_point()
+			den_ready=muzzle.distance_to(DEN_TABLE)<.245
 		if dt > 0. and previous != wolf.activity:
 			var prey: Dictionary = quarry if not quarry.is_empty() else carcass
 			history.wolf_change(i,wolf,previous,animals.find(prey) if not prey.is_empty() else -1)
