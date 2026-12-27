@@ -719,7 +719,7 @@ func pose(t:float,stride:float,amount:float,bend:float,task:=0.,reach:=Vector2.Z
 		elif activity in ["greet","wave"]:close=0.
 		if serve_time>10.:close*=1.-smoothstep(10.15,10.54,serve_time)
 		rig.articulate(j,lerpf(.17+.042*cycle,close,hold[j]),.32+.5*hold[j]*(1.-close))
-	if j==0 and activity in ["reap","carry_sickle","lift_sickle"]:
+		if j==0 and activity in ["reap","carry_sickle","lift_sickle"]:
 			rig.wrap_handle(hold.x*(smoothstep(.135,.245,pick_time) if activity=="lift_sickle" else 1.))
 	if is_inside_tree():
 		fabric.update(dt,skirt.global_transform,self,folds,bend,identifier)

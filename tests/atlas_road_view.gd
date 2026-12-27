@@ -43,18 +43,35 @@ func run() -> void:
 	country.zoom(false,Vector2.ZERO)
 	country.zoom(true,Vector2(18,18))
 	assert(country.transport.followed==id)
-	var p: Vector2 = country.target
-	atlas.advance_time(.25)
-	atlas.present_country(0.)
-	assert(country.target.distance_to(p)>10. and country.transport.along_road(country.target))
+	# Measure the moving cart before advancing over the next hourly hazard tick.
+	var route: Dictionary = country.transport.followed_route
+	assert(atlas.roads.closure_note(route.a,route.b).is_empty())
+	assert(layer.parties[layer.party_picker.selected].moving)
 	atlas.automatic = true
 	var moving: Vector2 = country.target
+	var before: float = country.world_hour
 	atlas._process(1.)
+	assert(absf(country.world_hour-before-1./3600.)<.0000001)
 	assert(country.target.distance_to(moving) > .8 and country.target.distance_to(moving) < 1.9)
 	atlas.automatic = false
 	var stopped: Vector2 = country.target
-	atlas.present_country(.5)
-	assert(country.target.is_equal_approx(stopped))
+	var paused_hour: float = country.world_hour
+	atlas._process(.5)
+	assert(country.world_hour==paused_hour and country.target.is_equal_approx(stopped))
+	atlas.advance_time(.25)
+	atlas.present_country(0.)
+	assert(country.target.distance_to(stopped)>10. and country.transport.along_road(country.target))
+	# A closed road freezes the same crew even as the simulation clock advances.
+	if atlas.roads.closure_note(route.a,route.b).is_empty():
+		atlas.roads.set_closures({route.a:"测试封路"},country.world_hour)
+	atlas.automatic = true
+	stopped = country.target
+	before = country.world_hour
+	country.hud_timer = 0.
+	atlas._process(1.)
+	assert(country.world_hour>before and country.transport.followed==id)
+	assert(country.target.is_equal_approx(stopped) and "封路等候" in country.status.text)
+	atlas.automatic = false
 	country.move_target(stopped+Vector2.ONE)
 	assert(country.transport.followed.is_empty())
 	atlas.close_country()

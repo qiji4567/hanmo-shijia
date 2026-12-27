@@ -319,16 +319,14 @@ func place_herd()->void:
 	var herd: Array = fauna.animals
 	var length := float(route.length)
 	for i in herd.size():
-		var row: Array = herd[i]
-		var deer: Node3D = row[0]
+		var row: Dictionary = herd[i]
+		var deer: Node3D = row.body
 		var sample:Dictionary = Pathing.sample(route, minf(length, 28. + float(i) * 26.))
 		var side := Vector3(cos(sample.heading), 0, -sin(sample.heading))
 		var home: Vector3 = sample.point + side * (7.2 + float(i % 3) * 1.4)
 		deer.position = home
-		row[1] = home
-		herd[i] = row
+		row.home = home
 		grazers.append(deer)
-	fauna.animals = herd
 
 func add_traveler(at:Vector3, heading:float)->void:
 	var walker := WalkerBody.new()
