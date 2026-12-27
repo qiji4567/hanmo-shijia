@@ -12,7 +12,8 @@ func ring(axis:Vector3)->Basis:
 	side=side.normalized()
 	return Basis(side,axis,side.cross(axis).normalized())
 
-func branch(a:Vector3,b:Vector3,root_radius:float,tip_radius:float,sides:int=5)->void:
+func branch(a:Vector3,b:Vector3,root_radius:float,tip_radius:float,sides:int=5,
+		start_flex:float=0.,end_flex:float=0.,phase:float=0.)->void:
 	var frame:=ring((b-a).normalized())
 	for i in sides:
 		var u:=frame*Vector3(cos(i*TAU/sides),0,sin(i*TAU/sides))
@@ -21,14 +22,17 @@ func branch(a:Vector3,b:Vector3,root_radius:float,tip_radius:float,sides:int=5)-
 			var axis:Vector3=u if n in [0,3] else v
 			var pos:Vector3=(a+axis*root_radius) if n<2 else (b+axis*tip_radius)
 			bark.set_normal(axis)
+			bark.set_uv2(Vector2(start_flex if n<2 else end_flex,phase))
 			bark.add_vertex(pos)
 
-func sprig(center:Vector3,width:Vector3,length:Vector3,tile:Vector2,shade:float)->void:
+func sprig(center:Vector3,width:Vector3,length:Vector3,tile:Vector2,shade:float,
+		start_flex:float=0.,end_flex:float=0.,phase:float=0.)->void:
 	var corners:=[center-width-length,center+width-length,center+width+length,center-width+length,center+Vector3.UP*width.length()*.23]
 	var uvs:=[Vector2(0,1),Vector2(1,1),Vector2(1,0),Vector2(0,0),Vector2(.5,.5)]
 	for i in 4:
 		for n in [i,(i+1)%4,4]:
 			foliage.set_uv((tile+uvs[n])*.5)
+			foliage.set_uv2(Vector2(lerpf(start_flex,end_flex,uvs[n].y),phase))
 			foliage.set_color(Color(shade,shade,shade))
 			var normal:Vector3=(Vector3.UP*1.6+(corners[n]-center)).normalized()
 			foliage.set_normal(normal)
@@ -40,33 +44,13 @@ func tree(conifer:bool,seed_value:int)->Array:
 	foliage.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var height:=1.68 if conifer else 1.30
 	var lean:=Vector3(random.randf_range(-.085,.085),0,random.randf_range(-.10,.10))
-	branch(Vector3(0,-.09,0),Vector3.UP*.58+lean*.35,.07,.047)
-	branch(Vector3.UP*.58+lean*.35,Vector3.UP*height+lean,.047,.008)
 	if conifer:
-		for whorl in 7:
-			var level:float=.28+whorl*.194+random.randf_range(-.032,.032)
-			var reach:float=.55*(1.0-whorl*.128)
-			for i in 7:
-				var theta:float=i*TAU/7+whorl*2.39+random.randf_range(-.24,.24)
-				var out:=Vector3(cos(theta),0,sin(theta))
-				var side:=Vector3(-out.z,0,out.x)
-				var root:=Vector3.UP*level+lean*(level/height)
-				var shoulder:=root+out*reach*.44+Vector3.UP*random.randf_range(.015,.09)
-				var tip:=root+out*(reach*random.randf_range(.81,1.24))-Vector3.UP*(reach*random.randf_range(.06,.44))
-				if i%2==0:
-					branch(root,shoulder,.018,.011)
-					branch(shoulder,tip,.011,.003,3)
-				# Outward-facing fans are wide at the shoulder and tapered at the tip.
-				var fan:=side*(.042+reach*.46)
-				sprig((shoulder+tip)*.5,fan,(tip-shoulder)*.82,Vector2(1,0),.68+.30*level/height)
-				sprig(shoulder,fan*.82,(shoulder-root)*.67+Vector3.UP*.08,Vector2(1,0),.74+.22*level/height)
-				for flank:float in [-1.,1.]:
-					var fork:=shoulder.lerp(tip,.35)
-					var shoot:=out*reach*.28+side*reach*.37*flank+Vector3.UP*reach*random.randf_range(-.22,.16)
-					sprig(fork+shoot*.45,fan*.52,shoot*.65,Vector2(1,0),random.randf_range(.56,.90))
-		sprig(lean+Vector3.UP*(height-.10),Vector3.RIGHT*.07,Vector3.UP*.12,Vector2(1,0),.97)
-		sprig(lean+Vector3.UP*(height-.10),Vector3.BACK*.07,Vector3.UP*.12,Vector2(1,0),.97)
+		pine(lean,height)
+		bark.index()
+		foliage.index()
 	else:
+		branch(Vector3(0,-.09,0),Vector3.UP*.58+lean*.35,.07,.047)
+		branch(Vector3.UP*.58+lean*.35,Vector3.UP*height+lean,.047,.008)
 		for i in 13:
 			var theta:=i*2.39996+random.randf_range(-.23,.23)
 			var o:=Vector3(cos(theta),0,sin(theta))
@@ -88,6 +72,88 @@ func tree(conifer:bool,seed_value:int)->Array:
 				if j==0:
 					sprig(tip+Vector3.UP*.09,o*span,(side*.72+Vector3.UP*.58)*span,Vector2.ZERO,.87)
 	return [bark.commit(),foliage.commit()]
+
+# Four tapered clusters take the same number of triangles as a rectangular
+# sprig. Their tips point around the shoot and the two rear clusters start
+# further up the stem. The silhouette survives alpha mipmap filtering.
+func needle_spray(root:Vector3, tip:Vector3, across:Vector3, shade:float)->void:
+	var stem:=tip-root
+	var axis:=stem.normalized()
+	var side:=across.slide(axis).normalized()
+	var up:=axis.cross(side)
+	var span:=across.length()
+	var phase:=root.dot(Vector3(17.1,37.2,-14.8))
+	for i in 4:
+		var angle:=phase+i*2.39996
+		var aim:=side*cos(angle)+up*sin(angle)
+		var base:=root+stem*(.06*i)
+		var edge:=axis.cross(aim)*span*(.52+.09*sin(angle))
+		var point:=base+stem*(.68+.22*cos(1.3*angle))+aim*span*(1.03+.27*sin(2.*angle))
+		if i==0: point=tip+aim*span*.39
+		var normal:=(Vector3.UP+aim*.67).normalized()
+		var color:=shade*(.90+.09*cos(angle))
+		var points:=[base-edge,base+edge,point]
+		var uvs:=[Vector2(.526,.486),Vector2(.974,.486),Vector2(.75,.009)]
+		for j in 3:
+			var c:=color*(1.09 if j==2 else .94)
+			foliage.set_uv(uvs[j])
+			foliage.set_uv2(Vector2(0.,-2.-fposmod(angle,TAU)))
+			foliage.set_normal(normal)
+			foliage.set_color(Color(c,c,c))
+			foliage.add_vertex(points[j])
+
+# The leader bears staggered whorls. Each lateral starts on an actual
+# piece of wood, curves outwards and carries its own two ranks of needles.
+func pine(lean:Vector3,height:float)->void:
+	var collar:=Vector3.UP*.098
+	var leader:=Vector3.UP*height+lean
+	branch(Vector3.DOWN*.065,collar,.061,.043,8)
+	branch(collar,leader,.043,.006,7)
+	for i in 6:
+		var angle:=i*TAU/6.+random.randf_range(-.29,.29)
+		var root:=Vector3(cos(angle),0,sin(angle))*random.randf_range(.12,.20)
+		branch(collar*.78,root*.50+Vector3.UP*.019,.024,.017,5)
+		branch(root*.50+Vector3.UP*.019,root-Vector3.UP*.016,.017,.006,4)
+	for tier in 8:
+		var age:=float(tier)/7.
+		var count:=random.randi_range(5,7)
+		for j in count:
+			var angle:=tier*2.19+TAU*j/count+random.randf_range(-.22,.22)
+			var out:=Vector3(cos(angle),0,sin(angle))
+			var side:=Vector3(-out.z,0,out.x)
+			var base:=collar.lerp(leader,.20+.707*age+random.randf_range(-.048,.048))
+			var reach:=random.randf_range(.34,.46)*(1.-.72*age)
+			var sweep:=.049*sin(2.7*angle+age*15.)
+			var elbow:=base+out*reach*.53+Vector3.UP*(lerpf(-.038,.074,age)+.56*sweep)
+			var tip:=base+out*reach+side*reach*random.randf_range(-.21,.21)+Vector3.UP*(lerpf(-.048,.14,age)+sweep)
+			var thick:=lerpf(.013,.005,age)
+			branch(base,elbow,thick,thick*.62,4)
+			branch(elbow,tip,thick*.62,.002,3)
+			var shade:=.65+.26*age+random.randf_range(-.07,.05)
+			for k in 5:
+				var u:=(k+.3)/5.
+				var joint:=base.lerp(elbow,.43+.57*u*2.) if u<.5 else elbow.lerp(tip,(u-.5)*1.54)
+				var sign_side:=1. if k%2 else -1.
+				var extent:=reach*random.randf_range(.24,.40)
+				var twig:=joint+(out*.78+side*sign_side*(1.-.42*u))*extent
+				twig.y+=random.randf_range(-.035,.047)+.041*age
+				branch(joint,twig,.004,.0015,3)
+				var fan:=(side-out*sign_side*.72+Vector3.UP*random.randf_range(-.77,.77)).normalized()
+				var width:=.021+extent*.33
+				needle_spray(joint,joint.lerp(twig,1.49),fan*width*1.23,shade)
+				if k%2==0:
+					var bud:=twig+Vector3.UP*.049+out*width
+					needle_spray(twig,twig.lerp(bud,1.33),side*width*.81,shade+.05)
+			var bud:=tip+out*.074+Vector3.UP*.05
+			needle_spray(elbow.lerp(tip,.79),tip.lerp(bud,1.46),side*.069,shade+.06)
+	for i in 5:
+		var out:=Vector3.RIGHT.rotated(Vector3.UP,i*TAU/5.)
+		needle_spray(leader-Vector3.UP*.13,leader+out*.061+Vector3.UP*.05,out.cross(Vector3.UP)*.042,.97)
+
+func distant_trunk()->ArrayMesh:
+	bark.begin(Mesh.PRIMITIVE_TRIANGLES)
+	branch(Vector3.DOWN*.06,Vector3.UP*.84,.054,.027,4)
+	return bark.commit()
 
 func distant_boughs(drooping:bool=false)->ArrayMesh:
 	bark.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -116,8 +182,8 @@ func distant_tree(conifer:bool)->ArrayMesh:
 		if conifer:
 			# Three narrowing tiers leave gaps between the needle-bearing boughs.
 			for tier in 3:
-				var width:=.46-.115*tier
-				var crown:=out*width*.54+Vector3.UP*(.55+.42*tier)
+				var width:=.36-.097*tier
+				var crown:=out*width*.54+Vector3.UP*(.67+.36*tier)
 				sprig(crown,side*width,Vector3.UP*.32-out*width*.66,Vector2(1,0),.73+.095*tier)
 		else:
 			sprig(out*.24+Vector3.UP*.91,side*.52,Vector3.UP*.43-out*.27,Vector2.ZERO,.88)

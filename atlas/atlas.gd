@@ -248,7 +248,15 @@ func _ready() -> void:
 			break
 		if arg.begins_with("--city="):
 			for i in scenario.cities.size():
-				if scenario.cities[i][0]==arg.trim_prefix("--city="): visit(i); break
+				if scenario.cities[i][0]==arg.trim_prefix("--city="):
+					visit(i)
+					if "--wildlife" in OS.get_cmdline_user_args() and district!=null:
+						district.fill_animal_menu()
+						district.follow_animal(0)
+					elif "--street" in OS.get_cmdline_user_args() and district!=null:
+						district.select_view(1)
+						district.street()
+					break
 
 func regenerate() -> void:
 	journal = FieldJournal.new()
@@ -726,6 +734,8 @@ func open_nature() -> void:
 	# Previously visited herds are also available for comparison from the national atlas.
 	for town: String in journal.deer_populations:
 		if town not in towns: towns.append(town)
+	for city in scenario.cities:
+		if city[0] not in towns: towns.append(city[0])
 	nature_panel.herd_ledger.setup(towns,local_herd)
 	nature_panel.zebra_encounter = journal.zebra_encounter
 	nature_panel.herd_ledger.days_requested.connect(begin_herd_wait)
@@ -1754,10 +1764,17 @@ func inspect_party(route: Dictionary, party: Dictionary) -> void:
 	select_free_view()
 	open_country(.001)
 	if country == null: return
-	country.look_at_site(country.land.from_map(p),13.,-.75,.21)
+	var cart: bool = party.kind in ["马车","驴车"]
+	var distance_m := (4. if party.kind=="驴车" else 4.54) if cart else 5.2
+	country.look_at_site(country.land.from_map(p),distance_m,-.75,.16)
 	country.transport.watch(route,party.id)
+	country.hud_timer = 0.
 	country.view_radius = country.radius
 	present_country(0.)
+	var actor: Node3D = country.transport.actors.get(party.id)
+	if actor:
+		country.heading = actor.rotation.y - (.62 if cart else .48)
+		country.move_camera()
 
 func toggle_overlay() -> void:
 	if showing_habitats: toggle_habitats()
@@ -1882,7 +1899,7 @@ func advance_time(dt:float) -> void:
 		var prior_hour: int = climate.hours
 		climate.advance(step, season, next_term)
 		if climate.hours>prior_hour and (climate.hours+10)%24==0:
-			journal.advance_herds(travel_day())
+			journal.advance_herds(travel_day(), district.town_name if district!=null and nature_panel==null else "", season)
 			if district!=null:
 				district.nature.wildlife.sync_population(local_herd(district.town_name))
 			if nature_panel!=null and nature_panel.wildlife_watch!=null:
@@ -2133,6 +2150,8 @@ func visit(index:int,receipt:String="")->void:
 	district.nature.wildlife.bind_life_history(journal.town_history(city[0]))
 	if city[0] == "柳溪村":
 		district.bind_liuxi_birds(journal.meadow_birds,journal.poultry_yard,floori(atmosphere_time + 10.))
+	elif scenario is HanScenario:
+		district.bind_regional_birds(journal.flock_for(city[0]),floori(atmosphere_time+10.))
 	district.leisure.purse=street_purse
 	district.market_journal = journal
 	toolbar_button(district.visit_actions, "山川手记", open_nature)

@@ -149,6 +149,23 @@ static func swarm(parent: Node3D, center: Vector3, severity: float, seed_value: 
 static func ground_point(land, p: Vector2, lift := .06) -> Vector3:
 	return Vector3(p.x,land.height_at(p.x,p.y)+lift,p.y)
 
+const SOIL_LIFT:=.11
+
+static func soil_height(land,x:float,z:float)->float:
+	return land.height_at(x,z)+SOIL_LIFT
+
+# Signed distance to the field border. Both the earth mesh and shoe
+# probes use the same crest, including the opening of the irrigation ditch.
+static func bank_lift(p:Vector2,center:=MILLET_PLOT)->float:
+	var q=p-center
+	var inward=minf(10.-absf(q.x),8.5-absf(q.y))
+	if inward>.65:return SOIL_LIFT
+	if inward<-.68:return 0.
+	var opening=smoothstep(.48,1.,absf(q.y+7.5)) if q.x<-9.3 else 1.
+	var ripple=sin(p.x*2.31+p.y*.83)*.027+cos(p.y*3.13-p.x*.71)*.018
+	var mound=1.-smoothstep(.07,.61,absf(inward+ripple))
+	return SOIL_LIFT*smoothstep(-.59,.28,inward)+mound*opening*(.247+.018*sin(p.x*5.-p.y*3.4))
+
 static func field_soil(land, material: ShaderMaterial, center := MILLET_PLOT) -> MeshInstance3D:
 	var b := Farm.Builder.new()
 	var size := Vector2(20.,17.)
@@ -157,19 +174,29 @@ static func field_soil(land, material: ShaderMaterial, center := MILLET_PLOT) ->
 		for col in 5:
 			var a := corner+Vector2(col*4.,row*4.25)
 			var d := a+Vector2(4.,4.25)
-			b.quad(ground_point(land,a,.11),ground_point(land,Vector2(d.x,a.y),.11),
-				ground_point(land,d,.11),ground_point(land,Vector2(a.x,d.y),.11),Farm.SOIL,6.)
-	# A low earth bund contains the plot. Its inlet opens into the side ditch.
-	for start_end in [[corner,corner+Vector2(size.x,0)], [corner+Vector2(size.x,0),corner+size],
-			[corner+size,corner+Vector2(0,size.y)], [corner+Vector2(0,size.y),corner+Vector2(0,2.)]]:
-		var a: Vector2 = start_end[0]
-		var z: Vector2 = start_end[1]
-		var normal := (z-a).normalized().orthogonal()*.38
-		for i in 5:
-			var x := a.lerp(z,i/5.)
-			var y := a.lerp(z,(i+1.)/5.)
-			b.quad(ground_point(land,x+normal,.10),ground_point(land,x,.35),ground_point(land,y,.35),ground_point(land,y+normal,.10),Farm.SOIL,0.)
-			b.quad(ground_point(land,x,.35),ground_point(land,x-normal,.10),ground_point(land,y-normal,.10),ground_point(land,y,.35),Farm.SOIL,0.)
+			b.quad(ground_point(land,a,SOIL_LIFT),ground_point(land,Vector2(d.x,a.y),SOIL_LIFT),
+				ground_point(land,d,SOIL_LIFT),ground_point(land,Vector2(a.x,d.y),SOIL_LIFT),Farm.SOIL,6.)
+	# Join nested perimeter strips rather than leaving four open vertical
+	# ends. Break up the foot of the bank with an irregular, feathered edge.
+	var rims=[.64,.43,.25,.09,-.04,-.19,-.36,-.51,-.65]
+	for side in 4:
+		var sign_a:Vector2=[Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)][side]
+		var sign_b:Vector2=[Vector2(1,-1),Vector2(1,1),Vector2(-1,1),Vector2(-1,-1)][side]
+		var last=PackedVector3Array()
+		var count=44 if side%2==0 else 38
+		for k in count+1:
+			var row=PackedVector3Array()
+			for j in rims.size():
+				var p=center+sign_a.lerp(sign_b,float(k)/count)*(size*.5-Vector2.ONE*rims[j])
+				var h=bank_lift(p,center)
+				if j==0:h-=.012
+				if j==rims.size()-1:h-=.016
+				row.append(ground_point(land,p,h))
+				if k==0 or j==0:continue
+				var tint=Color("#76583c").lerp(Color("#917448"),.23+.13*sin(p.x+p.y*2.))
+				if j==rims.size()-1:b.feather(last[j-1],last[j],row[j],row[j-1],tint)
+				else:b.quad(last[j-1],last[j],row[j],row[j-1],tint,0.)
+			last=row
 	var inlet := corner+Vector2(0,1.)
 	for i in 5:
 		var a := inlet-Vector2(i*2.,0)

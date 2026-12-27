@@ -1,4 +1,5 @@
 extends RefCounted
+const HanScenario=preload("res://atlas/han_scenario.gd")
 
 const Watershed = preload("res://atlas/district_watershed.gd")
 const Journal = preload("res://atlas/field_journal.gd")
@@ -15,6 +16,8 @@ const RuralHaul = preload("res://atlas/rural_haul.gd")
 const MAP_FIELDS := ["focus", "distance", "yaw", "pitch", "view_focus", "view_distance", "view_yaw", "view_pitch"]
 const TOWN_FIELDS := ["target", "radius", "heading", "elevation", "view_target", "view_radius", "view_heading", "view_elevation", "elapsed", "selection", "on_foot"]
 const COUNTRY_FIELDS := ["target", "center", "radius", "view_radius", "heading", "elevation", "subject_height", "on_foot", "sailing"]
+const Raptors = preload("res://atlas/meadow_raptors.gd")
+const ANIMAL_GROUPS := {"鹿":"animals","狼":"wolves","幼狼":"pups","草甸鸟":"birds"}
 
 const CAMERA_FIELDS := ["inspection_height", "view_inspection_height", "flight_elevation"]
 const LEGACY_WATERFALL_VIEW := 10
@@ -66,6 +69,70 @@ func _country_state(country) -> Dictionary:
 	state.wildlife = watched.get_meta("animal_id","") if is_instance_valid(watched) else ""
 	return state
 
+func _district_animal(d) -> Dictionary:
+	# Popup rows are filtered by life stage and survival. The species array
+	# retains the original index even when an earlier deer has died.
+	if d.tracked_animal.is_empty() or not is_instance_valid(d.following) or d.following.is_queued_for_deletion(): return {}
+	var birds=d.nature.wildlife.avian
+	if birds!=null:
+		if is_same(d.tracked_animal,birds.hawk): return {"species":"雀鹰","index":0}
+		if d.tracked_sparrow>=0 and d.sparrow_present(d.tracked_sparrow):
+			return {"species":"树麻雀","index":d.tracked_sparrow}
+	for species in ANIMAL_GROUPS:
+		var group: Array = d.nature.wildlife.get(ANIMAL_GROUPS[species])
+		for i in group.size():
+			if is_same(group[i],d.tracked_animal) and group[i].get("body")==d.following:
+				return {"species":species,"index":i}
+	return {}
+
+func _valid_tracking(town: Dictionary, herd: Dictionary, birds: Dictionary = {}) -> bool:
+	var pack = town.get("watching_pack",false)
+	if not pack is bool or not town.get("frame_pack_zoom",false) is bool: return false
+	if pack and (town.on_foot or town.selection!=7): return false
+	var ref = town.get("tracked_animal",{})
+	if not ref is Dictionary: return false
+	if ref.is_empty(): return true
+	if pack or town.on_foot or not ref.get("species") is String: return false
+	if ref.species=="雀鹰": return not birds.is_empty() and _integer(ref.get("index"),0,0)
+	if ref.species=="树麻雀": return ref.get("index") is int and Raptors.live_slot(birds,ref.index)>=0
+	if not ANIMAL_GROUPS.has(ref.species): return false
+	var counts := {"鹿":herd.get("animals",[]).size(),"狼":2,"幼狼":herd.get("range_state",{}).get("pups",0),"草甸鸟":12}
+	return _integer(ref.get("index"),0,counts[ref.species]-1)
+
+func _restore_tracking(d, town: Dictionary) -> void:
+	d.watching_pack = town.get("watching_pack",false)
+	d.frame_pack_zoom = town.get("frame_pack_zoom",d.watching_pack)
+	var ref: Dictionary = town.get("tracked_animal",{})
+	if ref.is_empty(): return
+	if ref.species in ["雀鹰","树麻雀"]:
+		var birds=d.nature.wildlife.avian
+		if birds==null: return
+		if ref.species=="树麻雀":
+			var slot:=Raptors.live_slot(birds.state,ref.index)
+			if slot<0:return
+			d.tracked_sparrow=ref.index
+			d.tracked_animal=birds.flock[slot]
+			d.following_name="树麻雀 %d 号" % (ref.index+1)
+		else:
+			d.tracked_animal=birds.hawk
+			d.following_name="雀鹰"
+		d.following=d.tracked_animal.body
+		d.tracking_height=0.
+		return
+	var group: Array = d.nature.wildlife.get(ANIMAL_GROUPS[ref.species])
+	if ref.index>=group.size(): return
+	var member: Dictionary = group[ref.index]
+	if not member.has("body"): return
+	d.tracked_animal = member
+	d.following = member.body
+	d.tracking_height = {"鹿":.94,"狼":.74,"幼狼":.74,"草甸鸟":0.}[ref.species]
+	d.following_name = "%s %d 号" % [ref.species,ref.index+1]
+	if ref.species=="鹿":
+		d.following_name = ("门外" if member.home.x>0 else "林缘")+d.following_name
+		if member.stage=="幼年": d.following_name += "（幼鹿）"
+	# present(0) places the restored camera on the reconstructed actor, while
+	# preserving the saved radius and orbit, even if the actor has moved.
+
 func _road_view(atlas) -> Dictionary:
 	var panel = atlas.road_atlas
 	return {"visible":panel.visible or panel in atlas.country_hidden or panel in atlas.hidden_during_visit,
@@ -84,6 +151,9 @@ func save_atlas(atlas) -> bool:
 		town["route_menu"] = d.road_panel.visible
 		town["destination"] = d.destination_picker.selected
 		town["farm_plot"] = d.farmsteads.displayed
+		town["watching_pack"] = d.watching_pack
+		town["frame_pack_zoom"] = d.frame_pack_zoom
+		town["tracked_animal"] = _district_animal(d)
 	var campaign := {}
 	var screen = atlas.campaign_screen
 	if screen != null:
@@ -146,7 +216,9 @@ func _town_selection(atlas, data: Dictionary) -> int:
 				return INVALID_TOWN_VIEW
 			return WATERFALL_VIEW if has_stream else SANDBAR_VIEW
 		if selection >= 9: selection += 3
-	if place == "柳溪村" and selection in [preload("res://atlas/district.gd").HAWK_VIEW, preload("res://atlas/district.gd").YARD_VIEW]:
+	if selection == preload("res://atlas/district.gd").HAWK_VIEW and (place == "柳溪村" or atlas.scenario is HanScenario):
+		return selection
+	if selection == preload("res://atlas/district.gd").YARD_VIEW and place == "柳溪村":
 		return selection
 	if _integer(selection, -1 if data.version >= 7 else 0, WATERFALL_VIEW if has_stream else SANDBAR_VIEW):
 		return selection
@@ -327,6 +399,10 @@ func restore(data: Dictionary) -> bool:
 		return false
 	var journal := Journal.new()
 	if data.version >= 3 and (not data.get("journal") is Dictionary or not journal.restore(data.journal,int(data.weather.hours)+10)): return false
+	if not data.town.is_empty():
+		var local_name: String = atlas.scenario.cities[data.location][0]
+		var birds: Dictionary = journal.meadow_birds if local_name=="柳溪村" else journal.regional_flocks.get(local_name,{})
+		if not _valid_tracking(data.town,journal.deer_populations.get(local_name,{}),birds): return false
 	var hazards := Hazards.new()
 	hazards.setup(atlas.relief, atlas.scenario.cities, data.seed, data.weather.hours)
 	if data.version >= 4:
@@ -481,6 +557,7 @@ func restore(data: Dictionary) -> bool:
 		d.selection = _town_selection(atlas, data)
 		if data.version < 7 and data.town.selection == LEGACY_WATERFALL_VIEW and d.selection == SANDBAR_VIEW and not d.on_foot:
 			d.select_view(SANDBAR_VIEW)
+		_restore_tracking(d,data.town)
 		d.walker.position = data.town.foot
 		d.viewpoint.select(d.viewpoint.get_item_index(d.selection) if d.selection >= 0 else -1)
 		d.destination_picker.select(data.town.destination)

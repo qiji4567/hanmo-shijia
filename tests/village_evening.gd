@@ -29,6 +29,22 @@ func run() -> void:
 		assert(folk.residents.lin_po == actor and old.distance_to(actor.position) < .25)
 		if actor.bowl.visible and actor.kneeling > .95: break
 	assert(tick < 350 and actor.position.distance_to(stall) > 3.)
+	assert(actor.high_detail and actor.near_body.activity=="eat")
+	var body=actor.near_body
+	var lowest:=INF
+	var highest:=-INF
+	for frame in 36:
+		tick+=1
+		folk.animate(tick*.1)
+		assert(actor.high_detail and actor.near_body==body and body.kneel>.98)
+		var palms:Vector3=(body.palm(0)+body.palm(1))*.5
+		assert(actor.bowl.global_position.distance_to(palms)<.06)
+		lowest=minf(lowest,actor.bowl.global_position.y)
+		highest=maxf(highest,actor.bowl.global_position.y)
+		for b in body.limbs:
+			var knee:Vector3=body.rig.get_bone_global_pose(b+5).origin
+			assert(knee.z>.34 and knee.y>.045 and knee.y<.19)
+	assert(highest-lowest>.21)
 	var front: Transform3D = folk.public_sites[Street.HOUSE_ROOMS.lin]
 	assert(actor.position.distance_to(front.origin) < 3. and "林家门前" in actor.get_meta("activity"))
 	assert(world.state.households.lin.grain == stock-1, "Playing the meal must not spend another ration")
@@ -80,7 +96,7 @@ func check_dusk_button() -> bool:
 	atlas._process(.1)
 	assert(folk.residents.he_zhao == farmer and folk.residents.lin_po == seller)
 	assert("沿路回何家" in farmer.get_meta("activity") and "沿路回林家" in seller.get_meta("activity"))
-	assert(field.distance_to(farmer.position) > .01 and field.distance_to(farmer.position) < .7)
+	assert(field.distance_to(farmer.position) > .01 and field.distance_to(farmer.position) < .16)
 	assert(market.distance_to(seller.position) > .01 and market.distance_to(seller.position) < .25)
 	atlas.free()
 	return true

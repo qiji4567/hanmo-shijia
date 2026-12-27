@@ -4,6 +4,11 @@ render_mode cull_disabled;
 uniform vec4 base_color : source_color = vec4(.6,.5,.35,1.);
 uniform int surface_kind = 0;
 #include "res://atlas/ground_weather.gdshaderinc"
+uniform sampler2D scan : source_color,filter_linear_mipmap_anisotropic,repeat_enable,hint_default_white;
+uniform sampler2D relief_map : hint_normal,filter_linear_mipmap_anisotropic,repeat_enable;
+uniform sampler2D rough_map : filter_linear_mipmap_anisotropic,repeat_enable;
+uniform float grain=0.;
+uniform float tint=0.;
 uniform float snow;
 uniform float wet;
 uniform sampler2D wood_scan : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -57,6 +62,16 @@ void fragment(){
 	float surface_roughness=.94;
 	float surface_specular=.12;
 	vec3 base=base_color.rgb;
+	vec2 uv=p*(surface_kind==5 ? .226 : .51);
+	if(surface_kind==3 && abs(wn.y)<.5) uv=vec2(p.x*.74,p.y*.44);
+	if(surface_kind==1) uv=UV*.39;
+	vec3 scan_color=texture(scan,uv).rgb;
+	float grey=dot(scan_color,vec3(.26,.61,.13));
+	float exposure=clamp(grey*2.16,.43,1.46);
+	shade*=mix(1.,exposure,grain);
+	if(surface_kind!=5) shade*=.7+.3*smoothstep(0.,.69,wp.y);
+	base*=mix(vec3(.98,.89,.82),vec3(.88,.94,1.04),tint);
+	float road_detail=0.;
 	if(surface_kind==1){
 		// Each pair of pan and cover tiles runs down the slope; UV distances are metres.
 		vec2 course=UV/vec2(.26,.39);
@@ -88,13 +103,13 @@ void fragment(){
 		float end=upright?n.y:(crosswise?n.x:n.z);
 		float curl=noise2(vec2(across*3.1+timber_seed,along*.9))-.5;
 		vec2 grain_uv=vec2(across*.55+.41+curl*.018,along*.29+.37);
-		vec3 scan=texture(wood_scan,grain_uv).rgb;
-		float fibre=dot(scan,vec3(.27,.57,.16));
+		vec3 wood_sample=texture(wood_scan,grain_uv).rgb;
+		float fibre=dot(wood_sample,vec3(.27,.57,.16));
 		float phase=across*66.+curl*2.35+1.9*noise2(vec2(across*6.,along*.41));
 		float band=sin(phase)*.5+.5;
 		float split=pow(.5+.5*cos(phase*2.37),12.)*(.4+.6*noise2(vec2(across,along*3.)));
 		float resolve=1.-smoothstep(.25,1.45,fwidth(phase));
-		vec3 seasoned=mix(base,scan*vec3(.90,.71,.53),.66);
+		vec3 seasoned=mix(base,wood_sample*vec3(.90,.71,.53),.66);
 		float rings=sin(length(vec2(timber_m.x+timber_m.y*.42,timber_m.z+timber_m.y*.8))*77.+curl*3.);
 		base=mix(seasoned*(.74+.40*band*resolve-.35*split*resolve),seasoned*(.87+.13*rings),smoothstep(.72,.93,end));
 		shade*=.86+.32*noise2(vec2(across*28.,along*1.4));
@@ -129,6 +144,8 @@ void fragment(){
 		vec3 earth=mix(gravel,patch,.26);
 		// Preserve the scan's pebbles and compacted clay, including in clear weather.
 		base=mix(earth*vec3(1.17,1.12,1.04),base,.13+.12*worn);
+		base=mix(base,scan_color,grain*.68);
+		road_detail=grain*(1.-water)*(1.-snow_cap)*smoothstep(.62,.84,wn.y);
 		base*=1.+.08*worn-.16*ruts-.24*surface_wet-.20*water;
 		float sand=mineral_grain(wp.xz,footprint);
 		base=mix(base*(1.+vec3(.24,.29,.35)*sand),snow_reflectance(pack.z),snow_cap);
@@ -165,12 +182,21 @@ void fragment(){
 	ALBEDO=base*shade;
 	ROUGHNESS=surface_roughness;
 	SPECULAR=surface_specular;
+	if(surface_kind==5){
+		vec3 bumps=texture(relief_map,uv).rgb*2.-1.;
+		float proximity=1.-smoothstep(12.,39.,distance(CAMERA_POSITION_WORLD,wp));
+		vec3 paving_normal=normalize(vec3(bumps.x,1.25,-bumps.y));
+		NORMAL=normalize(mix(NORMAL,mat3(VIEW_MATRIX)*paving_normal,proximity*road_detail));
+		float rough=texture(rough_map,uv).r;
+		ROUGHNESS=mix(ROUGHNESS,clamp(.34+rough*.6,.44,.94),road_detail);
+		SPECULAR=mix(SPECULAR,.32,road_detail);
+	}
 	if(surface_kind!=1 && surface_kind!=5 && (snow>.01 || wet>.01)) {
 		float top=smoothstep(.32,.82,wn.y);
-		float shelter=detail*top-(surface_kind==5 ? .18 : .0);
+		float shelter=detail*top;
 		float cover=snow_on_ground(snow,shelter)*top;
 		ALBEDO=mix(ALBEDO*(1.-.17*wet*top),vec3(.83,.87,.89)*(.94+.06*detail),cover);
-		ROUGHNESS=mix(ROUGHNESS-.20*wet*top,.91,cover);
+		ROUGHNESS=mix(max(.15,ROUGHNESS-.53*wet*top),.91,cover);
 	}
 }
 

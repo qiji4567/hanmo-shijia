@@ -27,6 +27,7 @@ var _shapes: Dictionary = {}
 var _materials: Dictionary = {}
 var _surface_tools: Dictionary = {}
 var _solid: StaticBody3D
+var details=preload("res://atlas/street_details.gd").new()
 var _rng := RandomNumberGenerator.new()
 var _fittings:=Fittings.new()
 var _shop_detail_group:="market_stalls"
@@ -77,6 +78,14 @@ func build(parent:Node3D, seed_value:int, town_name:="",land=null,rank:int=-1,la
 		material.set_shader_parameter("clay_wall",preload("res://atlas/surfaces/rammed_earth.jpg"))
 		material.set_shader_parameter("linen_weave",preload("res://atlas/surfaces/ramie.jpg"))
 		material.set_shader_parameter("surface_kind",PALETTES[key][1])
+		var textures={"earth":"clay_plaster","lime":"clay_plaster","tile":"grey_roof_tiles","dark_tile":"grey_roof_tiles","timber":"rough_wood","vermillion":"rough_wood","stone":"castle_brick_01","paving":"cobblestone_pavement","road":"cobblestone_pavement","linen":"rough_linen","madder":"rough_linen","indigo":"rough_linen"}
+		if key in ["road","paving"]:
+			material.set_shader_parameter("relief_map",preload("res://luoyang/cobblestone_pavement_nor_gl.jpg"))
+			material.set_shader_parameter("rough_map",preload("res://luoyang/cobblestone_pavement_Rough.jpg"))
+		if textures.has(key):
+			material.set_shader_parameter("scan",load("res://luoyang/"+textures[key]+"_Diffuse.jpg"))
+			material.set_shader_parameter("grain",.81)
+		material.set_shader_parameter("tint",float(posmod(town_name.hash(),19))/19.)
 		_materials[key]=material
 		if key in ["tile","dark_tile","ridge","road","paving"]:
 			exposed_surfaces.append(material)
@@ -87,6 +96,7 @@ func build(parent:Node3D, seed_value:int, town_name:="",land=null,rank:int=-1,la
 	_fittings.prepare(self)
 	if rank < 0: rank=Places.tier(town_name)
 	if layout.is_empty(): layout=CityLayout.make(rank)
+	details.setup(parent,town_name,rank)
 	if rank >= Places.Rank.COUNTY:
 		_streets()
 		_fortifications(parent,layout,town_name)
@@ -107,6 +117,8 @@ func build(parent:Node3D, seed_value:int, town_name:="",land=null,rank:int=-1,la
 	_workshops(rank)
 	_market([1,2,5,4,5,6,6][rank])
 	_loom(_frame(8.1,0,-.30,.12))
+	details.market_lane(self)
+	details.streets(self)
 	if land!=null:
 		land.ground_material.set_shader_parameter("walled",rank >= Places.Rank.COUNTY)
 		land.ground_material.set_shader_parameter("market_lane_length",27.+rank*10.)
@@ -114,7 +126,7 @@ func build(parent:Node3D, seed_value:int, town_name:="",land=null,rank:int=-1,la
 		_river_bridge(_frame(land.river_x(-65.),0.,-65.))
 	_cart(_frame(-7.6,0,20.5,-.32))
 	if rank >= Places.Rank.TOWN:
-		_cart(_frame(12.7,0,-2.8,1.15))
+		_cart(_frame(17.6,0,-3.6,1.15))
 		_cart(_frame(27.,0,26.5,-1.85))
 	for key in _batches:
 		var parts=key.split("/")
@@ -295,14 +307,15 @@ func _column(f:Transform3D,x:float,z:float,start:float,height:float,radius:float
 func _lattice(f:Transform3D,x:float,z:float,y:float,w:float,h:float)->void:
 	_box("timber",f,Vector3(x,y,z),Vector3(w,h,.1))
 	_box("linen",f,Vector3(x,y,z+.075),Vector3(w-.15,h-.13,.055))
-	for i in range(1,6):
-		_box("timber",f,Vector3(x+w*(i/6.-.5),y,z+.12),Vector3(.038,h-.12,.046))
+	for i in range(1,10):
+		_box("timber",f,Vector3(x+w*(i/10.-.5),y,z+.12),Vector3(.038,h-.12,.046))
 	for i in range(1,4):
 		_box("timber",f,Vector3(x,y+h*(i/4.-.5),z+.12),Vector3(w-.12,.04,.05))
 
 func _hall(f:Transform3D,w:float,d:float,h:float,formal:=false,collide:=true,domestic:=false)->void:
 	var base=.50 if formal else .22
 	var veranda=1.15 if formal else .67
+	details.porch(f,w,h+base,(d+veranda)*.5-.16,formal)
 	var cols=5 if formal else (4 if domestic else 3)
 	var timber="vermillion" if formal else "timber"
 	_box("stone" if formal else "earth",f,Vector3(0,base*.5,0),Vector3(w+.40,base,d+veranda))
@@ -736,11 +749,21 @@ func _market(stalls_per_side:int)->void:
 			for col in [-1.,1.]:
 				_box("timber",f,Vector3(col*1.75,1.28,-.8),Vector3(.13,2.56,.13),true)
 				_box("timber",f,Vector3(col*1.75,1.14,1.0),Vector3(.13,2.28,.13),true)
-			_cloth_span(f,fabric,Vector3.ZERO,4.15,true)
-			_box("timber",f,Vector3(0,.75,.38),Vector3(3.32,.16,1.06),true)
-			for col in [-1.,1.]:
-				_box("timber",f,Vector3(col*1.32,.36,.40),Vector3(.18,.72,.68))
-			var post=f.translated_local(Vector3(1.82,0,.62))
+				_beam("timber",f,Vector3(col*1.75,2.54,-1.16),Vector3(col*1.75,2.25,details.awnings.depth()-.135),.064,.073)
+				_beam("timber",f,Vector3(col*1.75,1.94,.99),Vector3(col*1.75,2.29,.58),.052,.063)
+			_box("timber",f,Vector3(0,2.559,-1.12),Vector3(4.19,.081,.079))
+			_box("timber",f,Vector3(0,2.225,details.awnings.depth()-.165),Vector3(4.10,.079,.079))
+			details.awnings.put(details.root,f,i+details.locality+int(side>0.))
+			# Keep the loom-side bolts and one row of handmade goods. Other
+			# counters use the detailed local produce, pottery and fabric meshes.
+			if (side>0. and i==0) or (side<0. and i>0 and i%2==1):
+				_box("timber",f,Vector3(0,.75,.38),Vector3(3.32,.16,1.06),true)
+				for col in [-1.,1.]:
+					_box("timber",f,Vector3(col*1.32,.36,.40),Vector3(.18,.72,.68))
+			else:
+				_collision(f,Vector3(0,.75,.38),Vector3(3.32,.16,1.06))
+				details.stand(f,i+int(side>0.))
+			var post=f.translated_local(Vector3(2.17,0,.62))
 			_box("timber",post,Vector3(0,1.64,0),Vector3(.08,3.28,.08))
 			_box("timber",post,Vector3(.36,3.18,0),Vector3(.83,.07,.07))
 			_box(fabric,post,Vector3(.42,2.71,0),Vector3(.55,.88,.035))
@@ -754,6 +777,7 @@ func _market(stalls_per_side:int)->void:
 					_part("timber","pole",roll,Vector3.ZERO,Vector3(.053,.69,.053))
 					_cloth_span(f,dye,Vector3(-1.14+j*.74,0,0),.625,false)
 				continue
+			if side>0. or i%2==0: continue
 			for j in 4:
 				var p=Vector3(-1.14+j*.74,.84,.42)
 				_fittings.street_wares(self,f,p,i%3)
@@ -818,28 +842,9 @@ func _loom(f:Transform3D)->void:
 	_collision(f,Vector3(0,.56,0),Vector3(1.32,1.12,1.72))
 
 
-
 func _cart(f:Transform3D)->void:
-	# Shafts extend from the bed towards the road. The wooden wheels share an axle.
-	for side in [-1.,1.]:
-		var hub=Vector3(side*.84,.58,.12)
-		var wheel=f*Transform3D(Basis(Vector3.FORWARD,PI*.5),hub)
-		_part("timber","wheel",wheel,Vector3.ZERO,Vector3.ONE)
-		_box("timber",f,hub,Vector3(.34,.13,.13))
-		for i in 5:
-			var v=Vector3(0,cos(i*PI/5.)*.49,sin(i*PI/5.)*.49)
-			_beam("timber",f,hub-v,hub+v,.045,.062)
-		_beam("timber",f,Vector3(side*.57,.75,-1.26),Vector3(side*.47,.29,2.65),.095,.14)
-		for z in [-.83,-.22,.43,.81]:
-			_box("timber",f,Vector3(side*.7,1.1,z),Vector3(.07,.71,.07))
-		for y in [1.02,1.26]:
-			_box("timber",f,Vector3(side*.71,y,0),Vector3(.055,.13,1.81))
-	_box("timber",f,Vector3(0,.82,0),Vector3(1.46,.16,1.87),true)
-	for j in 3:
-		_part("reed","jar",f,Vector3(-.36+j*.34,1.08,j*.32-.43),Vector3(.59,.47,.78))
-
-
-
+	details.put("Cart",f,Vector3(.96,.96,.88),125.)
+	_collision(f,Vector3(0,.82,0),Vector3(1.46,.16,1.87))
 
 func _outer_villages(land,rank:int,layout:Dictionary)->void:
 	# Ferry landing, south-road farms, and outlying settlements share the

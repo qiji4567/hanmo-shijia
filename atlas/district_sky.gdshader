@@ -44,6 +44,13 @@ void sky() {
 	float cloud_mask = smoothstep(.4,1.15,min(pano.r,pano.g));
 	vec3 night = mix(vec3(.014,.025,.055),vec3(.075,.099,.14),mist);
 	vec3 atmosphere = horizon_radiance(d,pano,sun_dir,clouds);
+	// Local sunset colour follows the ephemeris in the observer's sky frame.
+	float twilight = (1.-smoothstep(.015,.27,abs(sun_dir.y+.025)))*(1.-.82*overcast);
+	float toward = clamp(dot(d,sun_dir),0.,1.);
+	float glow = pow(toward,8.)*.45 + pow(toward,64.)*.41;
+	float horizon_band = exp(-abs(d.y-.045)*5.4);
+	vec3 afterlight = mix(vec3(.89,.55,.32),vec3(1.,.81,.57),glow);
+	atmosphere = mix(atmosphere,afterlight,twilight*horizon_band*(.28+.36*glow))+twilight*glow*.18;
 	float orbit = thin_air * smoothstep(-.16,.24,d.y);
 	atmosphere = mix(atmosphere,vec3(.012,.018,.032),orbit);
 	float ceiling = smoothstep(.55,.98,clouds);

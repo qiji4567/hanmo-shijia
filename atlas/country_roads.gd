@@ -117,13 +117,24 @@ func watch(route: Dictionary, id: String) -> void:
 	followed_route = route
 	followed = id
 
+# Interpolate the actual road strip in metres. Interpolating longitudes
+# before projection quantizes a slow cart to jumps of several centimetres.
+func route_position(route:Dictionary,fraction:float)->Vector2:
+	var lengths:PackedFloat64Array=route.distances
+	var metres:=clampf(fraction,0.,1.)*lengths[-1]
+	var j:=clampi(lengths.bsearch(metres),1,lengths.size()-1)
+	var a:Vector2=land.from_map(route.points[j-1])
+	var b:Vector2=land.from_map(route.points[j])
+	var u:=inverse_lerp(lengths[j-1],lengths[j],metres) if lengths[j]>lengths[j-1] else 0.
+	return Vector2(float(a.x)+(b.x-a.x)*u,float(a.y)+(b.y-a.y)*u)
+
 func follow_position(hour: float) -> Variant:
 	if followed.is_empty(): return null
 	for crew: Dictionary in book.traffic_on(followed_route.a,followed_route.b,hour):
 		if crew.id == followed:
 			caption = "%s—%s　%s · %s · %s" % [followed_route.a,followed_route.b,crew.driver,crew.kind,crew.activity]
 			if crew.animal_id!="": caption += "　"+crew.animal_name+" · "+crew.animal_activity
-			return land.from_map(Layout.point_at(followed_route,crew.progress))
+			return route_position(followed_route,crew.progress)
 	followed = ""
 	return null
 
@@ -136,7 +147,7 @@ func refresh(center: Vector2, radius: float, hour: float) -> void:
 	for idx: int in nearby_routes:
 		var route := layout.routes[idx]
 		for crew: Dictionary in book.traffic_on(route.a,route.b,hour):
-			var p: Vector2 = land.from_map(Layout.point_at(route,crew.progress))
+			var p: Vector2 = route_position(route,crew.progress)
 			if p.distance_squared_to(center) > 750.*750.: continue
 			var actor: Party = actors.get(crew.id)
 			if not actor:
@@ -145,8 +156,8 @@ func refresh(center: Vector2, radius: float, hour: float) -> void:
 				actor.build(crew.kind)
 				actors[crew.id] = actor
 			active[crew.id] = true
-			var before: Vector2 = land.from_map(Layout.point_at(route,crew.progress-.00015))
-			var after: Vector2 = land.from_map(Layout.point_at(route,crew.progress+.00015))
+			var before: Vector2 = route_position(route,crew.progress-.00015)
+			var after: Vector2 = route_position(route,crew.progress+.00015)
 			var dir := before.direction_to(after)
 			if not crew.forward: dir = -dir
 			p += dir.orthogonal() * (1.35 if crew.kind == "行人" else .75)

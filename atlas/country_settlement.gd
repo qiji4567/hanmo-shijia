@@ -271,10 +271,12 @@ func _commit_landworks() -> void:
 	soil_model = null
 
 
-func set_conditions(_season:int,wet:float,snow:float) -> void:
+func set_conditions(_season:int,wet:float,snow:float,wind:Vector2=Vector2.ZERO) -> void:
+	material.set_shader_parameter("plant_wind",wind)
 	material.set_shader_parameter("wet",wet)
 	material.set_shader_parameter("snow",snow)
 	for parcel: Dictionary in parcels:
+		parcel.material.set_shader_parameter("plant_wind",wind)
 		parcel.material.set_shader_parameter("wet",wet)
 		parcel.material.set_shader_parameter("snow",snow)
 		for key in ["crop_loss","leaf_pests","drought"]:

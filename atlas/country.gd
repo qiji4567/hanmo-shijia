@@ -52,6 +52,7 @@ var actions := HBoxContainer.new()
 var season_day := 0
 var farm_hour := -1
 var farm_season := -1
+var tracks:=preload("res://atlas/meadow_tracks.gd").new()
 var fauna := preload("res://atlas/country_fauna.gd").new()
 var camera := Camera3D.new()
 var atmosphere := Environment.new()
@@ -342,7 +343,11 @@ func watch_wildlife() -> void:
 		for swimmer in candidates[observed_kind][4]:
 			swimmer.ring.set_meta("observation_wait",12.)
 	var p := subject.global_position
-	look_at_site(Vector2(p.x,p.z),maxf(entry[2],spread*2.6),subject.rotation.y+.32,.27)
+	if subject.has_meta("animal_id"):
+		var distance := 1.23 if observed_kind=="fish" else (4.1 if observed_kind=="deer" else 2.4)
+		look_at_site(Vector2(p.x,p.z),distance,subject.rotation.y+.12 if observed_kind=="fish" else -.65,.22)
+	else:
+		look_at_site(Vector2(p.x,p.z),maxf(entry[2],spread*2.6),subject.rotation.y+.32,.27)
 	observed = weakref(subject)
 	subject_height = p.y-land.height_at(p.x,p.z)+float(entry[3])
 	view_radius = radius
@@ -409,7 +414,7 @@ func resume_wildlife(id: String) -> void:
 		if not tiles.has(key): return
 		var geo: Vector2 = land.to_map(center)
 		var local_hour := Geo.local_hour(world_hour,Geo.longitude(geo.x))
-		tiles[key][1].present(0.,last_season,local_hour,weather,world_hour,active)
+		tiles[key][1].present(0.,last_season,local_hour,weather,world_hour,active and on_foot)
 	if not tiles.has(key): return
 	var eco = tiles[key][1]
 	for group: Array in [eco.herd,eco.birds,eco.fish]:
@@ -790,6 +795,9 @@ func update_tiles() -> void:
 	if not advance_tile_build(deadline,direct_landing): return
 	var ecology := building_ecology
 	var life = Life.new()
+	for grass in [ecology.grass_material,ecology.flower_material,ecology.reed_material]:
+		grass.set_shader_parameter("meadow_marks",tracks.texture)
+		grass.set_shader_parameter("meadow_origin",tracks.area.position)
 	for step: Vector2i in [Vector2i.LEFT,Vector2i.RIGHT]:
 		if tiles.has(key+step):
 			var neighbour = tiles[key+step][0]
@@ -798,7 +806,7 @@ func update_tiles() -> void:
 	life.position = settlement.position
 	life.build(land,key,seed_value,settlement)
 	if not weather.is_empty():
-		settlement.set_conditions(last_season,weather.wetness,weather.snow)
+		settlement.set_conditions(last_season,weather.wetness,weather.snow,weather.get("wind",Vector2.ZERO))
 	add_child(life)
 	settlement.show()
 	ecology.show()
@@ -910,6 +918,12 @@ func move_camera() -> void:
 	var aim := Vector3(center.x,ground_height+subject_height,center.y)
 	var bearing:=orbit_heading()
 	var back := Vector3(sin(bearing),0,cos(bearing))
+	# Keep the map marker on the road centreline. Follow the animal in
+	# the travelling lane, including when a bridge rises above the terrain.
+	var crew = transport.actors.get(transport.followed)
+	if crew and not on_foot:
+		aim = crew.position + Vector3.UP*(.98 if crew.donkey else 1.16)
+		if crew.neck: aim -= crew.basis.z*.39
 	camera.near = clampf(view_radius*.00006,.07,75.)
 	camera.far = maxf(Land.SKYLINE_RANGE*1.3,view_radius*9.)
 	if on_foot:
@@ -928,7 +942,7 @@ func move_camera() -> void:
 	else:
 		var tilt:=orbit_pitch()
 		camera.position = aim+(back*cos(tilt)+Vector3.UP*sin(tilt))*view_radius
-		var clearance := .12 if observed != null else 1.68
+		var clearance := (.34 if observed_kind in ["fish","deer","wader"] else .12) if observed != null else 1.68
 		camera.position.y = maxf(camera.position.y,land.height_at(camera.position.x,camera.position.z)+clearance)
 		camera.look_at(aim)
 		scale_bar.measure(camera,aim,Vector2.ONE)
@@ -1040,6 +1054,31 @@ func _unhandled_input(event:InputEvent) -> void:
 	else: return
 	if is_inside_tree(): get_viewport().set_input_as_handled()
 
+# A footprint is transient. Wildlife identity and feeding history stay with
+# the campaign even when this small texture moves to another district.
+func ground_contact(dt:float) -> void:
+	if not active or (not on_foot and view_radius>112.):
+		tracks.previous=Vector3.INF
+		return
+	var moved:=tracks.recenter(center)
+	var foot:=Vector3(center.x,0.,center.y) if on_foot and not sailing else Vector3.INF
+	var amount:=tracks.tick(dt,floori(world_hour),foot)
+	if amount<0. and not moved:return
+	var dirty:=moved or not tracks.cells.is_empty() or tracks.texture_dirty
+	for tile in tiles.values():
+		var eco:Ecology=tile[1]
+		if moved:
+			for mat in [eco.grass_material,eco.flower_material,eco.reed_material]:
+				mat.set_shader_parameter("meadow_origin",tracks.area.position)
+		if amount<0.:continue
+		for animal:Dictionary in eco.herd:
+			if not animal.has("rig") or not animal.rig.visible:continue
+			var p:Vector3=animal.body.position+eco.position
+			if not tracks.area.has_point(Vector2(p.x,p.z)):continue
+			tracks.trace(animal,amount,eco.position,land.height_at(p.x,p.z))
+			dirty=true
+	if dirty:tracks.flush()
+
 func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, sky_name:String) -> void:
 	weather = local
 	weather_elapsed += dt
@@ -1056,8 +1095,12 @@ func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, s
 		var animal=observed.get_ref()
 		if is_instance_valid(animal) and animal.is_inside_tree() and (animal.visible or observed_kind=="fish"):
 			var pos:Vector3=animal.global_position
+			if observed_kind=="fish" and animal is MeshInstance3D: pos += animal.global_basis.x*.45
 			target=Vector2(pos.x,pos.z)
-			subject_height=pos.y-land.height_at(pos.x,pos.z)+float(FieldSpecies.ENTRIES[observed_kind][3])
+			var focus_height := float(FieldSpecies.ENTRIES[observed_kind][3])
+			if animal.has_meta("animal_id"): focus_height = .86 if observed_kind=="deer" else .04
+			subject_height = pos.y-land.height_at(pos.x,pos.z)+focus_height
+			if observed_kind=="fish": subject_height = maxf(.12,subject_height)
 		else:
 			observed=null
 			subject_height=.3
@@ -1101,6 +1144,8 @@ func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, s
 		transport.material_override.set_shader_parameter("wet",local.wetness)
 		transport.material_override.set_shader_parameter("snow",local.snow)
 		transport.refresh(center,view_radius,world_hour)
+		for crew in transport.actors.values():crew.exposure(season,local)
+	if road_target != null: move_camera()
 	places.update_view(center,view_radius,not diving)
 	var hourly := farm_hour!=floori(world_hour) or farm_season!=season
 	farm_hour = floori(world_hour)
@@ -1109,8 +1154,14 @@ func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, s
 		if tile[0].has_meta("farm_cell"):
 			if hourly: _refresh_parcels(tile,rural.sites[tile[0].get_meta("farm_cell")])
 			else: tile[2].sync_farm(world_hour)
-		tile[1].present(dt,season,hour,local,world_hour,active)
+		tile[1].present(dt,season,hour,local,world_hour,active and on_foot)
 		tile[2].present(dt,season,hour,local)
+	ground_contact(dt)
+	# Keep the first shadow cascade dense enough for feet at ground scale.
+	var close_shadows:=on_foot or view_radius<18.
+	sun.directional_shadow_max_distance=42. if close_shadows else 170.
+	sun.shadow_bias=.029 if close_shadows else .1
+	sun.shadow_normal_bias=.78 if close_shadows else 2.
 	sun.shadow_enabled = view_radius < 450.
 	sun.shadow_opacity = 1.-.60*smoothstep(.45,.96,local.cloud)
 	Almanac.illuminate(atmosphere,sun,heavens,local.cloud,effects.flash,effects.bolt_azimuth)
@@ -1136,6 +1187,13 @@ func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, s
 		status.text = "%s　　东经 %.3f°　北纬 %.3f°　　%s · 地方时 %02d 时 · %s　%d°C" % [place_name if place_name.contains(" · ") else surface_caption(local),103.+geo.x/2.8,34.-geo.y/2.4,str(local.get("term_caption",Almanac.TERMS[season*6]))+" · "+local_season,floori(hour),sky_name,roundi(local.temp)]
 		status.text += "　·　视高 "+MapCamera.altitude_text(altitude)
 		if not transport.followed.is_empty(): status.text += "　"+transport.caption
+		if observed and is_instance_valid(observed.get_ref()):
+			var subject=observed.get_ref()
+			var id:String=subject.get_meta("animal_id","")
+			if not id.is_empty():
+				status.text += "　·　%s %d 号" % [id.get_slice("/",4),int(id.get_slice("/",5))+1]
+				if subject is MeshInstance3D and not subject.visible:
+					status.text+=" · 潜入水下"
 		status.text += hazards.report_caption
 		update_help()
 		var speed:float = effects.wind.length()
@@ -1147,7 +1205,7 @@ func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, s
 		village_button.visible = false
 		wildlife_button.visible = has_wildlife()
 		for tile in tiles.values():
-			tile[0].set_conditions(season,local.wetness,local.snow)
+			tile[0].set_conditions(season,local.wetness,local.snow,local.get("wind",Vector2.ZERO))
 			if not tile[0].anchors.is_empty(): village_button.visible = true
 		var near_farm := nearest_farmstead() if rural!=null else []
 		farm_button.visible = not near_farm.is_empty()

@@ -1,4 +1,5 @@
 extends Node3D
+const MealBowl=preload("res://atlas/meal_bowl.gd")
 
 # The routes use the same metre coordinates as the settlement paths. Only a
 # nearby household instantiates people; streamed cells share the model library.
@@ -18,6 +19,7 @@ static var window_material: StandardMaterial3D
 static var smoke_billboard: QuadMesh
 static var smoke_fade: Gradient
 var land
+var cloth_wind:=Vector3.ZERO
 var origin := Vector3.ZERO
 var resident_seed:=0
 var routes: Array[Curve3D] = []
@@ -386,6 +388,7 @@ func _make_person(slot: int) -> void:
 	var arms:Array=figure.arms
 	var legs:Array=figure.legs
 	factory.free()
+	var silhouette=actor.find_children("*","MeshInstance3D",true,false)
 	var wheels := []
 	var cart: Node3D
 	if job == Job.CARTER:
@@ -411,7 +414,7 @@ func _make_person(slot: int) -> void:
 	var bowl: MeshInstance3D
 	if job in [Job.FARMER,Job.BUYER]:
 		bowl = piece(arms[0],models.bowl,Vector3(0,-.50,-.13))
-	people.append({"job":job, "profile":profile, "whetstone":whetstone, "cart":cart, "bowl":bowl, "actor":actor, "upper":upper, "arms":arms, "legs":legs, "wheels":wheels,
+	people.append({"simple":silhouette,"job":job, "profile":profile, "whetstone":whetstone, "cart":cart, "bowl":bowl, "actor":actor, "upper":upper, "arms":arms, "legs":legs, "wheels":wheels,
 		"hoe":hoe, "sickle":sickle, "seated":0., "distance":0., "facing":1., "activity":""})
 	_identify(people[slot],positions[slot])
 
@@ -432,6 +435,8 @@ func present(dt:float,season_index:int,hour:float,weather:Dictionary) -> void:
 	if people.is_empty(): populate()
 	var snap := needs_placement
 	needs_placement = false
+	var breeze:Vector2=weather.get("wind",Vector2.ZERO)
+	cloth_wind=Vector3(breeze.x,0.,breeze.y).limit_length(6.)
 	var farm_phase := Crop.field_phase(hour,season_index,farm_stage if not farm_stage.is_empty() else "fallow",weather)
 	var wet := float(weather.get("precip",0.)) >= .36 or int(weather.get("kind",0)) == 4
 	if smoke:
@@ -595,3 +600,46 @@ func update_person(slot:int,dt:float,season:int,hour:float,wet:bool,snap:bool,fa
 		var elbow:Node3D=person.arms[j].get_meta("elbow")
 		elbow.rotation.x=.31+.17*wave if farm else (.24 if vending or job==Job.CARTER else .13)
 	Wardrobe.sync_sleeves(person.arms)
+
+	# Keep the stop, shift and cart state of this exact household member.
+	var camera=get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera==null:return
+	var close=actor.global_position.distance_squared_to(camera.global_position)<29.*29.
+	if close and not person.has("detail"):
+		var detail=preload("res://luoyang/person.gd").new()
+		actor.add_child(detail)
+		detail.build([0,1,4,3,2][job],slot+roundi(origin.x+origin.z),false)
+		detail.ground_height=land.height_at
+		person.detail=detail
+	if not person.has("detail"):return
+	if person.get("detailed")!=close:
+		person.detailed=close
+		person.detail.visible=close
+		if not close:
+			if person.hoe!=null:person.hoe.transform=Transform3D(Basis.IDENTITY,Vector3.UP*.40)
+			if person.sickle!=null:person.sickle.transform=Transform3D(Basis.IDENTITY,Vector3.UP*.40)
+			MealBowl.restore(person.bowl)
+			if person.bowl!=null:person.bowl.transform=Transform3D(Basis.IDENTITY,Vector3(0,-.50,-.13))
+		for item in person.simple:item.layers=0 if close else 1
+	if close:
+		var body=person.detail
+		body.position.y=.22*person.seated
+		body.activity="farm" if farm else ("eat" if meal else ("sell" if vending else ("light" if job==Job.WATCH else "")))
+		body.fabric.wind=cloth_wind
+		if farm and person.hoe.visible:body.activity="hoe"
+		elif walking and person.hoe!=null and person.hoe.visible:body.activity="carry_hoe"
+		if job==Job.BUYER and at_yard:body.activity="drink"
+		if seated:person.on_ground=meal
+		var ground_seat=person.get("on_ground",false)
+		body.kneel=smoothstep(0.,1.,person.seated) if ground_seat else 0.
+		body.follow(elapsed,pos,0. if ground_seat else person.seated,Vector2(person.arms[0].rotation.x,person.arms[1].rotation.x),walking)
+		if person.hoe!=null and person.hoe.visible:
+			if body.activity=="hoe":
+				body.grip_hoe(person.hoe,Vector3(0,-.67,-1.07))
+			elif body.activity=="carry_hoe":body.carry_hoe(person.hoe,true)
+			else:
+				person.hoe.global_transform=Transform3D(actor.global_basis,body.palm(1)+Vector3.UP*.49)
+		if person.sickle!=null and person.sickle.visible:
+			person.sickle.global_transform=Transform3D(actor.global_basis,body.palm(1)+Vector3.UP*.49)
+		if person.bowl!=null and person.bowl.visible:
+			MealBowl.hold(person.bowl,body)

@@ -39,6 +39,7 @@ func prepare() -> void:
 	pine.set_shader_parameter("season_tint",Color("#647c62"))
 	var bark := ShaderMaterial.new()
 	bark.shader = preload("res://atlas/local_bark.gdshader")
+	bark.set_shader_parameter("bark_map",preload("res://luoyang/bark_willow_Diffuse.jpg"))
 	var herbs := ShaderMaterial.new()
 	herbs.shader = preload("res://atlas/country_grass.gdshader")
 	materials = {"crown":canopy,"pine":pine,"bark":bark,"grass":herbs}
@@ -182,8 +183,8 @@ func update_conditions(latitude: float, season: int, weather: Dictionary) -> voi
 	wind = wind.snappedf(.35)
 	if wind!=last_wind:
 		last_wind = wind
-		for mat:ShaderMaterial in [materials.crown,materials.pine,materials.grass]:
-			mat.set_shader_parameter("weather_wind",wind)
+		for mat:ShaderMaterial in [materials.crown,materials.pine,materials.grass,materials.bark]:
+			mat.set_shader_parameter("plant_wind",wind)
 	var local_season := 1 if absf(latitude)<24.0 else season
 	var key := Vector4i(local_season,roundi(10.0*float(weather.get("snow",0.0))),
 		roundi(10.0*float(weather.get("wetness",0.0))),int(absf(latitude)<24.0))
@@ -192,7 +193,7 @@ func update_conditions(latitude: float, season: int, weather: Dictionary) -> voi
 	var foliage := [Color("#88965d"),Color("#718753"),Color("#a18c54"),Color("#817c61")]
 	materials.crown.set_shader_parameter("season_tint",Color("#538355") if key.w==1 else foliage[local_season])
 	materials.grass.set_shader_parameter("tint",Color("#7c895c") if local_season<2 else Color("#948963"))
-	for mat: ShaderMaterial in [materials.crown,materials.pine,materials.grass]:
+	for mat: ShaderMaterial in [materials.crown,materials.pine,materials.grass,materials.bark]:
 		mat.set_shader_parameter("snow",key.y*0.1)
 		mat.set_shader_parameter("damp",key.z*0.1)
 

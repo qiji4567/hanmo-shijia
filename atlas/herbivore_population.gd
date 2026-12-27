@@ -4,6 +4,7 @@ extends RefCounted
 ## Plains zebra: https://ielc.libguides.com/sdzg/factsheets/plains_zebra/summary
 const YEAR := 360
 const EVENT_LIMIT := 48
+const RangeLife = preload("res://atlas/woodland_range.gd")
 const NO_EVENT := 4611686018427387903
 const RULES := {
 	"deer":{"name":"鹿", "founders":18, "mature":720, "elder":3240, "gestation":220, "capacity":36},
@@ -100,10 +101,16 @@ static func capacity(pop: Dictionary) -> int:
 	# Existing animals stay on the ground when forage becomes scarce.
 	var season := floori(posmod(pop.day,YEAR)/90.)
 	var penalty: int = [2,0,1,6][season] if pop.kind=="deer" else [0,6,4,1][season]
+	if pop.has("range_state"):
+		var limit: int = RangeLife.BREEDING_LIMIT[pop.range_state.habitat]
+		return limit-penalty-(3 if pop.range_state.food<10 else 0)
 	return int(RULES[pop.kind].capacity)-penalty
 
 static func add_event(pop: Dictionary, id: int, words: String) -> void:
-	pop.events.append({"day":pop.day,"text":"%s %d 号%s。" % [RULES[pop.kind].name,id+1,words]})
+	add_note(pop,"%s %d 号%s。" % [RULES[pop.kind].name,id+1,words])
+
+static func add_note(pop: Dictionary, words: String) -> void:
+	pop.events.append({"day":pop.day,"text":words})
 	if pop.events.size()>EVENT_LIMIT: pop.events.pop_front()
 
 static func die(pop: Dictionary, animal: Dictionary, cause: String) -> void:
@@ -116,6 +123,8 @@ static func die(pop: Dictionary, animal: Dictionary, cause: String) -> void:
 	animal.breed_on = -1
 	animal.due = -1
 	animal.mate = -1
+	if pop.has("range_state") and cause=="被狼捕食":
+		RangeLife.fed(pop,animal)
 	add_event(pop,animal.id,"死亡（%s）" % cause)
 
 static func kill(pop: Dictionary, id: int, day: int, cause: String) -> bool:
@@ -140,6 +149,7 @@ static func health(pop: Dictionary, animal: Dictionary) -> void:
 	elif animal.sick_until==pop.day:
 		var vulnerable := stage(pop,animal) in ["幼年","老年"]
 		var risk := 13 if vulnerable else 3
+		if animal.get("condition",100)<55: risk += 18
 		if draw(pop,animal.id,pop.day,9,100)<risk:
 			die(pop,animal,"病亡")
 		else:
@@ -163,24 +173,41 @@ static func sire_for(dam: Dictionary, sires: Array, pop: Dictionary) -> int:
 		return sire.id
 	return -1
 
-static func advance(pop: Dictionary, target_day: int) -> void:
+static func advance(pop: Dictionary, target_day: int, live_hunt := false, season := -1, on_hunt := Callable()) -> void:
 	if target_day<=pop.day: return
+	var has_range := pop.has("range_state")
 	var living: Array = pop.animals.filter(func(a: Dictionary): return a.alive)
-	while not living.is_empty():
+	while not living.is_empty() or (has_range and (pop.range_state.reserves>0 or pop.range_state.pups>0 or pop.range_state.food<100)):
 		var next_day := NO_EVENT
+		if has_range:
+			next_day = pop.day+RangeLife.STEP-posmod(pop.day,RangeLife.STEP)
 		for animal: Dictionary in living:
 			next_day = mini(next_day,next_change(pop,animal,pop.day))
 		if next_day==NO_EVENT or next_day>target_day: break
 		pop.day = next_day
+		if has_range and posmod(next_day,RangeLife.STEP)==0:
+			# The campaign starts at 10 am and increments travel days at
+			# midnight. At this boundary the previous daylight just ended.
+			var forage_season := season if season>=0 else floori(posmod(next_day-1,YEAR)/90.)
+			for note in RangeLife.graze(pop,living,forage_season): add_note(pop,note)
+			for note in RangeLife.den(pop): add_note(pop,note)
+			for animal: Dictionary in living:
+				if animal.condition<=0: die(pop,animal,"缺食衰竭")
+			if not live_hunt:
+				var prey := RangeLife.hunt(pop,living)
+				if prey>=0:
+					die(pop,pop.animals[prey],"被狼捕食")
+					if on_hunt.is_valid(): on_hunt.call(pop.animals[prey])
 		var sires := []
 		var expecting := 0
 		for animal: Dictionary in living:
+			if not animal.alive: continue
 			health(pop,animal)
 			if not animal.alive: continue
 			var age: int = pop.day-animal.born
 			if age in [YEAR,RULES[pop.kind].mature,RULES[pop.kind].elder]:
 				add_event(pop,animal.id,"进入"+stage(pop,animal))
-			if animal.sex=="M" and not animal.sick and stage(pop,animal)=="成年": sires.append(animal)
+			if animal.sex=="M" and not animal.sick and animal.get("condition",100)>=55 and stage(pop,animal)=="成年": sires.append(animal)
 			if animal.due>=0: expecting += 1
 		living = living.filter(func(a: Dictionary): return a.alive)
 		var newborns := []
@@ -189,6 +216,7 @@ static func advance(pop: Dictionary, target_day: int) -> void:
 				var id: int = pop.animals.size()
 				var sex := "F" if draw(pop,id,pop.day,13,2)==0 else "M"
 				var calf := entry(pop,id,sex,pop.day,dam.id,dam.mate)
+				if has_range: calf.condition = maxi(60,dam.condition)
 				if sex=="F":
 					calf.breed_on = next_breeding(pop,id,pop.day+int(RULES[pop.kind].mature))
 				pop.animals.append(calf)
@@ -201,7 +229,7 @@ static func advance(pop: Dictionary, target_day: int) -> void:
 				dam.breed_on = -1
 				if stage(pop,dam)!="成年": continue
 				var sire := sire_for(dam,sires,pop)
-				if not dam.sick and sire>=0 and living.size()+expecting<capacity(pop):
+				if not dam.sick and dam.get("condition",100)>=60 and sire>=0 and living.size()+expecting<capacity(pop):
 					dam.due = pop.day+int(RULES[pop.kind].gestation)
 					dam.mate = sire
 					expecting += 1
@@ -225,6 +253,8 @@ static func valid(value: Variant) -> bool:
 		var a = value.animals[i]
 		if not a is Dictionary or not a.get("sex") in ["F","M"] or not a.get("cause") is String: return false
 		if not a.get("alive") is bool or not a.get("sick") is bool: return false
+		if value.has("range_state") or a.has("condition"):
+			if not a.get("condition") is int or a.condition<0 or a.condition>100 or (a.alive and a.condition==0): return false
 		for field in ["id","born","mother","father","died","sick_until","ill_on","old_on","due","mate","breed_on"]:
 			if not a.get(field) is int: return false
 		if a.id!=i or a.born>value.day or a.old_on<=a.born: return false
@@ -248,4 +278,4 @@ static func valid(value: Variant) -> bool:
 			var mate = value.animals[a.mate]
 			if not mate is Dictionary or mate.get("sex")!="M": return false
 		elif a.mate!=-1: return false
-	return true
+	return not value.has("range_state") or RangeLife.valid(value)

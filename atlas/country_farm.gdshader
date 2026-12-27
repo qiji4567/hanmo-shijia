@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://atlas/plant_wind.gdshaderinc"
 
 // UV2.x selects the surface. UV2.y marks the tips of grain stalks.
 uniform sampler2D soil_scan : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -30,7 +31,11 @@ void vertex() {
 		vec2 soil_point=(MODEL_MATRIX*vec4(VERTEX,1.)).xz;
 		growth*=1.-crop_loss*.82*eaten_patch(soil_point);
 		VERTEX.y *= growth;
-		VERTEX.x += (.07*sin(TIME*1.7 + INSTANCE_CUSTOM.r*6.28 + VERTEX.x) + .025*cos(TIME*3.1)) * UV2.y * growth;
+		float weight = max(0., UV2.y) * growth;
+		vec2 flow = plant_flow(MODEL_MATRIX,TIME,weight*.66);
+		vec2 lean = flow * (.20+.045*sin(TIME*4.3+INSTANCE_CUSTOM.r*6.28)) * weight * (1.-snow*.52);
+		VERTEX.xz += lean * weight;
+		VERTEX.y -= .49 * dot(lean,lean) * weight;
 	}
 	local_height = VERTEX.y;
 	point = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;

@@ -43,6 +43,23 @@ func run() -> void:
 		assert(Rect2(parcel.center-parcel.size*.5,parcel.size).has_point(Vector2(p.x,p.z)))
 		assert(book.plot_view(place,i).worker_name==worker.worker_name)
 	assert(seen.size()==2 and folk.people.size()==6)
+	# The close model belongs to this tenant, including a terrain-aware
+	# hoe. Restore the original prop transform when switching to coarse LOD.
+	var camera:=Camera3D.new()
+	root.add_child(camera)
+	var current=folk.people[0]
+	camera.global_position=current.actor.global_position+Vector3(2.,1.65,2.)
+	camera.look_at(current.actor.global_position+Vector3.UP)
+	camera.current=true
+	for tick in 36:folk.present(1./30.,0,10.,w)
+	assert(current.detailed and current.detail.activity=="hoe")
+	assert(current.detail.ground_height.is_valid())
+	var hand:Vector3=current.hoe.to_local(current.detail.palm(1))
+	assert(absf(hand.x)<.015 and absf(hand.y+.49)<.015)
+	camera.global_position+=Vector3(45.,0.,0.)
+	folk.present(1./30.,0,10.,w)
+	assert(not current.detailed and current.hoe.transform.is_equal_approx(Transform3D.IDENTITY))
+	camera.free()
 	var before: Vector3 = folk.people[0].actor.position
 	folk.sync_farm(15)
 	folk.present(.1,0,15.,w)

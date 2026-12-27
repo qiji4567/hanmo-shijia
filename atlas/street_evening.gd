@@ -3,6 +3,7 @@ extends RefCounted
 ## on elapsed scene seconds, including when the player stops the atlas clock.
 const Crop := preload("res://atlas/field_crop.gd")
 var field_state := Crop.DEFAULT.duplicate()
+var plot_count:=1
 var field_season := 0
 var field_weather := {}
 var routes
@@ -69,8 +70,37 @@ func _travel(r: Dictionary, destination: Vector3, stage: String) -> void:
 	r.stage = stage
 	r.leg = 0
 	r.points = routes.path(r.position,destination)
+	r.erase("checked_stands")
+	r.erase("avoided_stand")
+
+func _clear_supper(r:Dictionary):
+	if r.has("checked_stands") or r.leg>=r.points.size():return
+	var target:Vector3=r.seat
+	target.y=0.
+	if r.position.distance_squared_to(target)>3.4*3.4:return
+	r.checked_stands=true
+	if r.points[-1].distance_to(target)>.03:return
+	for other in routines:
+		if not other.has("stand") or not other.stand.visible or other.row[0]==r.row[0]:continue
+		var at:Vector3=other.stand.position
+		at.y=0.
+		if target.distance_squared_to(at)>10.24:continue
+		var prev:Vector3=r.position
+		for k in range(r.leg,r.points.size()):
+			var p:Vector3=r.points[k]
+			p.y=0.
+			if Geometry3D.get_closest_point_to_segment(at,prev,p).distance_to(at)<.756:
+				var next=routes.around_stand(r.position,target,at)
+				if not next.is_empty():
+					r.points=next
+					r.leg=0
+					r.avoided_stand=other.row[0].name
+					return
+				break
+			prev=p
 
 func _advance(r: Dictionary, dt: float) -> bool:
+	if r.stage=="homeward":_clear_supper(r)
 	var remaining := (1.3+int(r.row[0].get_index())%3*.07)*dt
 	while r.leg < r.points.size():
 		var goal: Vector3 = r.points[r.leg]
@@ -88,6 +118,9 @@ func _advance(r: Dictionary, dt: float) -> bool:
 		r.leg += 1
 	# A blocked path leaves the person at their last safe position.
 	return not r.points.is_empty()
+
+# Use the last part of the existing wait. Preserve the route and its clock.
+const TURN_SECONDS := 1.56
 
 func _duty(r: Dictionary, i: int, dt: float, watch: bool) -> void:
 	var row: Array = r.row
@@ -131,7 +164,10 @@ func _duty(r: Dictionary, i: int, dt: float, watch: bool) -> void:
 	r.position = start.lerp(end,fraction if forward else 1.-fraction)
 	if distance > .01:
 		var direction := (end-start) * (1. if forward else -1.)
-		row[0].rotation.y = atan2(-direction.x,-direction.z)
+		var turn := clampf(1.-(half_cycle-progress)/TURN_SECONDS,0.,1.)
+		var side := -1. if i%2 else 1.
+		r.pivot = side*turn
+		row[0].rotation.y = atan2(-direction.x,-direction.z)+side*PI*smoothstep(.08,.92,turn)
 	else: row[0].rotation.y = PI
 	r.action = "走在街上" if r.walking else "在路旁停步"
 	match row[5]:
@@ -173,7 +209,48 @@ func _field_arrival(r: Dictionary, hour: float, phase: String) -> void:
 			r.position = r.seat
 	r.position.y = 0.
 
+# At 13:00 the ledger may already have assigned another plot and queued
+# an outward path. Finish the last visible gesture without replacing that path.
+func _finish_lunch(r:Dictionary,hour:float,dt:float,first:bool) -> bool:
+	if first or hour<13. or hour>=17. or _shelter() or r.get("field_off",false):
+		r.erase("finish_time")
+		r.erase("left_bowl")
+		return false
+	if not r.has("finish_time"):
+		if not r.eating or not r.has("lunch_case") or not r.lunch_case.visible or not r.get("visual",{}).get("active",false):return false
+		r.finish_time=0.
+		r.depart_angle=0.
+		r.depart_delay=0.
+		if r.stage=="outward" and r.points.size()>0:
+			var from:Vector3=r.position
+			var first_point:Vector3=r.points[0]
+			if r.points.size()>1 and first_point.distance_to(from)<.59 and routes.clear_walk(from,r.points[1]):
+				r.leg=1
+			var direction:Vector3=r.points[r.leg]-from
+			if direction.length_squared()>.0025:
+				r.depart_angle=atan2(-direction.x,-direction.z)
+				r.depart_delay=clampf(absf(r.depart_angle)*.46,.48,1.36)
+	r.finish_time+=dt
+	if r.finish_time>=3.79+r.depart_delay:
+		if r.depart_delay>0.:r.row[0].rotation.y=r.depart_angle
+		r.erase("finish_time")
+		return false
+	r.walking=false
+	r.eating=r.finish_time<2.84
+	r.sitting=r.finish_time<2.87
+	r.porch_time=8.16+r.finish_time
+	r.left_bowl=r.porch_time>=10.33
+	r.action="把碗放回食盒" if not r.left_bowl else ("收手准备起身" if r.sitting else "起身准备下田")
+	if r.finish_time>3.79 and r.depart_delay>0.:
+		var turn:float=(r.finish_time-3.79)/r.depart_delay
+		r.pivot=signf(r.depart_angle)*turn
+		r.pivot_arc=absf(r.depart_angle)
+		r.row[0].rotation.y=r.depart_angle*smoothstep(.08,.92,turn)
+		r.action="提锄转身去下一块田" if r.row[0].get_meta("field_tool").get_node("Hoe").visible else "转身去下一块田"
+	return true
+
 func _field_day(r: Dictionary, hour: float, dt: float, first: bool) -> void:
+	if _finish_lunch(r,hour,dt,first):return
 	var row: Array = r.row
 	var plot: Dictionary = r.get("field_state",field_state)
 	var phase := Crop.field_phase(hour,field_season,plot.stage,field_weather)
@@ -213,6 +290,7 @@ func _field_day(r: Dictionary, hour: float, dt: float, first: bool) -> void:
 			return
 		if phase == "meal":
 			r.stage = "meal"
+			row[0].rotation.y=0.
 			r.sitting = true
 			r.eating = true
 			r.porch_time = 1.
@@ -262,7 +340,7 @@ func _doorstep(r: Dictionary, i: int, hour: float) -> void:
 	r.folding = i%3==1 and age < 4.
 	actor.rotation.y = r.home.basis.get_euler().y + PI + (.45 if i%2 else -.45)
 	if r.eating:
-		r.action = "坐在檐下捧碗吃饭" if age < 9. else "把空碗搁在脚边"
+		r.action = "坐在檐下捧碗吃饭" if age < 9. else "把空碗搁在食案上"
 	elif r.folding: r.action = "在自家门前收叠包布"
 	elif r.row[5] == "更夫": r.action = "在门边整理巡更用具"
 	elif not evening: r.action = "在门边等天亮出工"
@@ -363,6 +441,8 @@ func present(t: float, hour: float, on_shift: Callable, ground, camera: Camera3D
 	for i in routines.size():
 		var r: Dictionary = routines[i]
 		var row: Array = r.row
+		r.pivot = 0.
+		r.pivot_arc=PI
 		var duty: bool = on_shift.call(row[5],hour)
 		var watch: bool = row[5] == "更夫" and duty
 		var farmer: bool = row[5] == "农人"
@@ -381,7 +461,7 @@ func present(t: float, hour: float, on_shift: Callable, ground, camera: Camera3D
 		var point: Vector3 = r.position
 		if farmer:
 			var tool: Node3D = actor.get_meta("field_tool")
-			tool.visible = r.stage in ["duty","outward","homeward"]
+			tool.visible = not r.has("finish_time") and r.stage in ["duty","outward","homeward"]
 			tool.get_node("Sickle").visible = r.get("field_state",field_state).stage == "ripe"
 			tool.get_node("Hoe").visible = r.get("field_state",field_state).stage != "ripe"
 			actor.rotation.x = .13 + .08*sin(t*2.6+i) if r.stage == "duty" else 0.
@@ -389,8 +469,10 @@ func present(t: float, hour: float, on_shift: Callable, ground, camera: Camera3D
 		var eating: bool = r.eating
 		var packing: bool = r.stage == "packing" or r.folding
 		point.y = ground.height_at(point.x,point.z)
+		if farmer:
+			point.y+=preload("res://atlas/district_farmsteads.gd").lift(Vector2(point.x,point.z),plot_count)
 		var bend_target := 1.0 if r.sitting else 0.0
-		r.bend = bend_target if first else move_toward(r.bend,bend_target,dt*1.8)
+		r.bend = bend_target if first else move_toward(r.bend,bend_target,dt*1.19)
 		point.y -= .23*r.bend
 		actor.position = point
 		var near := camera == null or point.distance_squared_to(camera.position) < 220.*220.
@@ -400,6 +482,10 @@ func present(t: float, hour: float, on_shift: Callable, ground, camera: Camera3D
 		actor.set_meta("evening_stage",r.stage)
 		if r.bundle != null: r.bundle.hide()
 		if r.meal != null: r.meal.hide()
+		if r.has("stand"):r.stand.hide()
+		if r.has("lunch_case"):
+			r.lunch_case.cup.visible=r.get("left_bowl",false)
+			if not r.eating and not r.lunch_case.cup.visible:r.lunch_case.hide()
 		if not actor.visible: continue
 		if r.load_prop != null: r.load_prop.visible = not on_porch and r.stage != "entering"
 		for side in 2:
@@ -418,12 +504,26 @@ func present(t: float, hour: float, on_shift: Callable, ground, camera: Camera3D
 		if r.bundle != null: _place_bundle(r,i,actor)
 		if r.meal != null:
 			var bowl: Node3D = r.meal
-			bowl.visible = r.sitting and (hour >= 16. or hour < 4.)
+			if r.get("left_bowl",false):continue
+			bowl.visible = r.sitting and (r.eating or hour >= 16. or hour < 4.)
 			if bowl.visible:
 				var hand: Vector3 = row[4][0].to_global(Vector3(-.02,-.50,-.05))
 				var rest: Vector3 = r.seat + r.home.basis.x*.37
 				rest.y = point.y+.23*r.bend+.05
-				bowl.global_position = hand.lerp(actor.get_parent().to_global(rest),smoothstep(9.,11.,r.porch_time))
+				if r.has("lunch_case") and r.eating:
+					var parcel=r.lunch_case
+					if not r.has("finish_time"):
+						parcel.transform=Transform3D(Basis(Vector3.UP,actor.rotation.y+PI),point+Vector3.UP*.23*r.bend)
+						parcel.position+=parcel.basis*Vector3(.145,0.,.554)
+						r.dish_spot=parcel.position+Vector3.UP*.328
+					parcel.show()
+					rest=r.dish_spot
+					bowl.global_basis=parcel.global_basis.orthonormalized()
+				if r.has("stand") and on_porch:
+					r.stand.show()
+					rest=r.dish_spot
+					bowl.global_basis=r.stand.global_basis.orthonormalized()
+				bowl.global_position = hand.lerp(actor.get_parent().to_global(rest),smoothstep(9.,10.17,r.porch_time))
 
 func _place_bundle(r: Dictionary, i: int, actor: Node3D) -> void:
 	var carrying: bool = r.row[5]=="摊主" and r.stage in ["packing","homeward","entering","outward"]

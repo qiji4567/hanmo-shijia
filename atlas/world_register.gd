@@ -95,8 +95,10 @@ static func census(atlas) -> Dictionary:
 		if link.units>0: hamlet_freight.loads += 1
 		hamlet_freight.aboard += link.units
 		hamlet_freight.delivered += link.delivered
-	var wildlife := {"herds":atlas.journal.deer_populations.size(),"deer":0,"disturbed":0,"alert":0}
+	var wildlife := {"herds":atlas.journal.deer_populations.size(),"deer":0,"pups":0,"wolves":0,"disturbed":0,"alert":0}
 	for herd: Dictionary in atlas.journal.deer_populations.values():
+		wildlife.wolves += 2
+		wildlife.pups += int(herd.get("range_state",{}).get("pups",0))
 		for animal: Dictionary in herd.animals:
 			if animal.alive: wildlife.deer += 1
 	for id: String in atlas.country_fauna.encounters:
@@ -139,5 +141,6 @@ func refresh(atlas) -> void:
 	var h: Dictionary = data.hamlet_freight
 	if h.carts>0: lines.append("田庄短驳　%d 辆驴车 · 装货 %d 辆共 %d 份 · 累计入城 %d 份" % [h.carts,h.loads,h.aboard,h.delivered])
 	var wild: Dictionary = data.wildlife
-	lines.append("已建档鹿群 %d 群，存活 %d 只 · 郊野受惊记录 %d 个体，其中 %d 只仍在躲避" % [wild.herds,wild.deer,wild.disturbed,wild.alert])
+	lines.append("已建档鹿群 %d 群，存活 %d 只 · 成狼 %d 匹 · 幼狼 %d 只" % [wild.herds,wild.deer,wild.wolves,wild.pups])
+	lines.append("郊野受惊记录 %d 个体，其中 %d 只仍在躲避" % [wild.disturbed,wild.alert])
 	body.text = "\n".join(lines)

@@ -36,6 +36,13 @@ func run() -> void:
 	var country = atlas.country
 	var id: String = layer.parties[layer.party_picker.selected].id
 	assert(country and country.transport.actors.has(id) and country.transport.mesh)
+	var crew=country.transport.actors[id]
+	assert(country.radius<=5.2 and not country.transport.caption.is_empty() and country.transport.caption in country.status.text)
+	assert(country.camera.global_position.distance_to(crew.global_position)<6.)
+	assert(not country.camera.is_position_behind(crew.global_position+Vector3.UP))
+	country.zoom(false,Vector2.ZERO)
+	country.zoom(true,Vector2(18,18))
+	assert(country.transport.followed==id)
 	var p: Vector2 = country.target
 	atlas.advance_time(.25)
 	atlas.present_country(0.)

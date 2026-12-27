@@ -49,15 +49,21 @@ vec3 regional_color(float depth,out float water){
 	vec3 earth=vec3(.076,.105,.059)+satellite*.82;
 	float vegetation=smoothstep(-.065,.12,satellite.g-satellite.r);
 	float dry=smoothstep(.025,.18,satellite.r-satellite.b)*(1.-vegetation*.7);
-	vec3 forest=texture(forest_cover,uv).rgb;
+	vec2 cover_size=vec2(textureSize(forest_cover,0));
+	vec3 forest=texture(forest_cover,(uv*(cover_size-1.)+.5)/cover_size).rgb;
 	float warm=forest.b;
 	vec3 growth=mix(pasture,meadow,grains)*.45;
 	growth=mix(growth,mix(vec3(.11,.24,.08),vec3(.23,.35,.16),grains),warm);
 	earth=mix(earth,growth,vegetation*.23);
-	// Woodland tint follows the seasonal forest cover while keeping the imagery visible.
-	float woodland=forest.r*vegetation*(1.-smoothstep(.17,.34,slope));
-	vec3 forest_hue=mix(tint,vec3(.17,.27,.21),max(forest.g,warm));
-	vec3 shaded_wood=earth*(.68+.19*grains)+forest_hue*.12;
+	// The satellite supplies land cover; soften it into continuous wooded
+	// slopes rather than representing kilometre-wide individual tree crowns.
+	float edge=smoothstep(.14,.8,forest.r+.30*(grains-.5));
+	float woodland=mix(forest.r,edge,.46)*vegetation*(1.-smoothstep(.17,.34,slope));
+	vec3 evergreen=mix(vec3(.060,.127,.084),vec3(.068,.179,.083),warm);
+	vec3 forest_hue=mix(tint,evergreen,max(forest.g,warm));
+	// Soil moisture deepens the shaded parts without changing which
+	// stands lose their leaves during a cold winter.
+	vec3 shaded_wood=earth*(.64+.19*grains-.07*basin)+forest_hue*(.12+.085*edge);
 	// In winter, litter and exposed boughs dominate deciduous woods;
 	// retain the needle colour in stands with a high evergreen fraction.
 	float bare_fraction=winter*(1.-warm)*(1.-forest.g);

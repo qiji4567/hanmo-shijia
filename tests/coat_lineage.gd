@@ -1,0 +1,42 @@
+extends SceneTree
+const Journal=preload("res://atlas/field_journal.gd")
+const Lineage=preload("res://atlas/coat_lineage.gd")
+const Wildlife=preload("res://atlas/local_wildlife.gd")
+func _initialize():run.call_deferred()
+func run():
+	var book:=Journal.new()
+	var pop:=book.herd_for("洛阳",190,0)
+	var line:=Lineage.new()
+	var prior:=var_to_bytes(pop)
+	line.refresh(pop)
+	assert(prior==var_to_bytes(pop))
+	assert(line.pairs[2][0] in line.pairs[1] and line.pairs[2][1] in line.pairs[0])
+	var first:=line.appearance(2)
+	var w:=Wildlife.new()
+	root.add_child(w)
+	w.build(419)
+	w.sync_population(pop)
+	var mother:Dictionary=w.animals[1]
+	var calf:Dictionary=w.animals[2]
+	assert(calf.rig.coat!=mother.rig.coat and calf.rig.guard.material_override==calf.rig.coat)
+	var tone:Vector3=calf.rig.coat.get_shader_parameter("pelt_tone")
+	assert(is_equal_approx(tone.x,1.+first.x*.24))
+	var baseline:int=pop.animals.size()
+	pop=book.herd_for("洛阳",190,760)
+	line.refresh(pop)
+	assert(pop.animals.size()>baseline and line.appearance(2)==first)
+	var copy:=Lineage.new()
+	copy.refresh(bytes_to_var(var_to_bytes(pop)))
+	assert(copy.pairs==line.pairs)
+	for a in pop.animals:
+		if a.mother<0 or a.father<0:continue
+		assert(line.pairs[a.id][0] in line.pairs[a.mother])
+		assert(line.pairs[a.id][1] in line.pairs[a.father])
+	for town in ["武威","辽东","南海","建业","洛阳"]:
+		var other:=book.herd_for(town,190,0 if town!="洛阳" else 760)
+		line.refresh(other)
+		assert(line.region==other.range_state.habitat)
+		assert((line.appearance(2)==first)==(town=="洛阳"))
+	w.free()
+	print("PASS five habitats, family coat from both parents, new generations, age and reload stability, unchanged save fields")
+	quit()

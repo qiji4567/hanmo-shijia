@@ -17,9 +17,29 @@ var displayed := 0
 static func center_of(i: int) -> Vector2:
 	return Scenery.MILLET_PLOT + Vector2(-28.*(i%5),22.*floori(i/5.))
 
+# Nearest registered plot in the five-column array. The margins between
+# plots exceed the reach of the bank, so a single lookup suffices.
+static func at_point(p:Vector2,count:int)->int:
+	var delta=p-Scenery.MILLET_PLOT
+	var column=roundi(-delta.x/28.)
+	var row=roundi(delta.y/22.)
+	if column<0 or column>=5 or row<0 or row*5+column>=count:return -1
+	return row*5+column
+
+static func lift(p:Vector2,count:int)->float:
+	var plot=at_point(p,count)
+	return Scenery.bank_lift(p,center_of(plot)) if plot>=0 else 0.
+
+static func near_bank(p:Vector2,count:int)->bool:
+	var plot=at_point(p,count)
+	if plot<0:return false
+	var q=(p-center_of(plot)).abs()
+	return absf(minf(10.-q.x,8.5-q.y))<1.32
+
 func build(d, registry, font: Font) -> void:
 	book = registry
 	place = d.town_name
+	d.households.street_evening.plot_count=maxi(1,book.plot_count(place))
 	for h in book.house_count(place):
 		var home: Dictionary = book.house_info(place,h)
 		for person: Dictionary in home.members:

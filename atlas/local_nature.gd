@@ -4,11 +4,12 @@ extends Node3D
 # 12–50 cm. The national map has its own symbols and level of detail.
 const Region = preload("res://atlas/region_woodland.gd")
 const Botany=preload("res://atlas/botany.gd")
-const Builder=preload("res://atlas/local_mesh_builder.gd")
+const Meadow=preload("res://atlas/meadow_floor.gd")
 const Wildlife=preload("res://atlas/local_wildlife.gd")
 const TILE_METRES=68.0
 var rng:=RandomNumberGenerator.new()
 var wildlife
+var tracks = preload("res://atlas/meadow_tracks.gd").new()
 var town := ""
 var field_plants = preload("res://atlas/field_observations.gd").new()
 const GateStories = preload("res://atlas/gate_tree_stories.gd")
@@ -20,9 +21,14 @@ var canopy:=ShaderMaterial.new()
 var needles:=ShaderMaterial.new()
 var deciduous_crowns:Node3D
 var meadow:=ShaderMaterial.new()
+var bark:=ShaderMaterial.new()
+var willow_bark:ShaderMaterial
+var blossoms:Node3D
 var willow_leaf:=ShaderMaterial.new()
 var granite:=ShaderMaterial.new()
 var settlement_bounds:=Rect2()
+var trunks:=preload("res://atlas/trunk_clearance.gd").new()
+var beds:=Meadow.RockBeds.new()
 
 func allowed(x:float,z:float,margin:float)->bool:
 	if settlement_bounds.has_area() and settlement_bounds.grow(margin).has_point(Vector2(x,z)): return false
@@ -40,10 +46,10 @@ func material(color:Color)->StandardMaterial3D:
 	m.cull_mode=BaseMaterial3D.CULL_DISABLED
 	return m
 
-func scatter(mesh:Mesh,mat:Material,instances:Array,begin:float,end:float,shadow:bool,parent:Node3D=self)->void:
+func scatter(mesh:Mesh,mat:Material,instances:Array,begin:float,end:float,shadow:bool,parent:Node3D=self,cell_size:float=TILE_METRES, middle:Mesh=null, cut:float=0.)->void:
 	var tiles={}
 	for pose in instances:
-		var cell=Vector2i(floori(pose.origin.x/TILE_METRES),floori(pose.origin.z/TILE_METRES))
+		var cell=Vector2i(floori(pose.origin.x/cell_size),floori(pose.origin.z/cell_size))
 		if not tiles.has(cell): tiles[cell]=[]
 		tiles[cell].append(pose)
 	for cell in tiles:
@@ -57,25 +63,40 @@ func scatter(mesh:Mesh,mat:Material,instances:Array,begin:float,end:float,shadow
 		group.multimesh=mm
 		group.material_override=mat
 		group.visibility_range_begin=begin
-		group.visibility_range_end=end
-		group.visibility_range_end_margin=5.
+		group.visibility_range_end=cut if middle else end
+		group.visibility_range_end_margin=0. if middle else 5.
+		if middle:
+			var outer:=MultiMeshInstance3D.new()
+			var copy:=MultiMesh.new()
+			copy.transform_format=MultiMesh.TRANSFORM_3D
+			copy.mesh=middle
+			copy.instance_count=transforms.size()
+			for i in transforms.size(): copy.set_instance_transform(i,transforms[i])
+			outer.multimesh=copy
+			outer.material_override=mat
+			outer.visibility_range_begin=cut
+			outer.visibility_range_end=end
+			outer.visibility_range_end_margin=5.
+			outer.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(outer)
 		if not shadow: group.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(group)
 
 # A bent limb is sampled along a quadratic curve. Its side shoots attach to
 # positions on this same curve so the bare crown stays connected in winter.
-func willow_limb(b,root:Vector3,bend:Vector3,tip:Vector3,r0:float,r1:float,steps:int,sides:int)->void:
+func willow_limb(b,root:Vector3,bend:Vector3,tip:Vector3,r0:float,r1:float,steps:int,sides:int,
+		flex:float=0.,phase:float=0.)->void:
 	var points:Array[Vector3]=[]
 	var widths:Array[float]=[]
 	for j in steps+1:
 		var t:=float(j)/steps
 		points.append(root.lerp(bend,t).lerp(bend.lerp(tip,t),t))
 		widths.append(lerpf(r0,r1,t))
-	willow_stem(b,points,widths,sides)
+	willow_stem(b,points,widths,sides,flex,phase)
 
 # Adjacent sections use the same ring at a bend. This also keeps the bark
 # closed on a leaning trunk when it changes direction.
-func willow_stem(b,points:Array,widths:Array,sides:int)->void:
+func willow_stem(b,points:Array,widths:Array,sides:int,flex:float=0.,phase:float=0.)->void:
 	var normals:=PackedVector3Array()
 	var vertices:=PackedVector3Array()
 	var side:=Vector3.ZERO
@@ -94,6 +115,8 @@ func willow_stem(b,points:Array,widths:Array,sides:int)->void:
 			var c:=j*sides+(i+1)%sides
 			for v in [a,c,c+sides,a,c+sides,a+sides]:
 				b.bark.set_normal(normals[v])
+				var u := float(floori(float(v)/sides))/(points.size()-1)
+				b.bark.set_uv2(Vector2(flex*u*u,phase))
 				b.bark.add_vertex(vertices[v])
 
 func willow(seed_value:int)->Array:
@@ -139,21 +162,25 @@ func willow(seed_value:int)->Array:
 				var u:=(k+gen.randf_range(.40,.90))/sprays
 				var base:=crotch.lerp(arc,u).lerp(arc.lerp(tip,u),u)
 				var spread:=side*gen.randf_range(-.105,.105)+out*gen.randf_range(.06,.17)
-				var length:=gen.randf_range(.14,.47)*(1.+.12*u)
+				var length:=minf(base.y-.04,gen.randf_range(.14,.47)*(1.+.12*u))
 				var hook:=base+spread+Vector3.UP*gen.randf_range(.035,.115)
 				var tail:=base+spread*1.35-Vector3.UP*length
 				b.bark.set_color(Color(.85,.85,.85))
-				willow_limb(b,base,hook,tail,.0037,.0011,4,3)
-				var mid:=base.lerp(hook,.48).lerp(hook.lerp(tail,.48),.48)
+				var flex:=length/.53
+				var phase:=azimuth*1.67+j*.87+k*.52
+				willow_limb(b,base,hook,tail,.0037,.0011,4,3,flex,phase)
+				var mid:=base.lerp(hook,.5).lerp(hook.lerp(tail,.5),.5)
 				var spur:=mid+spread*.29+side*gen.randf_range(-.05,.05)-Vector3.UP*length*.43
-				b.branch(mid,spur,.0024,.00085,3)
-				b.sprig((mid+tail)*.5,side*.084,(mid-tail)*.60,Vector2.ZERO,gen.randf_range(.79,1.))
-				b.sprig(base.lerp(mid,.58),side*.084,(Vector3.UP-out*.38)*.109,Vector2.ZERO,.94)
+				b.branch(mid,spur,.0024,.00085,3,flex*.25,flex*.83,phase)
+				b.sprig((mid+tail)*.5,side*.084,(mid-tail)*.5,Vector2.ZERO,gen.randf_range(.79,1.),flex*.25,flex,phase)
+				b.sprig((mid+spur)*.5,out*.081,(mid-spur)*.5,Vector2.ZERO,.94,flex*.25,flex*.83,phase)
 	return [b.bark.commit(),b.foliage.commit()]
 
 func vegetation(land=null)->void:
 	deciduous_crowns=Node3D.new()
 	add_child(deciduous_crowns)
+	blossoms=Node3D.new()
+	add_child(blossoms)
 	canopy.shader=preload("res://atlas/local_leaves.gdshader")
 	canopy.set_shader_parameter("sprigs",preload("res://atlas/foliage_sprigs.png"))
 	canopy.set_shader_parameter("broadleaf",preload("res://atlas/surfaces/oak_leaves.png"))
@@ -161,14 +188,14 @@ func vegetation(land=null)->void:
 	evergreen_leaf = canopy.duplicate()
 	evergreen_leaf.set_shader_parameter("season_tint", Color("#386d50"))
 	needles=canopy.duplicate()
-	needles.set_shader_parameter("season_tint",Color("#44674f"))
+	needles.set_shader_parameter("season_tint",Color("#63865d"))
 	willow_leaf=canopy.duplicate()
 	willow_leaf.set_shader_parameter("sprigs",preload("res://atlas/willow_spray.png"))
 	willow_leaf.set_shader_parameter("willow",true)
 	willow_leaf.set_shader_parameter("season_tint",Color("#799756"))
-	var bark=ShaderMaterial.new()
 	bark.shader=preload("res://atlas/local_bark.gdshader")
-	var willow_bark:ShaderMaterial=bark.duplicate()
+	bark.set_shader_parameter("bark_map",preload("res://luoyang/bark_willow_Diffuse.jpg"))
+	willow_bark=bark.duplicate()
 	willow_bark.set_shader_parameter("willow",true)
 	var locations=[[],[],[],[],[],[],[],[]]
 	# Irregular wooded belts surround open pastures. Clusters taper at their edges.
@@ -200,6 +227,7 @@ func vegetation(land=null)->void:
 				var x:float=land.river_x(z)+bank_side*rng.randf_range(32.,44.)
 				add_tree(locations,rng.randi_range(4,5),Vector3(x,land.height_at(x,z),z))
 		rng.state=saved_state
+	var contacts: Array=[]
 	for variety in locations.size():
 		if locations[variety].is_empty():
 			continue
@@ -216,11 +244,19 @@ func vegetation(land=null)->void:
 			distant = Botany.new().distant_tree(conifer)
 		var parent:Node3D=self if conifer or evergreen else deciduous_crowns
 		var leaves:ShaderMaterial = evergreen_leaf if evergreen else (needles if conifer else (willow_leaf if willow_form else canopy))
-		scatter(mesh[0],willow_bark if willow_form else bark,locations[variety],0.,335. if conifer else 170.,true)
-		if not conifer:
+		for t:Transform3D in locations[variety]:
+			var r:=t.basis.y.length()*.38
+			contacts.append(place(t.origin+Vector3.UP*.013,Vector3(r,1.,r),0.))
+		scatter(mesh[0],willow_bark if willow_form else bark,locations[variety],0.,170.,true)
+		if conifer:
+			scatter(Botany.new().distant_trunk(),bark,locations[variety],170.,0.,false)
+		else:
 			scatter(Botany.new().distant_boughs(willow_form),bark,locations[variety],170.,0.,false)
 		scatter(mesh[1],leaves,locations[variety],0.,170.,true,parent)
 		scatter(distant,leaves,locations[variety],170.,0.,false,parent)
+	var shade:=ShaderMaterial.new()
+	shade.shader=preload("res://atlas/country_contact.gdshader")
+	scatter(PlaneMesh.new(),shade,contacts,0.,105.,false)
 
 func add_tree(locations:Array,variety:int,point:Vector3)->int:
 	# Geometry units differ by species. Scale to the target trunk and crown height.
@@ -229,39 +265,37 @@ func add_tree(locations:Array,variety:int,point:Vector3)->int:
 	var size=height/native_height
 	locations[variety].append(place(point,Vector3(size*rng.randf_range(.90,1.10),size,size),rng.randf()*TAU))
 
+	trunks.add(point,size*(.058 if variety in [2,3] else .067))
 	return field_plants.add_plant(TREE_NAMES[variety], point)
 
-func tuft(with_blossoms:bool,seed_value:int)->ArrayMesh:
-	var b=Builder.new()
-	var local_rng=RandomNumberGenerator.new()
-	local_rng.seed=seed_value
-	for i in 24:
-		var a=local_rng.randf()*TAU
-		var side=Vector3(cos(a),0,sin(a))
-		var bend=Vector3(-side.z,0,side.x)
-		var foot=Vector3(local_rng.randfn(0.,.19),0,local_rng.randfn(0.,.19))
-		var h=local_rng.randf_range(.14,.48)
-		var width=local_rng.randf_range(.007,.018)
-		var mid=foot+Vector3.UP*h*.65+bend*h*.12
-		var tip=foot+Vector3.UP*h+bend*h*.47
-		var tint=Color("#65783b").lerp(Color("#a69350"),local_rng.randf()*.62)
-		b.tri(foot-side*width,mid-side*width*.68,foot+side*width,tint.darkened(.20))
-		b.tri(foot+side*width,mid-side*width*.68,mid+side*width*.68,tint)
-		b.tri(mid-side*width*.68,tip,mid+side*width*.68,tint.lightened(.1))
-	if with_blossoms:
-		for j in 5:
-			var foot=Vector3(local_rng.randfn(0.,.15),0,local_rng.randfn(0.,.15))
-			var top=foot+Vector3(.045,local_rng.randf_range(.26,.54),-.025)
-			b.tube(foot,top,.003,.002,Color("#677245"),4)
-			var petal=Color("#e3b1a3") if j%3 else Color("#efe0ac")
-			for i in 5:
-				var theta=i*TAU/5.
-				var out=Vector3(cos(theta),.24,sin(theta))
-				var side=Vector3(-out.z,0,out.x)
-				var tip=top+out*.025
-				b.tri(top,tip-side*.009,tip+side*.009,petal)
-			b.ellipsoid(top+Vector3.UP*.003,Vector3(.008,.006,.008),Color("#c7a24c"),6)
-	return b.finish()
+# The original coarse scatter also supplies journal IDs. A separate seeded
+# understory fills in the gaps without changing those IDs or the tree layout.
+func meadow_floor(seed_value:int) -> void:
+	var local := RandomNumberGenerator.new()
+	local.seed=seed_value+847
+	var density := FastNoiseLite.new()
+	density.seed=seed_value+118
+	density.frequency=.22
+	var cover:Array=[]
+	var blooms:Array=[]
+	for i in 22300:
+		var x := local.randf_range(-69.,46.)
+		var z := local.randf_range(50.,110.)
+		if not allowed(x,z,.3): continue
+		var track := (sin(z*.006)*22.+sin(z*.016)*3.)*smoothstep(60.,220.,z)
+		if absf(x-track)<5.7: continue
+		var lush := smoothstep(-.54,.46,density.get_noise_2d(x,z))
+		if local.randf()>.38+.76*lush: continue
+		var size := local.randf_range(.82,1.36)
+		var high := local.randf_range(.50,1.05)*(.63+.93*lush)
+		var pose:=place(Vector3(x,0,z),Vector3(size,high,size),local.randf()*TAU)
+		if beds.clear_at(Vector2(x,z),.32*size): cover.append(pose)
+		if lush>.32 and local.randf()<.12:
+			var flower:=place(Vector3(x,0,z),Vector3.ONE*local.randf_range(.7,1.3),local.randf()*TAU)
+			if beds.clear_at(Vector2(x,z),.70*flower.basis.y.length()): blooms.append(flower)
+	var low:=Meadow.new().tuft(850,true)
+	scatter(low,meadow,cover,0.,34.,false,self,12.,Meadow.new().middle(850,true,low),17.)
+	scatter(Meadow.new().blossoms(531),meadow,blooms,0.,31.,false,blossoms,16.)
 
 func meadow_and_stone(land=null)->void:
 	var rocks=[[],[],[]]
@@ -308,12 +342,19 @@ func meadow_and_stone(land=null)->void:
 				var point:=Vector3(x,land.height_at(x,z),z)
 				var scale_value:=rng.randf_range(1.3,2.3)
 				sedges.append(place(point,Vector3(scale_value,scale_value*1.35,scale_value),rng.randf()*TAU))
-		scatter(tuft(false,831),meadow,sedges,0.,155.,false)
+		scatter(Meadow.new().tuft(831,false),meadow,sedges,0.,155.,false)
+	meadow.set_shader_parameter("meadow_marks",tracks.texture)
 	granite=ShaderMaterial.new()
 	granite.shader=preload("res://atlas/local_rock.gdshader")
+	beds.cells.clear()
+	for batch in rocks: beds.add(batch)
 	for i in 3:
+		beds.relocate(plants[i],func(p:Vector2):return allowed(p.x,p.y,.45))
 		field_plants.add_plant_batch("野花" if i == 2 else "野草", plants[i])
-		scatter(tuft(i==2,1721+i*55),meadow,plants[i],0.,70.,false)
+		var shape:=Meadow.new().tuft(1721+i*55,false)
+		scatter(shape,meadow,plants[i],0.,70.,false,self,22.,Meadow.new().middle(1721+i*55,false,shape),29.)
+		if i==2:
+			scatter(Meadow.new().blossoms(1732),meadow,plants[i],0.,42.,false,blossoms,24.)
 		scatter(Botany.new().rock(935+i),granite,rocks[i],0.,190.,true)
 
 func build(seed_value:int, town_or_land:Variant="", land=null)->void:
@@ -322,6 +363,8 @@ func build(seed_value:int, town_or_land:Variant="", land=null)->void:
 	else:
 		land = town_or_land
 		town = ""
+	tracks.clear()
+	trunks.grid.clear()
 	field_plants.plants.clear()
 	gate_tree_index = -1
 	gate_tree_species = ""
@@ -332,19 +375,25 @@ func build(seed_value:int, town_or_land:Variant="", land=null)->void:
 	settlement_bounds=land.city_bounds if land!=null else Rect2()
 	vegetation(land)
 	meadow_and_stone(land)
+	meadow_floor(seed_value)
 	wildlife=Wildlife.new()
+	wildlife.trunks=trunks
 	add_child(wildlife)
 	wildlife.build(seed_value+229)
 	animate(0.,0.)
 
 func animate(elapsed:float,dt:float,observer:Vector3 = Vector3.INF)->void:
-	if wildlife: wildlife.animate(elapsed,dt,observer)
+	if wildlife:
+		wildlife.animate(elapsed,dt,observer)
+		tracks.update(wildlife,dt,observer)
+		var food := float(wildlife.population.get("range_state",{}).get("food",100))
+		meadow.set_shader_parameter("browse",clampf(food*.014,0.,1.))
 
 
 
 func set_wind(direction:Vector2) -> void:
-	for material in [canopy,willow_leaf,needles,meadow]:
-		material.set_shader_parameter("weather_wind",direction)
+	for material in [bark,willow_bark,canopy,willow_leaf,needles,evergreen_leaf,meadow]:
+		material.set_shader_parameter("plant_wind",direction)
 
 func set_climate(season:int, weather:Dictionary)->void:
 	var seasons=[Color("#6e8c4e"),Color("#557346"),Color("#b4904c"),Color("#746f5d")]
@@ -354,9 +403,18 @@ func set_climate(season:int, weather:Dictionary)->void:
 	var snow=clampf(weather.get("snow",0.),0.,1.)
 	var damp=clampf(weather.get("wetness",0.),0.,1.)
 	deciduous_crowns.visible=season!=3
+	blossoms.visible=season<2
+	if wildlife!=null:
+		for group in [wildlife.animals,wildlife.wolves,wildlife.pups]:
+			for member:Dictionary in group:
+				if member.has("body"): member.rig.weather_coat(season,damp)
+	var wind:Vector2=weather.get("surface_wind",weather.get("wind",Vector2.ZERO))
+	if wildlife!=null and wildlife.avian!=null:
+		wildlife.avian.perch.weather(wind,damp,snow,tint)
+	set_wind(wind)
 	for leaf in [canopy,willow_leaf]:
 		leaf.set_shader_parameter("season_tint",tint)
-	for leaf in [canopy,willow_leaf,needles,evergreen_leaf]:
+	for leaf in [bark,willow_bark,canopy,willow_leaf,needles,evergreen_leaf]:
 		leaf.set_shader_parameter("snow",snow)
 		leaf.set_shader_parameter("damp",damp)
 	meadow.set_shader_parameter("snow",snow)

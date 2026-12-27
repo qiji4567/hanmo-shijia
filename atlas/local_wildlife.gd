@@ -2,21 +2,21 @@ extends Node3D
 
 const Fauna = preload("res://atlas/field_fauna.gd")
 const Builder = preload("res://atlas/animal_mesh_builder.gd")
+const WoodlandRig = preload("res://atlas/woodland_rig.gd")
+const Wader = preload("res://atlas/wader_rig.gd")
 const Population = preload("res://atlas/herbivore_population.gd")
 const MeadowRaptors = preload("res://atlas/meadow_raptors.gd")
 var avian: MeadowRaptors
+var trunks:=preload("res://atlas/trunk_clearance.gd").new()
 const FIRST_HOMES := [Vector3(12,0,53),Vector3(16.4,0,55.4),Vector3(17.4,0,59),Vector3(-46,0,86),Vector3(-49,0,90)]
 const REMAINS_DAYS := 3
 # Several days of food for two wolves at an adult deer; fawns yield smaller meals.
 # https://wolf.org/wolf-info/basic-wolf-info/biology-and-behavior/hunting-feeding-behavior/
 const FULL_MEAL_HOURS := 120.
 var population: Dictionary = {}
-var deer_coat := ShaderMaterial.new()
-var limb_coat := ShaderMaterial.new()
-var deer_body: Mesh
-var heads: Array[Mesh] = []
-var ups: Array[Mesh] = []
-var lows: Array[Mesh] = []
+var lineage:=preload("res://atlas/coat_lineage.gd").new()
+var pups: Array[Dictionary] = []
+var herd_update := 0.
 const COAT=Color("#957148")
 const BELLY=Color("#c6ab80")
 const HOOF=Color("#38322c")
@@ -25,6 +25,10 @@ const WOLF_DEN=Vector3(-37,0,85)
 var quarry: Dictionary = {}
 var carcass: Dictionary = {}
 var chase_time := 0.
+var pursuit_axis := Vector3.ZERO
+var second_side := Vector3.ZERO
+var lead_wolf := 0
+var prey_velocity := Vector3.ZERO
 var recover_time := 0.
 var pack_fullness := 0.
 var last_hour := -1.
@@ -37,10 +41,12 @@ var hour:=10.0
 var coat_material:=StandardMaterial3D.new()
 var rng:=RandomNumberGenerator.new()
 
-func bind_avian(state: Dictionary, absolute_hour: int) -> void:
+func bind_avian(state: Dictionary, absolute_hour: int, site:=Vector3.ZERO, seed_id:=0) -> void:
 	if avian == null:
 		avian = MeadowRaptors.new()
 		add_child(avian)
+	avian.position=site
+	avian.site_seed=seed_id
 	avian.bind(state,absolute_hour)
 	avian.animate(0.,0.,hour,absolute_hour,Vector3.INF)
 
@@ -215,23 +221,8 @@ func build(seed_value:int)->void:
 	coat_material.vertex_color_is_srgb=true
 	coat_material.roughness=.93
 	coat_material.cull_mode=BaseMaterial3D.CULL_DISABLED
-	deer_coat.shader = preload("res://atlas/local_pelt.gdshader")
-	limb_coat.shader = preload("res://atlas/country_pelt.gdshader")
-	deer_body = torso()
-	heads.assign([head(false),head(true)])
-	ups.assign([upper_leg(false),upper_leg(true)])
-	lows.assign([lower_leg(false),lower_leg(true)])
 	for i in FIRST_HOMES.size():
 		animals.append(make_deer(FIRST_HOMES[i],i==0,[1.08,.9,.64,.95,.72][i]))
-	var torso_mesh=bird_body()
-	var wings=[wing(-1),wing(1)]
-	var leg_builder=Builder.new()
-	for side in [-1,1]:
-		var shin=Vector3(-.025,-.26,side*.055)
-		leg_builder.tube(Vector3(0,0,side*.055),shin,.015,.009,HOOF)
-		for toe in [-1,1]:
-			leg_builder.tube(shin,shin+Vector3(.09,0,toe*.036),.009,.003,HOOF)
-	var feet_mesh=leg_builder.finish()
 	# A weathered snag at each meadow provides real supports at the overnight poses.
 	var bark=Color("#716456")
 	var branches=Builder.new()
@@ -250,17 +241,15 @@ func build(seed_value:int)->void:
 			branches.tube(elbow,perch+direction*.32,.051,.023,bark)
 			var body=Node3D.new()
 			add_child(body)
-			model(body,torso_mesh)
-			var feet=model(body,feet_mesh)
-			feet.position=Vector3(-.07,-.05,0)
-			var left=model(body,wings[0])
-			var right=model(body,wings[1])
+			var bird_rig := Wader.new()
+			body.add_child(bird_rig)
 			var meadow=Vector3(-13,0,56) if flock==0 else Vector3(14,0,68)
 			var patch=meadow+direction*(2.+.30*rank)
-			birds.append({"body":body,"wings":[left,right],"feet":feet,
+			birds.append({"body":body,"rig":bird_rig,
 				"perch":perch+Vector3.UP*.35,"patch":patch+Vector3.UP*.31,
 				"phase":rng.randf()*TAU,"offset":rng.randf_range(-.42,.42),"activity":"",
 				"refuge":0.0,"quiet_time":0.0})
+			bird_rig.build(birds.back().phase)
 	model(self,branches.finish())
 	build_wolves()
 
@@ -270,21 +259,12 @@ func make_deer(home: Vector3, antlers: bool, size: float) -> Dictionary:
 	body.position = home
 	body.rotation.y = rng.randf_range(-1.5,1.5)
 	body.scale = Vector3.ONE*size
-	model(body,deer_body).material_override = deer_coat
-	var neck := model(body,heads[int(antlers)])
-	neck.material_override = limb_coat
-	neck.position = Vector3(.34,.93,0)
-	var legs := []
-	for hind in [0,1]:
-		for side in [-1,1]:
-			var hip := model(body,ups[hind])
-			hip.material_override = limb_coat
-			hip.position = Vector3(-.43 if hind else .27,.82,side*.094)
-			var ankle := model(hip,lows[hind])
-			ankle.material_override = limb_coat
-			ankle.position = Vector3(-.092 if hind else .028,-.36,0)
-			legs.append([hip,ankle])
-	return {"body":body,"home":home,"neck":neck,"legs":legs,"phase":rng.randf_range(0,TAU),
+	var rig := WoodlandRig.new()
+	body.add_child(rig)
+	var phase := rng.randf_range(0,TAU)
+	rig.build(false,antlers,phase,size<.8)
+	return {"body":body,"rig":rig,"home":home,"phase":phase,"condition":1.,
+		"shift":Vector3.ZERO,"shift_left":0.,"spacing":Vector3.ZERO,"warning":0.,"kin":-1,"meeting":0.,"return_after":0.,
 		"activity":"低头啃草","alive":true,"roll":0.,"sick":false,"stage":"","mother":-1}
 
 func deer_home(record: Dictionary) -> Vector3:
@@ -303,6 +283,15 @@ func deer_home(record: Dictionary) -> Vector3:
 
 func sync_population(pop: Dictionary) -> void:
 	population = pop
+	lineage.refresh(pop)
+	sync_den(pop.get("range_state",{}).get("pups",0))
+	# The campaign can tick for months with the district paused under the journal.
+	var meal:Dictionary = history.entries.get("pack",{})
+	if not meal.is_empty() and meal.prey == -1 and meal.hour > last_feeding_clock:
+		pack_fullness = meal.fullness
+		last_feeding_clock = meal.hour
+		quarry = {}
+		carcass = {}
 	for record: Dictionary in pop.animals:
 		var id: int = record.id
 		if animals.size() == id: animals.append({})
@@ -313,8 +302,7 @@ func sync_population(pop: Dictionary) -> void:
 				if is_same(deer,carcass): carcass = {}
 				deer.body.queue_free()
 				deer.erase("body")
-				deer.erase("neck")
-				deer.erase("legs")
+				deer.erase("rig")
 			deer.alive = false
 			deer.activity = str(record.cause)
 			continue
@@ -325,7 +313,12 @@ func sync_population(pop: Dictionary) -> void:
 			deer = make_deer(deer_home(record),antlers,size)
 			animals[id] = deer
 		deer.body.scale = Vector3.ONE*size
-		deer.neck.mesh = heads[int(antlers)]
+		deer.rig.set_appearance(antlers,stage=="幼年")
+		if deer.get("lineage_seed")!=lineage.seed_value or deer.get("habitat")!=lineage.region:
+			lineage.apply(deer.rig,id)
+			deer.lineage_seed=lineage.seed_value
+			deer.habitat=lineage.region
+		deer.condition = float(record.get("condition",100))/100.
 		deer.stage = stage
 		deer.sick = record.sick
 		deer.mother = record.mother if stage=="幼年" else -1
@@ -338,57 +331,51 @@ func sync_population(pop: Dictionary) -> void:
 			deer.roll = 1.43
 			pose_fallen_deer(deer,0.)
 
+func canine(index:int, home:Vector3, size:float) -> Dictionary:
+	var body := Node3D.new()
+	add_child(body)
+	body.position = home
+	body.scale = Vector3.ONE * size
+	var rig := WoodlandRig.new()
+	body.add_child(rig)
+	rig.build(true,false,1.72*index,index>=2)
+	return {"body":body,"rig":rig,"home":home,"activity":"伏在窝边","patrolling":false}
+
 func build_wolves()->void:
-	var b=Builder.new()
-	var fur=Color("#766f62")
-	var ruff=Color("#ac9e85")
-	var dark=Color("#514e49")
-	b.loft([Vector4(-.67,.66,.08,.09),Vector4(-.53,.70,.20,.16),
-		Vector4(-.22,.69,.19,.14),Vector4(.09,.70,.245,.18),
-		Vector4(.36,.79,.26,.17),Vector4(.52,.88,.19,.135),
-		Vector4(.62,.96,.11,.10)],fur,ruff)
-	var tail_base=Vector3(-.55,.76,.012)
-	var tail_tip=Vector3(-.95,.41,.045)
-	b.tube(tail_base,tail_tip,.085,.10,fur)
-	b.tube(tail_tip,Vector3(-1.13,.32,.06),.10,.015,dark)
-	var body_mesh=b.finish()
-	b=Builder.new()
-	b.loft([Vector4(-.12,0,.13,.13),Vector4(.02,.05,.16,.13),
-		Vector4(.17,.032,.12,.10),Vector4(.32,-.02,.068,.075),
-		Vector4(.42,-.03,.047,.052)],fur,ruff)
-	b.ellipsoid(Vector3(.415,-.013,0),Vector3(.044,.04,.056),HOOF)
-	for side in [-1,1]:
-		var ear=Vector3(-.015,.14,side*.082)
-		b.tube(ear,ear+Vector3(-.045,.16,side*.03),.072,.003,dark,5)
-		b.ellipsoid(Vector3(.15,.069,side*.107),Vector3(.024,.015,.011),HOOF)
-	var head_mesh=b.finish()
-	var leg_meshes=[]
-	for hind in [false,true]:
-		b=Builder.new()
-		var knee=Vector3(.08 if hind else -.03,-.27,0)
-		var hock=Vector3(-.09 if hind else -.035,-.48,0)
-		var paw=Vector3(-.04 if hind else .015,-.61,0)
-		b.tube(Vector3.ZERO,knee,.096 if hind else .077,.045,fur)
-		b.tube(knee,hock,.047,.029,ruff)
-		b.tube(hock,paw,.032,.028,ruff)
-		b.ellipsoid(paw+Vector3(.035,-.009,0),Vector3(.070,.032,.039),dark)
-		leg_meshes.append(b.finish())
 	for i in 2:
-		var body=Node3D.new()
-		add_child(body)
-		model(body,body_mesh)
-		var muzzle=model(body,head_mesh)
-		muzzle.position=Vector3(.54,.94,0)
-		var legs=[]
-		for hind in [0,1]:
-			for side in [-1,1]:
-				var limb=model(body,leg_meshes[hind])
-				limb.position=Vector3(-.43 if hind else .28,.65,side*.107)
-				legs.append(limb)
-		body.position = WOLF_DEN + Vector3(i*2.,-.39,i*1.15)
-		wolves.append({"body":body,"head":muzzle,"legs":legs,"activity":"伏在窝边","patrolling":false})
+		wolves.append(canine(i,WOLF_DEN+Vector3(i*2.,-.39,i*1.15),1.))
+
+# The den litter is bound to the campaign, separate from the two hunting adults.
+func sync_den(count:int) -> void:
+	while pups.size()>count:
+		var pup:Dictionary = pups.pop_back()
+		pup.body.queue_free()
+	while pups.size()<count:
+		var i := pups.size()
+		var home := WOLF_DEN+Vector3(-.8+i*1.12,0.,-1.54-.47*(i%2))
+		pups.append(canine(i+2,home,.42))
+
+func animate_den(elapsed:float,dt:float) -> void:
+	if pups.is_empty(): return
+	var age := clampf((posmod(population.day,360)-40.)/210.,0.,1.)
+	for i in pups.size():
+		var pup := pups[i]
+		var body:Node3D = pup.body
+		var scale_y := .39+.38*age+.022*i
+		body.scale = Vector3.ONE*scale_y
+		var t := elapsed*(.82+i*.057)+i*2.
+		var sleep := maxf(bedding(hour,i),smoothstep(.65,.96,sin(t*.32)))
+		var goal:Vector3 = pup.home+Vector3(.44*cos(t),0.,.86*sin(t*.81))
+		var foot := Vector3(body.position.x,0.,body.position.z)
+		var aligned:float=pup.rig.steer(goal-foot,dt,false,sleep)
+		var step := foot.move_toward(goal,dt*(1.-sleep)*1.1*aligned)
+		body.position = step - Vector3.UP*sleep*.39*scale_y
+		pup.activity = "偎在窝边打盹" if sleep>.6 else "在窝口追逐嬉闹"
+		pup.rig.pose(elapsed,dt,step.distance_to(foot)/dt if dt>0. else 0.,sleep,0.,.28*(1.-sleep))
 
 func choose_quarry() -> Dictionary:
+	var registered := population.has("range_state")
+	if registered and not Population.RangeLife.ready_to_hunt(population): return {}
 	var best := INF
 	var nearest := {}
 	var reach := 23.
@@ -398,19 +385,48 @@ func choose_quarry() -> Dictionary:
 		for member: Dictionary in animals:
 			if member.alive and WOLF_DEN.distance_to(member.home)<=32.: local_count += 1
 		reach = lerpf(9.,23.,minf(1.,local_count/12.))
-	for deer: Dictionary in animals:
+	for i in animals.size():
+		var deer: Dictionary = animals[i]
 		if not deer.get("alive",false): continue
+		if registered and not Population.RangeLife.eligible_prey(population,population.animals[i]): continue
 		# The woods around the den and the open pasture at the gate are separate ranges.
 		if WOLF_DEN.distance_to(deer.home)>32.: continue
 		var body: Node3D = deer.body
 		for wolf: Dictionary in wolves:
 			var gap: float = wolf.body.position.distance_to(body.position)
-			var cost := gap * body.scale.y * body.scale.y
+			var cost := gap * body.scale.y * body.scale.y * lerpf(.59,1.,deer.condition)
 			if deer.sick or deer.stage=="幼年": cost *= .55
 			if gap < reach and cost < best:
 				best = cost
 				nearest = deer
 	return nearest
+
+func begin_pursuit() -> void:
+	# Commit to one side at the start of a chase, so a sudden turn by the
+	# deer cannot make the trailing wolf weave through its partner.
+	var target:Vector3=quarry.body.position
+	var a:Vector3=wolves[0].body.position
+	var b:Vector3=wolves[1].body.position
+	lead_wolf=0 if a.distance_squared_to(target)<=b.distance_squared_to(target) else 1
+	pursuit_axis=target-(a+b)*.5
+	pursuit_axis.y=0.
+	pursuit_axis=pursuit_axis.normalized()
+	second_side=pursuit_axis.cross(Vector3.UP)
+	var between:Vector3=b-a if lead_wolf==0 else a-b
+	if second_side.dot(between)<0.: second_side=-second_side
+	prey_velocity=Vector3.ZERO
+
+func pursuit_goal(i:int, origin:Vector3) -> Vector3:
+	var target:Vector3=quarry.body.position
+	target.y=0.
+	var reach:=origin.distance_to(target)
+	if i==lead_wolf: return target
+	# Estimate a short intercept, then close the arc as the deer slows or
+	# the wolves reach its shoulder. Both still have to reach the actual deer.
+	var horizon:=minf(.74,reach*.085)
+	var predict:=prey_velocity*horizon
+	var flank:=second_side*clampf(reach*.38,1.7,4.6)
+	return target+(predict+flank)*smoothstep(1.5,6.,reach)
 
 func animate_wolves(elapsed: float, dt: float) -> void:
 	var elapsed_hours := 0.
@@ -437,6 +453,10 @@ func animate_wolves(elapsed: float, dt: float) -> void:
 		quarry = choose_quarry()
 		chase_time = 0.
 		if quarry.is_empty(): recover_time = 1.5
+		else: begin_pursuit()
+	if not quarry.is_empty() and dt>0.:
+		var motion:Vector3=quarry.get("velocity",Vector3.ZERO)
+		prey_velocity=prey_velocity.lerp(motion.limit_length(8.1),1.-exp(-dt*7.))
 	var eaters := 0
 	for i in wolves.size():
 		var wolf: Dictionary = wolves[i]
@@ -451,44 +471,52 @@ func animate_wolves(elapsed: float, dt: float) -> void:
 		var speed := 1.4
 		var crouch := 1.-active
 		var feeding := false
+		var at_meal := false
+		var eating_point:=Vector3.ZERO
 		wolf.activity = "沿林缘巡行" if active>.3 else "伏在窝边"
 		if not carcass.is_empty():
 			var sign_z := 1. if i==0 else -1.
-			goal = carcass.fallen_at + Vector3(0.,0.,.72*sign_z)
-			feeding = Vector2(body.position.x,body.position.z).distance_to(Vector2(goal.x,goal.z))<.24
+			# Opposite sides, at different points along the ribs. Offset both
+			# muzzles so two heads do not seek the same point at once.
+			eating_point=carcass.fallen_at+Vector3(.21*sign_z,0.,0.)
+			goal=eating_point+Vector3(0.,0.,.89*sign_z)
+			at_meal = Vector2(body.position.x,body.position.z).distance_to(Vector2(goal.x,goal.z))<.18
+			var muzzle_direction:Vector3=body.position.direction_to(eating_point)
+			feeding=at_meal and body.basis.x.normalized().dot(muzzle_direction)>.92 and wolf.rig.graze>.71
 			wolf.activity = "低头分食鹿肉" if feeding else "走向猎物"
 			speed = 2.6
-			crouch = .48 if feeding else 0.
+			crouch = 0.
 			if feeding: eaters += 1
 		elif not quarry.is_empty():
-			goal = quarry.body.position
-			speed = 7.4
-			wolf.activity = "追赶鹿群"
+			goal=pursuit_goal(i,body.position)
+			var sprint:=smoothstep(0.,.47,chase_time+dt)
+			speed=lerpf(2.7,7.4,sprint)*(1.-.19*smoothstep(5.5,8.,chase_time))
+			wolf.activity="追赶鹿群" if i==lead_wolf else "从侧面包抄"
 			crouch = 0.
 		elif pack_fullness>.55:
 			goal = den
 			crouch = 1. if body.position.distance_squared_to(den)<1. else 0.
 			wolf.activity = "饱食歇息" if crouch>0. else "吃饱归窝"
 		var old := Vector3(body.position.x,0.,body.position.z)
+		goal.y = 0.
+		if at_meal: goal=old
+		elif dt>0.: goal=trunks.detour(old,goal,.59)
 		var next := old.move_toward(goal,dt*speed)
 		if dt==0. and quarry.is_empty() and carcass.is_empty():
 			# A direct calendar jump can start a visit at an existing patrol or rest site.
 			next = goal
 		var face := goal-old
-		if feeding: face = carcass.fallen_at-next
-		if face.length_squared()>.001: body.rotation.y = rotate_toward(body.rotation.y,atan2(-face.z,face.x),dt*5.)
+		if at_meal: face = eating_point-next
+		var aligned:float=wolf.rig.steer(face,dt,not quarry.is_empty(),crouch)
+		if dt>0. and not feeding: next=trunks.slide(old,old.lerp(next,aligned),.49)
 		body.position = next - Vector3.UP*.39*crouch
 		wolf.patrolling = crouch < .8
-		var moving := dt>0. and next.distance_squared_to(old)>.000001
-		var gait := (sin(elapsed*(9. if speed>5. else 4.4)+i)*.49) if moving else 0.
-		for j in 4:
-			wolf.legs[j].rotation.z = lerpf(gait*(1. if j in [0,3] else -1.),1.23 if j<2 else -1.23,crouch)
-		wolf.head.position.y = .54 if feeding else .94
-		wolf.head.rotation.z = -.70+.19*sin(elapsed*5.+i) if feeding else lerpf(-.08,-.48,crouch)
+		var pace := next.distance_to(old)/dt if dt>0. else 0.
+		wolf.rig.pose(elapsed,dt,pace,crouch,float(at_meal and body.basis.x.dot(face.normalized())>.55),float(not quarry.is_empty()))
 		if dt > 0. and previous != wolf.activity:
 			var prey: Dictionary = quarry if not quarry.is_empty() else carcass
 			history.wolf_change(i,wolf,previous,animals.find(prey) if not prey.is_empty() else -1)
-		if dt > 0. and not quarry.is_empty() and next.distance_to(quarry.body.position)<.85 and body.basis.x.dot(face.normalized())>.7:
+		if dt > 0. and not quarry.is_empty() and next.distance_to(quarry.body.position)<.85 and body.basis.x.normalized().dot(old.direction_to(quarry.body.position))>.7:
 			carcass = quarry
 			quarry = {}
 			carcass.alive = false
@@ -517,10 +545,7 @@ func pose_fallen_deer(deer: Dictionary, dt: float) -> void:
 	var side := Vector3.BACK.rotated(Vector3.UP,body.rotation.y)
 	body.position = deer.fallen_at + (Vector3.UP*.17-side*.86)*body.scale.y*tilt
 	body.rotation.x = deer.roll
-	deer.neck.rotation.z = -.62
-	for pair in deer.legs:
-		pair[0].rotation.z = -.35
-		pair[1].rotation.z = .63
+	deer.rig.pose(0.,dt,0.,0.,0.,0.,true)
 
 func animate_bird(bird:Dictionary, elapsed:float, dt:float, observer:Vector3)->void:
 	var h=fposmod(hour+bird.offset,24.)
@@ -560,18 +585,14 @@ func animate_bird(bird:Dictionary, elapsed:float, dt:float, observer:Vector3)->v
 		activity = "在枝上警戒" if t == 0.0 else ("受惊飞起" if fleeing else "飞回草甸")
 	var arc=sin(PI*t)
 	var span=smoothstep(0.,.22,arc)
-	body.position=perch.lerp(patch,smoothstep(0.,1.,t))+Vector3.UP*arc*4.8
-	var yaw=atan2(perch.z-patch.z,patch.x-perch.x) + (PI if returning else 0.)
+	# Bend the route around the mature roadside willow, then turn onto the perch.
+	var detour := Vector3(5.7,0,1.6) if patch.x<0. else Vector3(2.2,0,-3.9)
+	body.position=perch.lerp(patch,smoothstep(0.,1.,t))+Vector3.UP*arc*4.8+arc*detour
+	var tangent:Vector3 = (patch-perch)*(6.*t*(1.-t))+detour*PI*cos(PI*t)
+	var yaw=atan2(-tangent.z,tangent.x) + (PI if returning else 0.)
 	body.rotation.y=lerp_angle(bird.phase,yaw,span)
-	var peck=pow(maxf(0.,sin(elapsed*2.8+bird.phase)),4.) if activity=="觅食" else 0.
-	body.rotation.z=-.56*peck
-	bird.feet.rotation.z=-1.3*span-body.rotation.z
-	var flap=.07+.55*sin(elapsed*5.2+bird.phase)
-	for side in [-1,1]:
-		var feather:Node3D=bird.wings[0 if side<0 else 1]
-		feather.rotation.y=-side*1.30*(1.-span)
-		feather.rotation.x=side*lerpf(.07,flap,span)
-		feather.scale.z=lerpf(.48,1.,span)
+	body.rotation.z = .088 * span * (1. if returning else -1.) * cos(t*PI)
+	bird.rig.pose(elapsed,dt,span,activity=="觅食",activity=="夜栖")
 	bird.activity=activity
 
 # Each deer beds down during the quiet middle of the day and part of the
@@ -581,6 +602,44 @@ static func bedding(hour_of_day: float, phase: float) -> float:
 	var midday := smoothstep(11.5,12.25,h) * (1.-smoothstep(14.,14.75,h))
 	var night := (1.-smoothstep(3.5,4.5,h)) + smoothstep(21.,22.,h)
 	return maxf(midday,night)
+
+# Neighbours react to the same snapshot, independent of array iteration order.
+func reunite_families(group:Array) -> void:
+	for member:Dictionary in group: member.kin=-1
+	if hour<6.5 or hour>=17.5 or not quarry.is_empty(): return
+	for i in animals.size():
+		var calf:Dictionary=animals[i]
+		if not calf.get("alive",false) or calf.get("mother",-1)<0: continue
+		var dam:Dictionary=animals[calf.mother]
+		if not dam.get("alive",false) or dam.kin>=0 or calf.sick or dam.sick: continue
+		if dam.warning>0. or calf.warning>0.: continue
+		if maxf(bedding(hour,dam.phase),bedding(hour,calf.phase))>.01: continue
+		if calf.meeting<=0.:
+			var gap:float=dam.body.position.distance_to(calf.body.position)
+			if gap<2.6 or (calf.return_after>0. and gap<4.8): continue
+			calf.meeting=minf(10.,3.3+gap*.77)
+			calf.return_after=22.+calf.phase
+		dam.kin=i
+		calf.kin=calf.mother
+
+func social_step(dt:float) -> void:
+	herd_update -= dt
+	if herd_update>0. or dt<=0.: return
+	herd_update=.22
+	var group := animals.filter(func(a:Dictionary): return a.get("alive",false) and a.has("body"))
+	reunite_families(group)
+	for member:Dictionary in group:
+		var push := Vector3.ZERO
+		for neighbour:Dictionary in group:
+			if is_same(neighbour,member): continue
+			var away:Vector3 = member.body.position-neighbour.body.position
+			away.y=0.
+			var d2 := away.length_squared()
+			if d2>64.: continue
+			if neighbour.activity in ["躲狼奔逃","转身逃开"]: member.warning=1.7
+			if d2<1.9 and d2>.0001:
+				push += away.normalized()*(1.38-sqrt(d2))
+		member.spacing=push.limit_length(.93)
 
 func animate_deer(deer:Dictionary, elapsed:float, dt:float, observer:Vector3)->void:
 	if not deer.alive:
@@ -597,11 +656,25 @@ func animate_deer(deer:Dictionary, elapsed:float, dt:float, observer:Vector3)->v
 	var walk_t := elapsed * 0.072 + phase
 	var walk := smoothstep(-0.26, 0.55, sin(walk_t * 0.91 + 0.45))
 	var target := home + Vector3(cos(walk_t)*1.65, 0, sin(walk_t)*1.25)
+	target += deer.spacing
+	deer.warning = maxf(0.,deer.warning-dt)
+	deer.shift_left = maxf(0.,deer.shift_left-dt)
 	var speed := 0.35 + walk * 0.4
+	# Crop a patch, chew in place, then step again. Offsets stagger the herd.
+	var chew := smoothstep(.33,.77,sin(1.49*elapsed+phase*3.17))*(1.-walk)
+	speed *= 1.-chew
 	var head_pitch := lerpf(-1.68, 0.09, walk)
 	deer.activity = "低头啃草" if head_pitch < -0.8 else "抬头走动"
 	if deer.sick: deer.activity = "垂头缓行"
 	var rest := bedding(hour,phase)
+	if deer.shift_left>0. and rest<=.01:
+		var onward:Vector3 = body.position+deer.shift
+		onward.y = 0.
+		target = home+(onward-home).limit_length(3.7)
+		speed = .44 if not deer.sick else .25
+		head_pitch = -.96
+		chew = 0.
+		if not deer.sick: deer.activity = "换一丛草"
 	# Position and gait use the hoof plane. Lowering the body to fold its
 	# legs must not cause a resting animal to slide towards its feeding spot.
 	var foot := Vector3(body.position.x,home.y,body.position.z)
@@ -625,6 +698,31 @@ func animate_deer(deer:Dictionary, elapsed:float, dt:float, observer:Vector3)->v
 		wolf_nearby = true
 	var distance := foot.distance_to(threat)
 	var direction := target - foot
+	deer.meeting=maxf(0.,deer.meeting-dt)
+	deer.return_after=maxf(0.,deer.return_after-dt)
+	if deer.kin>=0 and deer.kin<animals.size() and rest<.01 and quarry.is_empty():
+		var other:Dictionary=animals[deer.kin]
+		if other.get("alive",false) and other.warning<=0. and not deer.sick:
+			var calf:bool=deer.mother>=0
+			var partner:Vector3=other.body.position
+			partner.y=0.
+			var gap:=foot.distance_to(partner)
+			var dam_size:float=other.body.scale.y if calf else body.scale.y
+			var young_size:float=body.scale.y if calf else other.body.scale.y
+			var stop:=1.19*dam_size+.99*young_size
+			var near:=clampf(1.-smoothstep(stop+.02,stop+.65,gap),0.,1.)
+			var reach:=clampf(.93*(1.-young_size/dam_size),.12,.47)
+			direction=partner-foot
+			target=partner+(foot-partner).normalized()*stop if calf else foot
+			speed=clampf((gap-stop)*2.2,.23,1.93)
+			head_pitch=lerpf(.08,-.06 if calf else -1.68*reach,near)
+			chew=0.
+			deer.activity=("贴近母鹿" if near>.89 else "小跑寻母") if calf else ("低头嗅幼鹿" if near>.89 else "回头等幼鹿")
+	if deer.warning>0. and rest<.5:
+		head_pitch=.13
+		target=foot
+		direction=Vector3.ZERO
+		deer.activity="抬头警戒"
 	if distance < (25. if wolf_nearby else 16.):
 		rest = 0.
 		var away := foot - threat
@@ -652,22 +750,30 @@ func animate_deer(deer:Dictionary, elapsed:float, dt:float, observer:Vector3)->v
 		head_pitch -= .18
 	elif deer.stage == "老年":
 		speed *= .84
-	var next := foot.move_toward(target, dt * speed)
-	var stride := next.distance_to(foot) / dt if dt > 0.0 else 0.0
+	speed *= lerpf(.72,1.,deer.condition)
+	# Keep grazing animals on their side of the wall even on a turn.
+	if home.z>50.: target.z=maxf(50.9,target.z)
+	var urgent:bool=deer.activity in ["躲狼奔逃","转身逃开"]
+	if dt>0. and speed>0. and foot.distance_squared_to(target)>.01:
+		var detour:=trunks.detour(foot,target,1.18 if urgent else .58)
+		if detour!=target:
+			target=detour
+			direction=target-foot
+	var aligned:float=deer.rig.steer(direction,dt,urgent,rest)
+	var next := foot.move_toward(target,dt*speed*aligned)
+	if dt>0.:next=trunks.slide(foot,next,.53)
+	deer.velocity=(next-foot)/dt if dt>0. else Vector3.ZERO
+	var stride:float=deer.velocity.length()
 	body.position = next - Vector3.UP*.51*body.scale.y*rest
-	if direction.length_squared() > 0.0001:
-		body.rotation.y = rotate_toward(body.rotation.y, atan2(-direction.z, direction.x), dt * 5.0)
-	deer.neck.rotation.z = move_toward(deer.neck.rotation.z, head_pitch + sin(elapsed*0.75+phase)*0.045, dt * 4.0)
-	var amplitude := clampf(stride * 0.35, 0.0, 0.62)
-	for j in 4:
-		var leg_phase := elapsed * (6.6 if stride > 1.0 else 1.75) + phase + (PI if j in [1,2] else 0.0)
-		var fold := 1.18 if j < 2 else -1.18
-		deer.legs[j][0].rotation.z = lerpf(sin(leg_phase)*amplitude,fold,rest)
-		deer.legs[j][1].rotation.z = lerpf(maxf(0.,-cos(leg_phase))*amplitude,-2.*fold,rest)
+	var feed := clampf(-head_pitch/1.68,0.,1.)*(1.-rest)*(1.-.17*chew)
+	var alert := float(deer.activity in ["躲狼奔逃","转身逃开","抬头警戒"])
+	deer.rig.pose(elapsed,dt,stride,rest,feed,alert)
 
 func animate(elapsed:float, dt:float, observer:Vector3 = Vector3.INF)->void:
 	animate_wolves(elapsed,dt)
-	if avian != null: avian.animate(elapsed,dt,hour,history.hour,observer)
+	animate_den(elapsed,dt)
+	social_step(dt)
+	if avian != null: avian.animate(elapsed,dt,hour,history.hour,observer-avian.position)
 	for i in animals.size():
 		var deer: Dictionary = animals[i]
 		if not deer.has("body"): continue

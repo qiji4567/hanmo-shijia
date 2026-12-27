@@ -82,3 +82,44 @@ func path(start: Vector3, end: Vector3) -> PackedVector3Array:
 	if not cells.is_empty() and cells.back() == b:
 		points.append(Vector3(end.x,0,end.z))
 	return points
+
+# A short link from the exact stopping point to the grid can make the
+# first stride point backwards. Only bypass it if the direct line clears
+# the same expanded building footprints used for the grid.
+func clear_walk(a:Vector3,b:Vector3)->bool:
+	for entry in _buildings:
+		var local:Transform3D=entry[1]
+		var half:Vector2=entry[2]
+		var p=local*a
+		var q=local*b
+		p.y=0.
+		q.y=0.
+		var box=AABB(Vector3(-half.x,-1.,-half.y),Vector3(2.*half.x,2.,2.*half.y))
+		if box.intersects_segment(p,q)!=null:return false
+	return true
+
+# Short approaches to occupied dining stands. Rebuild only the final
+# few metres, at walking speed, and keep the original doorstep.
+func around_stand(start:Vector3,seat:Vector3,at:Vector3)->PackedVector3Array:
+	start.y=0.
+	seat.y=0.
+	at.y=0.
+	var empty=PackedVector3Array()
+	if minf(start.distance_to(at),seat.distance_to(at))<.79:return empty
+	var direction=start.direction_to(seat)
+	var cross=direction.cross(Vector3.UP)
+	var side=-1. if (at-start).dot(cross)>0. else 1.
+	var n=maxi(9,ceili(start.distance_to(seat)*6.))
+	for scale in [0.,.18,.34,.53,.76,1.04]:
+		for sign_x in [side,-side]:
+			var points=PackedVector3Array()
+			var prev=start
+			for k in range(1,n+1):
+				var q=float(k)/n
+				var p=start.lerp(seat,q)+cross*sign_x*scale*sin(q*PI)
+				if Geometry3D.get_closest_point_to_segment(at,prev,p).distance_to(at)<.785 or not clear_walk(prev,p):break
+				points.append(p)
+				prev=p
+			if points.size()==n:return points
+			if scale==0.:break
+	return empty

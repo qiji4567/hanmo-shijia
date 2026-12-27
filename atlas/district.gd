@@ -50,6 +50,7 @@ var effects = preload("res://atlas/ground_weather.gd").new()
 var flight_weather = preload("res://atlas/flight_weather.gd").new()
 var weather_origin := Vector2.ZERO
 var rain:CPUParticles3D = effects.rain
+var street_details
 var exposed_surfaces: Array[ShaderMaterial] = []
 var elapsed_climate:=1.
 var heading:=0.
@@ -86,6 +87,10 @@ var following_name := ""
 var arrived_note := ""
 var arrived_until := 0.
 var follow_menu := MenuButton.new()
+var animal_menu := MenuButton.new()
+var tracked_animal: Dictionary = {}
+var tracked_sparrow := -1
+var tracking_height := 0.
 var dusk_button := Button.new()
 var local_hour := 10.
 signal dusk_requested
@@ -171,6 +176,8 @@ func build(name_value:String,seed_value:int,altitude:float,font:Font,rank:int=-1
 	exposed_surfaces=architecture.exposed_surfaces
 	add_child(nature)
 	nature.build(seed_value, name_value, land)
+	street_details=architecture.details
+	land.ground_material.set_shader_parameter("meadow_marks",nature.tracks.texture)
 	add_child(farmsteads)
 	if registry != null: farmsteads.build(self,registry,font)
 	add_child(townsfolk)
@@ -274,6 +281,33 @@ func set_farm(value: Dictionary) -> void:
 	if next == farm: return
 	farm = next
 	if grain_rows: _apply_farm()
+
+func bind_regional_birds(meadow:Dictionary,absolute_hour:int)->void:
+	var seed_id:=hash([town_name,field_seed,"篱边"])
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=seed_id
+	# Place a hunting lane in the grass beside the gate, away from the road.
+	# Keep all three stations clear of existing trunks and large stones.
+	var delta:=Vector3.ZERO
+	var flight=preload("res://atlas/meadow_raptors.gd")
+	for attempt in 36:
+		var centre:=Vector3(rng.randf_range(-39.,-13.),0.,rng.randf_range(55.,81.))
+		var offset:Vector3=centre-Vector3(flight.PATCH.x,0.,flight.PATCH.z)
+		var clear:=true
+		for point:Vector3 in [flight.PERCH,flight.PATCH,flight.HEDGE]:
+			var p:=point+offset
+			if not nature.beds.clear_at(Vector2(p.x,p.z),1.3):clear=false
+			for trunk:Vector3 in nature.trunks.around(p):
+				if Vector2(p.x,p.z).distance_to(Vector2(trunk.x,trunk.z))<1.6+trunk.y:clear=false
+		if clear:
+			delta=offset
+			break
+	nature.wildlife.bind_avian(meadow,absolute_hour,delta,seed_id)
+	viewpoint.add_item("篱边观鹰",HAWK_VIEW)
+
+func flock_focus()->Vector3:
+	var birds=nature.wildlife.avian
+	return MEADOW_EDGE+birds.position if birds else MEADOW_EDGE
 
 func bind_liuxi_birds(meadow: Dictionary, yard: Dictionary, absolute_hour: int) -> void:
 	nature.wildlife.bind_avian(meadow,absolute_hour)
@@ -409,6 +443,12 @@ func build_ui(font:Font)->void:
 	roads_button.text="驿路"
 	roads_button.pressed.connect(func(): road_panel.visible=not road_panel.visible)
 	bar.add_child(roads_button)
+	if town_rank>=0:
+		var night := Button.new()
+		night.text = "雨后东市" if town_name=="洛阳" else "漫游街巷"
+		night.tooltip_text = "独立美术样街 · WASD 步行，右键环视，P 漫游，Esc 返回"
+		night.pressed.connect(open_east_market)
+		bar.add_child(night)
 	controls.add_child(wardrobe)
 	wardrobe.setup(bar,townsfolk,font)
 	controls.add_child(cloth_market)
@@ -436,6 +476,11 @@ func build_ui(font:Font)->void:
 	follow_menu.about_to_popup.connect(fill_follow_menu)
 	follow_menu.get_popup().index_pressed.connect(choose_follow)
 	field_row.add_child(follow_menu)
+	animal_menu.text = "跟看鸟兽"
+	animal_menu.tooltip_text = "近看雀鹰、麻雀、鹿群和狼窝。右键环视，平移或按 Esc 结束跟看"
+	animal_menu.about_to_popup.connect(fill_animal_menu)
+	animal_menu.get_popup().index_pressed.connect(follow_animal)
+	field_row.add_child(animal_menu)
 	dusk_button.text = "等到傍晚"
 	dusk_button.tooltip_text = "让全村一同过到下午五时三刻"
 	dusk_button.pressed.connect(dusk_requested.emit)
@@ -527,6 +572,39 @@ func refresh_quote()->void:
 		price = preload("res://framework/grain_market.gd").price(road_book.campaign_world)
 	sell_batch.visible = price > 0
 	sell_batch.text = "市集出售这批粟米 · %d 钱" % price
+
+func open_east_market() -> void:
+	if get_tree().paused:
+		return
+	# Keep the live district and campaign state intact while exploring the sample.
+	var overlay := CanvasLayer.new()
+	overlay.layer = 100
+	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(overlay)
+	var screen := SubViewportContainer.new()
+	screen.stretch = true
+	overlay.add_child(screen)
+	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var stage := SubViewport.new()
+	stage.own_world_3d = true
+	screen.add_child(stage)
+	var scene = load("res://luoyang/market.tscn").instantiate()
+	scene.setup(town_name,town_rank,field_seed,households.street_evening.field_weather,field_season)
+	scene.return_requested.connect(func():
+		get_viewport().set_input_as_handled()
+		overlay.queue_free()
+		_resume_market.call_deferred())
+	stage.add_child(scene)
+	get_tree().paused = true
+	controls.hide()
+	hide()
+	screen.focus_mode = Control.FOCUS_ALL
+	screen.grab_focus()
+
+func _resume_market() -> void:
+	show()
+	controls.show()
+	get_tree().paused = false
 
 func leave()->void:
 	closed.emit()
@@ -746,7 +824,7 @@ func select_view(i:int)->void:
 			heading=-1.2
 			elevation=.25
 		HAWK_VIEW:
-			target = MEADOW_EDGE
+			target = flock_focus()
 			radius = 5.85
 			heading = -.18
 			elevation = .29
@@ -800,7 +878,7 @@ func street()->void:
 			if merchant == null:
 				visit_frontage(city_layout.sites[0])
 				return
-			starting=Vector3(14,0,5)
+			starting=Vector3(10.21,0,7.63)
 		11:
 			visit_frontage(bakery())
 			return
@@ -816,7 +894,7 @@ func street()->void:
 		13:
 			var run:float=land.watershed.FALL_RUN-13.
 			starting=Vector3(land.watershed.mouth_x+run,0.,land.watershed.stream_z(run)+land.watershed.width(run)+2.)
-		HAWK_VIEW: starting = MEADOW_EDGE + Vector3(0,0,6)
+		HAWK_VIEW: starting = flock_focus() + Vector3(0,0,6)
 		YARD_VIEW: starting = poultry.position + Vector3(0,0,4.2)
 	heading=-PI/2 if selection in [3,13] else 0.
 	start_walk(starting)
@@ -904,8 +982,8 @@ func refresh_camera(weight:float=1.)->void:
 		view_elevation=lerpf(view_elevation,elevation,weight)
 		var back:=Vector3(sin(view_heading),0,cos(view_heading))
 		camera.position=view_target+(back*cos(view_elevation)+Vector3.UP*sin(view_elevation))*view_radius
-		camera.position.y=maxf(camera.position.y,walk_height(camera.position.x,camera.position.z)+1.35)
-		if is_instance_valid(following):
+		camera.position.y=maxf(camera.position.y,walk_height(camera.position.x,camera.position.z)+(1.35 if tracked_animal.is_empty() else .43))
+		if is_instance_valid(following) and tracked_animal.is_empty():
 			var ray := PhysicsRayQueryParameters3D.create(view_target,camera.position,1)
 			var hit := get_world_3d().direct_space_state.intersect_ray(ray)
 			if not hit.is_empty():
@@ -981,7 +1059,9 @@ func zoom(inward:bool)->void:
 		walking_pending=false
 	if inward:
 		zoom_out_pending=false
-		if radius<=5.1:
+		if not tracked_animal.is_empty():
+			radius=maxf(.45 if tracked_sparrow>=0 else 1.14,radius*MapCamera.STEP)
+		elif radius<=5.1:
 			walking_pending=view_radius>6.5
 			if not walking_pending: walk_during_zoom()
 		else: radius=maxf(5.,radius*MapCamera.STEP)
@@ -1012,7 +1092,77 @@ func _physics_process(dt:float)->void:
 		translate_target(dir*dt*maxf(4.,radius*.42))
 	if on_foot: refresh_camera()
 
+func fill_animal_menu() -> void:
+	var menu := animal_menu.get_popup()
+	menu.clear()
+	if not tracked_animal.is_empty():
+		menu.add_item("结束跟看")
+		menu.set_item_metadata(0,{})
+	var life = nature.wildlife
+	# Keep the list short enough to use during a chase. Field notes retain the full census.
+	for group in [[life.animals,"鹿",.94,3.35,5],[life.wolves,"狼",.74,3.1,2],
+			[life.pups,"幼狼",.74,2.0,4],[life.birds,"草甸鸟",0.,1.68,3]]:
+		var shown := 0
+		for i in group[0].size():
+			var member:Dictionary = group[0][i]
+			if not member.has("body") or not member.get("alive",true): continue
+			var who := "%s %d 号" % [group[1], i+1]
+			if group[1]=="鹿":
+				who = ("门外" if member.home.x>0 else "林缘")+who
+				if member.stage=="幼年": who += "（幼鹿）"
+			menu.add_item("%s　·　%s" % [who,member.activity])
+			menu.set_item_metadata(menu.item_count-1,{"actor":weakref(member.body),"who":who,
+				"animal":member,"height":group[2],"distance":group[3]})
+			shown += 1
+			if shown>=group[4]: break
+	if life.avian!=null:
+		var birds=life.avian
+		menu.add_item("雀鹰　·　"+birds.hawk_activity)
+		menu.set_item_metadata(menu.item_count-1,{"actor":weakref(birds.hawk.body),"who":"雀鹰",
+			"animal":birds.hawk,"height":0.,"distance":1.20})
+		var shown_sparrows:=0
+		for i in birds.flock.size():
+			var slot:Dictionary=birds.state.flock[i]
+			if slot.lost>=0: continue
+			var sparrow:Dictionary=birds.flock[i]
+			var label:="树麻雀 %d 号" % (slot.id+1)
+			menu.add_item(label+"　·　"+sparrow.activity)
+			menu.set_item_metadata(menu.item_count-1,{"actor":weakref(sparrow.body),"who":label,
+				"animal":sparrow,"height":0.,"distance":.59,"sparrow":slot.id})
+			shown_sparrows+=1
+			if shown_sparrows>=2: break
+
+func follow_animal(index:int) -> void:
+	clear_activity()
+	clear_zoom_requests()
+	sky_watch=false
+	chart.set_mode(0)
+	camera_blend=0.
+	var entry:Dictionary = animal_menu.get_popup().get_item_metadata(index)
+	if entry.has("sparrow") and not sparrow_present(entry.sparrow): return
+	stop_following()
+	if entry.is_empty(): return
+	var actor:Node3D = entry.actor.get_ref()
+	if not is_instance_valid(actor) or actor.is_queued_for_deletion(): return
+	on_foot = false
+	following = actor
+	tracked_animal = entry.animal
+	tracked_sparrow = entry.get("sparrow",-1)
+	tracking_height = entry.height
+	following_name = entry.who
+	heading = actor.rotation.y + .42 if tracking_height>0. else .34
+	if entry.who.begins_with("幼狼"): heading = PI-.39
+	target = follow_position()
+	elevation = .13
+	radius = entry.distance
+	camera.fov = 42.
+	refresh_camera()
+
 func follow_position() -> Vector3:
+	if not tracked_animal.is_empty():
+		var lift := tracking_height*following.scale.y
+		if not tracked_animal.get("alive",true): lift = .22
+		return to_local(following.global_position)+Vector3.UP*lift
 	# Once someone reaches a doorway keep the observer on the street. A
 	# tracking target inside the solid house would pull the camera through it.
 	if following.get_meta("doorway",false):
@@ -1087,7 +1237,15 @@ func choose_follow(index: int) -> void:
 	elevation = .23
 	refresh_camera()
 
+func sparrow_present(id:int) -> bool:
+	var birds=nature.wildlife.avian
+	return birds!=null and birds.live_slot(birds.state,id)>=0
+
 func stop_following() -> void:
+	tracked_sparrow = -1
+	if not tracked_animal.is_empty():
+		tracked_animal = {}
+		camera.fov = 58.
 	watching_pack = false
 	arrived_note = ""
 	following = null
@@ -1120,7 +1278,7 @@ func observed_animals(include_fallen := false) -> Array[Dictionary]:
 			var days := maxi(0,last_day-int(animal.born))
 			var age := "%d 日龄" % days if days < 360 else "%d 岁" % floori(days/360.)
 			var sex := "雌" if animal.sex=="F" else "雄"
-			var health := "患病" if animal.sick else "健康"
+			var health := "患病" if animal.sick else ("饥瘦" if animal.get("condition",100)<65 else "健康")
 			var condition := "%s · %s" % [health,deer.activity] if animal.alive else "已死 · %s" % animal.cause
 			record.activity = "%s · %s鹿 · %s · %s" % [wildlife.Population.stage(wildlife.population,animal),sex,age,condition]
 			if i >= wildlife.Population.RULES.deer.founders:
@@ -1155,8 +1313,8 @@ func observed_animals(include_fallen := false) -> Array[Dictionary]:
 	for subject in records:
 		var key := "%s/%d" % [subject.species,subject.index]
 		subject.life_events = wildlife.history.entries.get(key,[]).duplicate(true)
+	records.append_array(wildlife.avian_subjects(field_prefix(),town_name + " · 草甸篱边"))
 	if poultry != null:
-		records.append_array(wildlife.avian_subjects(field_prefix(),town_name + " · 草甸篱边"))
 		records.append_array(poultry.subjects(field_prefix(),town_name + " · 何家鸡舍"))
 	return records
 
@@ -1296,7 +1454,7 @@ func _unhandled_input(event:InputEvent)->void:
 		get_viewport().set_input_as_handled()
 		return
 	if has_modal(): return
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F10:
+	if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_F10 or event.keycode==KEY_F8):
 		set_clean_view(not clean_view)
 		get_viewport().set_input_as_handled()
 		return
@@ -1418,9 +1576,41 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	households.animate(elapsed,hour)
 	if market_flask != null: market_flask.present(merchant,flask_hand,dt)
 	update_market_speech()
+	var season_index := maxi(0, ["春","夏","秋","冬"].find(season_name))
+	field_season = weather.get("foliage_season",season_index)
+	for crew in traffic.parties.values():crew.exposure(season_index,weather)
+	nature.wildlife.hour=hour
+	nature.wildlife.history.hour = floori(world_hour)
+	nature.animate(elapsed,dt,walker.position if on_foot else Vector3.INF)
+	if poultry != null: poultry.present(dt,world_hour,hour)
+	if watching_pack and not on_foot:
+		var pack = nature.wildlife
+		if not pack.quarry.is_empty():
+			var lead: Vector3 = pack.wolves[0].body.position
+			var prey: Vector3 = pack.quarry.body.position
+			target = prey.lerp(lead,.45) + Vector3.UP*.8
+			if frame_pack_zoom: radius = 4.7 + .73*prey.distance_to(lead)
+		elif not pack.carcass.is_empty():
+			target = pack.carcass.fallen_at + Vector3.UP*.48
+			if frame_pack_zoom: radius = 4.5
+		elif pack.pack_fullness>.55:
+			target = pack.wolves[0].body.position.lerp(pack.wolves[1].body.position,.5) + Vector3.UP*.8
+	if tracked_sparrow>=0 and not sparrow_present(tracked_sparrow):
+		var lost:=following_name
+		stop_following()
+		arrived_note=lost+" 被雀鹰捕获"
+		arrived_until=elapsed+5.
+		target=flock_focus()
+		radius=5.85
 	if not following_name.is_empty():
-		if is_instance_valid(following) and following.is_visible_in_tree():
+		if is_instance_valid(following) and following.is_visible_in_tree() and not following.is_queued_for_deletion():
 			target = follow_position()
+			if not tracked_animal.is_empty():
+				# Fast flight can cover an entire frame width during camera easing.
+				# Track position directly while retaining the player's orbit and zoom.
+				view_target = target
+				camera.fov = 42.+14.*tracked_animal.rig.spread if tracking_height==0. else 42.
+				refresh_camera(1.-exp(-15.*dt*Preferences.response))
 		else:
 			var inside := false
 			if is_instance_valid(following):
@@ -1438,7 +1628,7 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	camera_blend=maxf(0.,camera_blend-dt*5.)
 	view_inspection_height=MapCamera.ease_distance(view_inspection_height,inspection_height,weight)
 	if absf(view_inspection_height-inspection_height)<.00005: view_inspection_height=inspection_height
-	if was_transitioning or (not on_foot and not (view_target.is_equal_approx(target) and is_equal_approx(view_radius,radius) and absf(angle_difference(view_heading,heading))<.00001 and is_equal_approx(view_elevation,elevation))):
+	if was_transitioning or (tracked_animal.is_empty() and not on_foot and not (view_target.is_equal_approx(target) and is_equal_approx(view_radius,radius) and absf(angle_difference(view_heading,heading))<.00001 and is_equal_approx(view_elevation,elevation))):
 		refresh_camera(weight)
 	if walking_pending and view_radius<=6.5: walk_during_zoom()
 	if zoom_out_pending and view_radius>=zoom_limit()*.95:
@@ -1449,31 +1639,15 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	townsfolk.animate(elapsed,hour)
 	leisure.update(dt,hour)
 	update_activity(dt)
-	var season_index := maxi(0, ["春","夏","秋","冬"].find(season_name))
-	field_season = weather.get("foliage_season",season_index)
-	nature.wildlife.hour=hour
-	nature.wildlife.history.hour = floori(world_hour)
-	nature.animate(elapsed,dt,walker.position if on_foot else Vector3.INF)
-	if poultry != null: poultry.present(dt,world_hour,hour)
-	if watching_pack and not on_foot:
-		var pack = nature.wildlife
-		if not pack.quarry.is_empty():
-			var lead: Vector3 = pack.wolves[0].body.position
-			var prey: Vector3 = pack.quarry.body.position
-			target = prey.lerp(lead,.45) + Vector3.UP*.8
-			if frame_pack_zoom: radius = 6.6 + .82*prey.distance_to(lead)
-		elif not pack.carcass.is_empty():
-			target = pack.carcass.fallen_at + Vector3.UP*.48
-			if frame_pack_zoom: radius = 6.6
-		elif pack.pack_fullness>.55:
-			target = pack.wolves[0].body.position.lerp(pack.wolves[1].body.position,.5) + Vector3.UP*.8
 	hearths.present(dt,hour,camera.position,weather.wind)
 	elapsed_climate+=dt
 	if elapsed_climate>=.5:
 		nature.set_climate(field_season,weather)
-		land.set_woodland_season(field_season)
-		grain_material.set_shader_parameter("wet",weather.wetness)
-		grain_material.set_shader_parameter("snow",weather.snow)
+		land.set_woodland_season(field_season,weather)
+		for field in farmsteads.plots if not farmsteads.plots.is_empty() else [{"material":grain_material}]:
+			field.material.set_shader_parameter("plant_wind",weather.wind)
+			field.material.set_shader_parameter("wet",weather.wetness)
+			field.material.set_shader_parameter("snow",weather.snow)
 		for material in exposed_surfaces:
 			material.set_shader_parameter("snow",weather.snow)
 			material.set_shader_parameter("wet",weather.wetness)
@@ -1514,11 +1688,12 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	nature.set_wind(effects.wind)
 	Almanac.illuminate(atmosphere,lamp,heavens,weather.cloud,effects.flash,effects.bolt_azimuth)
 	# Human-scale cascades keep feet and posts anchored. Increase coverage for roof views.
-	lamp.directional_shadow_max_distance=145. if on_foot else clampf(140.+view_radius*.94,160.,1250.)
+	lamp.directional_shadow_max_distance=48. if not tracked_animal.is_empty() else (145. if on_foot else clampf(140.+view_radius*.94,160.,1250.))
 	lamp.shadow_opacity=1.-.59*smoothstep(.48,.98,weather.cloud)
 	atmosphere.ambient_light_energy*=lerpf(1.16,1.04,heavens.daylight)
 	lamp.light_energy*=lerpf(1.05,1.16,heavens.daylight)
 	oil_lamps.update(heavens.sun_dir.y,elapsed)
+	street_details.illuminate(camera.position,heavens.daylight,hour,weather,field_season)
 	land.water_material.set_shader_parameter("water_sun",heavens.sun_dir)
 	land.water_material.set_shader_parameter("water_moon",heavens.moon_dir)
 	land.water_material.set_shader_parameter("water_wind",effects.wind)
@@ -1537,20 +1712,21 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	caption.text="%s · %s　　%s · %s · %s　%d°C　｜　%s" % [Places.LABELS[town_rank],town_name,weather.get("term_caption",season_name)+" · "+local_season,"地方时 "+time_label,weather_name,roundi(weather.temp),mode]
 	caption.text += "　·　"+WorldWeather.wind_caption(effects.wind.length())
 	if on_foot or radius<120.:caption.text+="　·　"+neighborhood(local_point())
-	if selection == HAWK_VIEW: caption.text += "　" + nature.wildlife.avian_brief()
-	if selection == YARD_VIEW: caption.text += "　" + poultry.brief()
+	if selection == HAWK_VIEW and tracked_animal.is_empty(): caption.text += "　" + nature.wildlife.avian_brief()
+	if selection == YARD_VIEW and tracked_animal.is_empty(): caption.text += "　" + poultry.brief()
 	if watching_pack:
 		var wildlife = nature.wildlife
 		var living: int = wildlife.animals.filter(func(deer: Dictionary): return deer.alive).size()
 		caption.text += "　鹿群 %d 只　林缘的狼 · %s" % [living,wildlife.wolves[0].activity]
-	if selection == 5:
+		if not wildlife.pups.is_empty(): caption.text += "　窝中幼狼 %d 只" % wildlife.pups.size()
+	if selection == 5 and tracked_animal.is_empty():
 		caption.text += "　%s · %s" % ["水田" if farm.crop == "稻" else "旱田",Crop.describe(farmsteads.plots[farmsteads.displayed].state if not farmsteads.plots.is_empty() else farm)]
 	if is_instance_valid(following):
-		caption.text += "　%s · %s" % [following_name,following.get_meta("activity","行走")]
+		caption.text += "　%s · %s" % [following_name,tracked_animal.get("activity",following.get_meta("activity","行走"))]
 	elif elapsed < arrived_until and arrived_note != "":
 		caption.text += "　"+arrived_note
 	caption.text += hazards.report_caption
-	if selection==1:
+	if selection==1 and tracked_animal.is_empty():
 		if households.village_world != null:
 			var staffed := false
 			for id in households.residents:

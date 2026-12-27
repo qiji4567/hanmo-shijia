@@ -2,6 +2,8 @@ extends RefCounted
 ## Only a sighting and the lines the player actually examined go into the travel save.
 ## Village state and scene nodes are sources, never part of a notebook entry.
 const Population = preload("res://atlas/herbivore_population.gd")
+const RangeLife = preload("res://atlas/woodland_range.gd")
+const WildlifeHistory = preload("res://atlas/wildlife_history.gd")
 const Fauna = preload("res://atlas/fauna_stories.gd")
 const OtherLife = preload("res://atlas/other_life_stories.gd")
 const ROLES := ["deer", "willow", "farmer"]
@@ -22,6 +24,14 @@ var deer_populations := {}
 var zebra_population := {}
 var zebra_encounter := {}
 var meadow_birds := {}
+# Liuxi keeps its legacy slot. Other settlements own independent flocks.
+var regional_flocks:={}
+
+func flock_for(town:String)->Dictionary:
+	if town=="柳溪村":return meadow_birds
+	if not regional_flocks.has(town):regional_flocks[town]={}
+	return regional_flocks[town]
+
 var poultry_yard := {}
 var verdict := -1
 var previous_verdict := -1
@@ -109,7 +119,7 @@ func rule(value: int) -> void:
 func snapshot() -> Dictionary:
 	return {"notes":notes, "verdict":verdict, "previous":previous_verdict, "animal_histories":animal_histories,
 		"deer_populations":deer_populations, "zebra_population":zebra_population, "zebra_encounter":zebra_encounter,
-		"meadow_birds":meadow_birds, "poultry_yard":poultry_yard}
+		"meadow_birds":meadow_birds, "regional_flocks":regional_flocks, "poultry_yard":poultry_yard}
 
 func herd_for(town: String, world_seed: int, day: int) -> Dictionary:
 	if town.is_empty():
@@ -117,17 +127,36 @@ func herd_for(town: String, world_seed: int, day: int) -> Dictionary:
 		Population.advance(zebra_population,day)
 		return zebra_population
 	if not deer_populations.has(town):
-		var pop := Population.create("deer",hash([world_seed,town]),day)
 		var old_record: Dictionary = animal_histories.get(town,{})
+		# Unvisited forests have their own history from campaign day zero.
+		# Simulate it lazily, without keeping thirty live scenes on the map.
+		var start := 0 if old_record.is_empty() else day
+		var pop := Population.create("deer",hash([world_seed,town]),start)
 		# Earlier travel saves recorded kills and positions but no demographic register.
 		for id: int in old_record.get("fallen",{}):
 			Population.kill(pop,id,day,"被狼捕食")
 		deer_populations[town] = pop
-	Population.advance(deer_populations[town],day)
+	advance_town(town,day,false,-1)
 	return deer_populations[town]
 
-func advance_herds(day: int) -> void:
-	for pop: Dictionary in deer_populations.values(): Population.advance(pop,day)
+func advance_town(town: String, day: int, live_hunt: bool, season: int) -> void:
+	var pop: Dictionary = deer_populations[town]
+	RangeLife.attach(pop,town)
+	Population.advance(pop,day,live_hunt,season,remember_hunt.bind(town))
+
+func remember_hunt(deer: Dictionary, town: String) -> void:
+	# Scene feeding resumes from this meal even if the player was travelling.
+	var history := WildlifeHistory.new()
+	history.entries = town_history(town)
+	history.hour = deer.died*24
+	history.entries.pack = {"hour":history.hour,"prey":-1,"meat":0.,
+		"fullness":.7 if deer.died-deer.born<Population.YEAR else 1.}
+	history.record("鹿",deer.id,"林缘的狼赶上了这只鹿，鹿群散入林间。")
+	for i in 2:
+		history.record("狼",i,"在林缘捕到%s，狼群分食了猎物。" % history.deer_name(deer.id))
+
+func advance_herds(day: int, live_town := "", season := -1) -> void:
+	for town: String in deer_populations: advance_town(town,day,town==live_town,season)
 	if not zebra_population.is_empty(): Population.advance(zebra_population,day)
 
 # The scene writes into its town's register even before an animal has a notebook page.
@@ -182,6 +211,14 @@ func restore(data: Dictionary, latest: int = 9223372036854775807) -> bool:
 	var savanna: Variant = data.get("zebra_population",{})
 	var encounter: Variant = data.get("zebra_encounter",{})
 	var meadow: Variant = data.get("meadow_birds",{})
+	var regions:Variant=data.get("regional_flocks",{})
+	if not regions is Dictionary:return false
+	var allowed:={}
+	for city in preload("res://atlas/settlement_catalog.gd").CITIES:
+		if city[0]!="柳溪村":allowed[city[0]]=true
+	for region in regions:
+		if not region is String or not allowed.has(region):return false
+		if not preload("res://atlas/meadow_raptors.gd").valid_state(regions[region],latest):return false
 	var yard: Variant = data.get("poultry_yard",{})
 	if not meadow is Dictionary or not yard is Dictionary: return false
 	if not meadow.is_empty() and not preload("res://atlas/meadow_raptors.gd").valid_state(meadow,latest): return false
@@ -192,6 +229,7 @@ func restore(data: Dictionary, latest: int = 9223372036854775807) -> bool:
 		if not town is String or town.is_empty(): return false
 		var pop: Variant = populations[town]
 		if not Population.valid(pop) or pop.kind!="deer" or pop.day>day: return false
+		if pop.has("range_state") and pop.range_state.habitat!=RangeLife.habitat(town): return false
 	if not savanna.is_empty():
 		if not Population.valid(savanna) or savanna.kind!="zebra" or savanna.day>day: return false
 	if not encounter.is_empty():
@@ -244,6 +282,7 @@ func restore(data: Dictionary, latest: int = 9223372036854775807) -> bool:
 	zebra_population = savanna.duplicate(true)
 	zebra_encounter = encounter.duplicate(true)
 	meadow_birds = meadow.duplicate(true)
+	regional_flocks=regions.duplicate(true)
 	poultry_yard = yard.duplicate(true)
 	verdict = data.verdict
 	previous_verdict = data.previous

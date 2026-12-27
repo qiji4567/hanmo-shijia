@@ -4,6 +4,7 @@ uniform bool rice=false;
 uniform float field_water=.35;
 render_mode cull_disabled;
 
+uniform vec2 lake_wind;
 uniform sampler2D biome : source_color, repeat_disable, filter_linear_mipmap_anisotropic;
 uniform sampler2D hydro : repeat_disable, filter_linear_mipmap_anisotropic;
 uniform sampler2D river_names : repeat_disable, filter_nearest;
@@ -23,6 +24,7 @@ uniform vec2 stream_origin;
 uniform int season;
 uniform float wet;
 #include "res://atlas/ground_weather.gdshaderinc"
+#include "res://atlas/near_turf.gdshaderinc"
 #include "res://atlas/hazard_ground.gdshaderinc"
 uniform float snow;
 uniform float rain_rate;
@@ -185,6 +187,7 @@ void fragment(){
 	earth=mix(earth,crops,cultivation*inside*aerial*.48);
 	vec3 loam=vec3(.24,.18,.12);
 	float hollow=meadow;
+	float bare=1.;
 	if(close>.001 && water<.999){
 		// Warp soil scans so stones and bare loam do not form a square grid.
 		vec2 rotated=mat2(vec2(.76,.65),vec2(-.65,.76))*p;
@@ -195,12 +198,19 @@ void fragment(){
 			+dot(texture(grass_scan,p/3.8).rgb,vec3(.31,.53,.16))*.44;
 		vec3 grit=texture(soil_scan,p/4.15+river_bend).rgb;
 		vec3 dark_soil=texture(loam_scan,rotated/6.3).rgb;
-		float bare=clamp((.22+.74*hollow+.28*meadow)*(1.-tufts*.82)+shore*.57+dry*.72+rock*.39,0.,1.);
+		bare=clamp((.22+.74*hollow+.28*meadow)*(1.-tufts*.82)+shore*.57+dry*.72+rock*.39,0.,1.);
 		vec3 dirt=mix(grit,dark_soil,clamp(hollow*.6+wet*.44,0.,1.));
 		float soil_light=dot(dirt,vec3(.31,.54,.15));
 		loam=mix(vec3(.088,.073,.059),vec3(.345,.264,.177),clamp(soil_light*1.55,0.,1.));
 		vec3 herbage=earth*(.58+1.16*luma)*(.87+.26*tufts);
 		herbage=mix(herbage,vec3(.228,.194,.133)*(.7+luma),smoothstep(.47,.83,meadow)*.67);
+		// Keep the individual grass blades tied to the ground colour at eye level.
+		vec3 bed=texture(grass_scan,rotated*.73+river_bend).rgb;
+		vec3 undergrowth=mix(vec3(.089,.123,.039),vec3(.216,.241,.084),tufts);
+		undergrowth*=.57+.91*bed+.34*luma;
+		if(season==2) undergrowth*=vec3(1.39,.92,.68);
+		if(season==3) undergrowth*=vec3(1.11,.91,.76);
+		herbage=mix(herbage,undergrowth,.71*(1.-dry)*(1.-rock)*(1.-shore));
 		earth=mix(earth,mix(herbage,loam,bare),close);
 		float fine=1.-smoothstep(.008,.13,footprint);
 		float detail_bump=0.;
@@ -260,10 +270,26 @@ void fragment(){
 	earth=mix(earth,vec3(.075,.122,.13),pool*.68);
 	float flood=impact(flood_zone,map_position)*smoothstep(.19,.55,max(waters.b,waters.g))*(1.-smoothstep(.08,.2,slope))*waters.r;
 	earth=mix(earth,vec3(.20,.19,.105),flood*.82);
+	near_turf(earth,NORMAL,mat3(VIEW_MATRIX),p,footprint,(1.-pack.x)*(1.-pool)*(1.-water)*(1.-flood),1.-bare,soil_scan,grass_scan);
 	vec3 surface=earth;
 	if(water>.001){
 		float drift=value_noise(p*.08)*4.+value_noise(p*.25)*1.7;
 		vec3 n=water_normal(p,footprint,drift,mix(1.0,.67,inland),TIME);
+		// Short wind waves perturb the shared lake and river reflection near the observer.
+		float fine_water=inland*(1.-smoothstep(.016,.084,footprint));
+		if(fine_water>.001){
+			float speed=length(lake_wind);
+			vec2 axis=speed>.05 ? normalize(lake_wind) : vec2(.87,.49);
+			vec2 q=vec2(dot(p,axis),dot(p,vec2(-axis.y,axis.x)));
+			float t=TIME*(.8+.09*min(10.,speed));
+			float a=dot(q,vec2(9.7,1.6))-t*3.7+.72*sin(q.y*6.-t);
+			float b=dot(q,vec2(-18.,7.7))+t*4.9+.86*sin(q.x*4.+t);
+			float c=dot(q,vec2(42.1,10.9))-t*7.1+.71*sin(q.y*14.+t);
+			vec2 gradient=vec2(cos(a)+.49*cos(b)+.33*cos(c),.15*cos(a)-.32*cos(b)+.2*sin(c));
+			vec2 ripple=axis*gradient.x+vec2(-axis.y,axis.x)*gradient.y;
+			n.xz-=ripple*(.025+.009*min(speed,8.))*fine_water;
+			n=normalize(n);
+		}
 		NORMAL=normalize(mix(NORMAL,(VIEW_MATRIX*vec4(n,0.)).xyz,water));
 		vec3 eye=normalize((INV_VIEW_MATRIX*vec4(VIEW,0.)).xyz);
 		vec3 mirror=reflect(-eye,n);
@@ -272,6 +298,7 @@ void fragment(){
 		float loess=step(.8,texture(river_names,(UV*(hydro_size-1.)+.5)/hydro_size).r)*smoothstep(.54,.61,UV.x)*waters.g*(1.-waters.b);
 		fresh=mix(fresh,mix(vec3(.275,.185,.094),vec3(.397,.296,.173),broad),loess*(.68+.24*wet));
 		vec3 sea=mix(vec3(.016,.049,.071),vec3(.027,.090,.106),1.-waters.a);
+		fresh=mix(fresh,vec3(.036,.126,.18),.49*fine_water*(1.-loess));
 		surface=mix(surface,mix(sea,fresh,inland)*(1.-fresnel),water);
 		EMISSION=water*sky_on_water(mirror,fresnel);
 		surface=mix(surface,vec3(.52,.67,.69),water*(1.-inland)*storm_foam(p,footprint,TIME)*.68);

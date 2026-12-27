@@ -1,5 +1,12 @@
 extends Node3D
+const MealBowl=preload("res://atlas/meal_bowl.gd")
 ## A local presentation of one register entry. All holdings and actions belong to the world.
+const Detail=preload("res://luoyang/person.gd")
+var near_body:Detail
+var ground_height:=Callable()
+var distant_parts: Array=[]
+var near_style:=0
+var high_detail:=false
 var person_id: String
 var head := Node3D.new()
 var hair_bun: MeshInstance3D
@@ -21,6 +28,7 @@ var lamp_hook: MeshInstance3D
 var bowl: MeshInstance3D
 var field_tools: Node3D
 var shuttle: MeshInstance3D
+var grain_tray:Node3D
 var figure := Node3D.new()
 var kneeling := 0.
 var last_pose := -1.
@@ -37,6 +45,7 @@ func _cloth(slot: String, part: MeshInstance3D) -> void:
 func _part(folk, parent: Node3D, shape: String, fabric: String, slot := "", where := Vector3.ZERO, cut := Vector3.ONE) -> MeshInstance3D:
 	var mesh: Mesh = forms[shape] if forms.has(shape) else folk.ball
 	var part: MeshInstance3D = folk.piece(parent,mesh,fabric,where,cut)
+	distant_parts.append(part)
 	if fabric == "skin": part.material_override = skin_tone
 	elif fabric == "hair": part.material_override = hair_tone
 	if slot != "": _cloth(slot,part)
@@ -44,6 +53,7 @@ func _part(folk, parent: Node3D, shape: String, fabric: String, slot := "", wher
 
 func build(folk, id: String, record: Dictionary) -> void:
 	person_id = id
+	near_style=1+3*posmod(id.hash(),2) if record.get("sex")=="女" else (2 if record.age_years>=52 else 3)
 	name = id
 	set_meta("person_id",id)
 	forms = folk.resident_forms()
@@ -194,7 +204,7 @@ func pose(t: float, action: String, walking: bool) -> void:
 	var sit := at_home and not walking
 	var target := 1. if sit else 0.
 	var dt := maxf(0.,t-last_pose)
-	kneeling = target if last_pose < 0. else move_toward(kneeling,target,dt*1.7)
+	kneeling = target if last_pose < 0. else move_toward(kneeling,target,dt*1.19)
 	figure.position.y = -.59*kneeling
 	last_pose = t
 	action = action.trim_prefix("porch_")
@@ -230,3 +240,60 @@ func pose(t: float, action: String, walking: bool) -> void:
 		elif action in ["chat","buy","play","gamble"]:
 			lift = -.18 + sin(t*1.35 + i)*.14
 		arms[i].rotation.x = -step*.27 + lift
+
+
+func update_detail(t:float,walking:bool,nearby:bool,action:="",job:=""):
+	# Special inventory states keep their own layered clothing.
+	var use_detail=nearby and years_seen>=14 and worn.get("coat","")=="短褐" and worn.get("shoes","")!="" and worn.get("hat","")==""
+	if use_detail and near_body==null:
+		near_body=Detail.new()
+		figure.add_child(near_body)
+		near_body.rotation.y=PI
+		near_body.build(near_style,person_id.hash(),false)
+		near_body.ground_height=ground_height
+	if use_detail!=high_detail:
+		high_detail=use_detail
+		near_body.visible=use_detail
+		if not use_detail:
+			MealBowl.restore(bowl)
+			bowl.transform=Transform3D(Basis.IDENTITY,Vector3(0,-.50,-.045))
+			if field_tools!=null:field_tools.transform=Transform3D(Basis.IDENTITY,Vector3(0,-.49,-.02))
+			if shuttle!=null:shuttle.position=Vector3(.02,-.48,-.045)
+		for piece in distant_parts:
+			piece.layers=0 if use_detail else 1
+	if grain_tray!=null:grain_tray.hide()
+	if use_detail:
+		near_body.age_face(years_seen)
+		# The distant figure lowers its root. The near rig lowers its pelvis
+		# instead, leaving both ankle IK targets in the ground frame.
+		near_body.position.y=-figure.position.y
+		near_body.kneel=smoothstep(0.,1.,kneeling)
+		action=action.trim_prefix("porch_")
+		var q=Vector2(position.x,position.z)-preload("res://atlas/disaster_scenery.gd").MILLET_PLOT
+		near_body.uneven_ground=absf(minf(10.-absf(q.x),8.5-absf(q.y)))<1.3
+		match action:
+			"buy","chat","gamble","play":near_body.activity="talk"
+			"drink","eat","weave":near_body.activity=action
+			"tavern":near_body.activity="drink"
+			"weed","sow","harvest","irrigate","glean":near_body.activity="farm"
+			"work":near_body.activity={"摊主":"sell","更夫":"light","织工":"weave"}.get(job,"")
+			_:near_body.activity=""
+		if action=="weed" and field_tools!=null:
+			near_body.activity="hoe"
+			figure.rotation.x=0.
+		if near_body.activity=="sell" and not walking and person_id=="lin_po":
+			near_body.activity="sift"
+		var dt=t-near_body.clock
+		near_body.follow(t,position,0.,Vector2(arms[0].rotation.x,arms[1].rotation.x) if not walking else Vector2.ZERO,walking)
+
+		if near_body.activity=="sift":
+			if grain_tray==null:
+				grain_tray=preload("res://atlas/grain_tray.gd").new()
+				near_body.add_child(grain_tray)
+			grain_tray.follow(near_body,dt)
+		if bowl.visible:
+			MealBowl.hold(bowl,near_body)
+		if shuttle!=null and shuttle.visible: shuttle.global_position=near_body.palm(0)
+		if field_tools!=null and field_tools.visible:
+			if near_body.activity=="hoe":near_body.grip_hoe(field_tools,Vector3(0,-.176,-.87))
+			else:field_tools.global_position=near_body.palm(0)

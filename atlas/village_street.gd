@@ -53,8 +53,8 @@ func present(folk, t: float) -> void:
 		elif porch:
 			# Leave the steps clear for people crossing into the shared public room.
 			var side := 1. if slot % 2 == 0 else -1.
-			point = door * Vector3(side*(1.15+.70*floori(slot/2.)),0.,-.88)
-			facing -= side*1.05
+			point = door * Vector3(side*(1.15+.78*floori(slot/2.)),0.,.26)
+			facing -= side*.75
 			if action == "work" and p.job == "织工": pose_action = "weave"
 			elif action in ["rest","eat","drink","chat"]: pose_action = "porch_"+action
 		elif site == "field":
@@ -109,7 +109,8 @@ func present(folk, t: float) -> void:
 			description = "在路边等候"
 		elif crossing:
 			var last := Vector3(actor.position.x,0.,actor.position.z)
-			point = _advance(trip,last,dt)
+			var eye_distance=INF if camera==null else actor.global_position.distance_to(camera.global_position)
+			point = _advance(trip,last,dt,eye_distance)
 			var motion := point-last
 			walking = motion.length_squared() > .000001
 			if walking: facing = atan2(-motion.x,-motion.z)
@@ -130,7 +131,9 @@ func present(folk, t: float) -> void:
 			if porch:
 				var verb := {"eat":"端着饭碗", "drink":"捧碗饮水", "rest":"歇脚", "chat":"闲谈", "work":"理织梭", "home_play":"玩耍"}
 				description = "在%s门前%s" % [state.households[p.home].name,verb.get(action,"歇脚")]
-		actor.position = Vector3(point.x,folk.land.height_at(point.x,point.z),point.z)
+		# A schedule change can happen with zero elapsed time. Use the
+		# actual footprint, including the walk back across the field edge.
+		actor.position = Vector3(point.x,actor.ground_height.call(point.x,point.z),point.z)
 		actor.rotation.y = facing
 		actor.set_meta("activity",description)
 		actor.set_meta("doorway",crossing and ((inside and point.distance_squared_to(trip.door)<25.) or point.distance_squared_to(trip.exit)<25.))
@@ -138,7 +141,12 @@ func present(folk, t: float) -> void:
 		actor.dress(Clothes.outfit(state,id),folk)
 		actor.visible = camera == null or camera.position.distance_squared_to(actor.position) < 220.*220.
 		actor.pick_area.collision_layer = 8 if actor.visible and not private_room and site != "latrine" else 0
-		if actor.visible: actor.pose(t,pose_action,walking)
+		if actor.visible:
+			actor.pose(t,pose_action,walking)
+			if actor.near_body!=null:
+				var breeze:Vector2=folk.street_evening.field_weather.get("wind",Vector2.ZERO)
+				actor.near_body.fabric.wind=Vector3(breeze.x,0.,breeze.y).limit_length(6.)
+			actor.update_detail(t,walking,camera!=null and actor.position.distance_squared_to(camera.position)<961.,pose_action,p.job)
 	for id in journeys.keys():
 		if not state.people.get(id,{}).get("alive",false):
 			_retire(folk,id)
@@ -153,6 +161,7 @@ func _actor(folk, person: Dictionary) -> Resident:
 	var actor: Resident = indoors.get(person.id)
 	if actor == null:
 		actor = Resident.new()
+		actor.ground_height=folk.village_height
 		folk.add_child(actor)
 		actor.build(folk,person.id,person)
 	else:
@@ -182,7 +191,7 @@ func _walk_to(folk, start: Vector3, end: Vector3, inside: bool, door: Transform3
 		path.append(end)
 	return path
 
-func _advance(trip: Dictionary, position: Vector3, dt: float) -> Vector3:
+func _advance(trip: Dictionary, position: Vector3, dt: float, eye_distance:=INF) -> Vector3:
 	var path: PackedVector3Array = trip.path
 	var remaining := dt
 	while trip.step < path.size():
@@ -190,7 +199,8 @@ func _advance(trip: Dictionary, position: Vector3, dt: float) -> Vector3:
 		var distance := position.distance_to(to)
 		# The outlying field is almost 400 m from the village. Compress the distant
 		# open-country leg, then ease into a foot pace at the first houses.
-		var speed := lerpf(1.7,6.,smoothstep(55.,145.,position.z))
+		var distant := lerpf(1.7,6.,smoothstep(55.,145.,position.z))
+		var speed := lerpf(1.34,distant,smoothstep(14.,38.,eye_distance))
 		if distance > remaining*speed:
 			return position.move_toward(to,remaining*speed)
 		remaining -= distance/speed

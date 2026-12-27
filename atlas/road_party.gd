@@ -3,6 +3,7 @@ extends Node3D
 # Shared by the national-route drilldown and the district gate. Forward is +Z.
 const People = preload("res://atlas/country_life.gd")
 const Builder = preload("res://atlas/local_mesh_builder.gd")
+const DraftRig = preload("res://atlas/draft_rig.gd")
 const WOOD := Color("#755635")
 const LEATHER := Color("#473528")
 static var shapes := {}
@@ -14,12 +15,107 @@ var wheels: Array[MeshInstance3D] = []
 var load_bags: MeshInstance3D
 var capacity := 12
 var neck: Node3D
+var driver: Node3D
+var detailed: Node3D
+var clock:=0.
+var stride_angle:=0.
+var walking:=false
+var draft: DraftRig
+var far_animal: MeshInstance3D
+var donkey := false
+var draft_metres := 0.
+var last_location:=Vector3.INF
+var last_route_mark:=INF
+var ground_metres:=0.
+var draft_activity := ""
+var coat_season:=0
+var coat_wetness:=0.
+
+func exposure(season:int,weather:Dictionary) -> void:
+	coat_season=clampi(weather.get("foliage_season",season),0,3)
+	coat_wetness=clampf(weather.get("wetness",0.),0.,1.)
+	if draft and draft.visible:draft.weather_coat(coat_season,coat_wetness)
+
+func _update_equid(dt:float, distance_squared:float) -> void:
+	var cutoff := 39. if draft and draft.visible else 35.
+	var near := distance_squared<cutoff*cutoff
+	if near and not draft:
+		draft = DraftRig.new()
+		far_animal.get_parent().add_child(draft)
+		draft.fit(donkey,fposmod(position.x*.47+position.z*1.83,TAU))
+		draft.hide()
+	if not draft: return
+	var entering := near and not draft.visible
+	if near!=draft.visible:
+		draft.visible = near
+		far_animal.visible = not near
+		neck.visible = not near
+		for hoof in hooves: hoof.visible = not near
+	if near:
+		if entering:draft.weather_coat(coat_season,coat_wetness)
+		var travelled:=global_position.distance_to(last_location)
+		var jump:=entering or travelled>4. or absf(draft_metres-last_route_mark)>4.
+		if jump:
+			ground_metres=draft_metres
+		elif walking:
+			# Regional projection and calendar kilometres have different
+			# scales. A planted foot follows the displacement of the cart.
+			ground_metres+=travelled if travelled>.00001 else draft_metres-last_route_mark
+		last_route_mark=draft_metres
+		last_location=global_position
+		draft.pull(0. if jump else dt,ground_metres,walking,draft_activity,road_height)
+
+func road_height(x:float,z:float)->float:
+	var network=get_parent()
+	if network.has_method("surface_y"):return network.surface_y(Vector2(x,z))
+	if network.get("land")!=null:return network.land.height_at(x,z)+.05
+	return global_position.y
+
+func _process(dt:float):
+	if not driver or not is_visible_in_tree(): return
+	var camera=get_viewport().get_camera_3d()
+	if camera==null:return
+	if neck: _update_equid(dt,global_position.distance_squared_to(camera.global_position))
+	var close=global_position.distance_squared_to(camera.global_position)<28.*28.
+	if close and detailed==null:
+		detailed=preload("res://luoyang/person.gd").new()
+		add_child(detailed)
+		var style=0 if neck else [1,3,4][posmod(roundi(position.z),3)]
+		detailed.build(style,roundi(position.x*111.+position.z),false)
+		detailed.position=driver.position
+		detailed.ground_height=road_height
+	driver.visible=not close
+	if detailed==null:return
+	detailed.visible=close
+	if close:
+		clock+=dt
+		if neck:
+			var here=detailed.global_position
+			detailed.position.y=clampf(road_height(here.x,here.z)-global_position.y,-.3,.3)
+		var step_angle=stride_angle/maxf(.1,detailed.global_basis.z.length())
+		detailed.pose(clock,step_angle,1. if walking else 0.,0.,0.,Vector2(.57,0.) if neck else Vector2.ZERO)
+
 
 static func _equid(donkey:bool) -> ArrayMesh:
 	var b = Builder.new()
 	var hide := Color("#9b917c") if donkey else Color("#8b5440")
 	var dark := Color("#544c42") if donkey else Color("#4b342d")
-	b.ellipsoid(Vector3(0,1.17,0),Vector3(.31,.38,.81),hide)
+	b.ellipsoid(Vector3(0,1.175,-.03),Vector3(.329,.398,.79),hide,24)
+	b.ellipsoid(Vector3(0,1.283,-.474),Vector3(.326,.354,.351),hide,22)
+	for side in [-1.,1.]:
+		var x=side*.211
+		b.ellipsoid(Vector3(x,1.094,-.476),Vector3(.137,.302,.238),hide,16)
+		b.ellipsoid(Vector3(x,1.136,.436),Vector3(.132,.317,.194),hide,16)
+		b.tube(Vector3(x,1.08,-.51),Vector3(x,.803,-.52),.116,.088,hide,14)
+		b.tube(Vector3(x,1.12,.451),Vector3(x,.792,.486),.114,.081,hide,14)
+		b.tube(Vector3(x*1.25,1.51,.475),Vector3(x*1.66,1.09,.253),.046,.05,LEATHER,12)
+		b.tube(Vector3(x*1.66,1.09,.253),Vector3(x*1.32,.895,.48),.05,.034,LEATHER,12)
+		b.ellipsoid(Vector3(x*1.71,1.10,.27),Vector3(.026,.038,.039),Color("#cea768"))
+		for j in 3:
+			b.tube(Vector3(x*1.54,1.31-j*.045,.343),Vector3(x*1.63,1.275-j*.045,.317),.014,.013,Color("#c49a55"))
+	for i in 21:
+		var dx=.055*sin(i*7.)
+		b.tube(Vector3(dx,1.461,-.72),Vector3(dx*1.31,.48+.16*cos(i),-.94+.066*sin(i*.71)),.019,.005,dark)
 	b.ellipsoid(Vector3(0,1.27,.45),Vector3(.29,.41,.40),hide)
 	b.tube(Vector3(-.28,1.31,.60),Vector3(.28,1.31,.60),.036,.036,LEATHER)
 	b.tube(Vector3(0,1.42,-.69),Vector3(0,.57,-.88),.081,.046,dark)
@@ -34,7 +130,16 @@ static func _head(donkey: bool) -> ArrayMesh:
 	b.ellipsoid(Vector3(0,1.91,.83),Vector3(.145,.20,.20),hide)
 	b.tube(Vector3(0,1.89,.90),Vector3(0,1.73,1.22),.14,.105,hide)
 	b.ellipsoid(Vector3(0,1.73,1.22),Vector3(.117,.102,.10),dark)
+	for j in 28:
+		var u=j/27.
+		var a=Vector3(0,1.519+.486*u,.377+.387*u)
+		b.tube(a,a+Vector3(.071+.026*sin(5.*j),-.111-.078*sin(3.2*j),-.094),.047,.005,dark)
+	b.tube(Vector3(-.114,1.771,1.142),Vector3(.114,1.771,1.142),.018,.018,LEATHER)
 	for x in [-.085,.085]:
+		b.ellipsoid(Vector3(x,1.749,1.282),Vector3(.027,.022,.019),Color("#281916"))
+		b.ellipsoid(Vector3(x*1.717,1.961,.925),Vector3(.009,.009,.009),Color("#e8c891"))
+		b.tube(Vector3(x*1.22,1.77,1.15),Vector3(x*3.01,1.29,.5),.011,.011,LEATHER)
+		b.ellipsoid(Vector3(x*1.32,1.77,1.15),Vector3(.022,.025,.026),Color("#c89a57"))
 		b.tube(Vector3(x,2.01,.78),Vector3(x*1.5,2.47 if donkey else 2.27,.72),.071,.011,hide)
 		b.ellipsoid(Vector3(x*1.50,1.96,.91),Vector3(.026,.030,.030),LEATHER)
 		b.tube(Vector3(x*1.3,1.97,.78),Vector3(x*1.20,1.77,1.15),.015,.018,LEATHER)
@@ -136,6 +241,7 @@ func build(kind:String) -> void:
 	People.setup_models()
 	_make_shapes()
 	var human := Node3D.new()
+	driver=human
 	add_child(human)
 	human.rotation.y = PI
 	var job := People.Job.BUYER if kind=="行人" else People.Job.CARTER
@@ -148,7 +254,8 @@ func build(kind:String) -> void:
 	var tack := Node3D.new()
 	add_child(tack)
 	if kind=="驴车": tack.scale = Vector3.ONE*.83
-	_piece(tack,shapes[kind])
+	donkey = kind=="驴车"
+	far_animal = _piece(tack,shapes[kind])
 	neck = Node3D.new()
 	tack.add_child(neck)
 	neck.position = Vector3(0,1.25,.42)
@@ -164,7 +271,11 @@ func build(kind:String) -> void:
 		wheels.append(wheel)
 
 func pose(metres:float,moving:bool,loaded:bool,animal_activity: String = "") -> void:
+	walking=moving
+	stride_angle=metres*PI/.526
 	if neck:
+		draft_metres = metres
+		draft_activity = animal_activity
 		var dip := .90 if animal_activity in ["饮水","吃草料","嚼草歇脚","卸轭吃草"] else (.17 if animal_activity=="宿歇" else 0.)
 		neck.rotation.x = dip
 	var step := sin(metres*TAU/1.6)*.44 if moving else 0.

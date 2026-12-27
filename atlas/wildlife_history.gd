@@ -21,6 +21,12 @@ func record(species: String, index: int, words: String) -> void:
 func deer_change(i: int, deer: Dictionary, previous: String) -> void:
 	var site := "门外草地" if deer.home.x>0. else "林缘"
 	match deer.activity:
+		"小跑寻母":
+			record("鹿",i,"它从草丛中抬起头，小跑着去找母鹿。")
+		"贴近母鹿":
+			record("鹿",i,"它在母鹿跟前停下，仰起了头。")
+		"低头嗅幼鹿":
+			record("鹿",i,"幼鹿跟了上来。母鹿停下觅食，俯下头嗅它。")
 		"躲狼奔逃":
 			record("鹿",i,"狼靠到%s，这只鹿抬起颈子，蹬开后腿往外跑。" % site)
 		"转身逃开":
@@ -35,6 +41,8 @@ func deer_change(i: int, deer: Dictionary, previous: String) -> void:
 
 func wolf_change(i: int, wolf: Dictionary, previous: String, prey: int) -> void:
 	match wolf.activity:
+		"从侧面包抄":
+			if prey >= 0: record("狼",i,"同伴在后面紧追。它向侧面跑开，绕去拦%s。" % deer_name(prey))
 		"追赶鹿群":
 			if prey >= 0: record("狼",i,"它从林缘加快步子，追的是%s。" % deer_name(prey))
 		"低头分食鹿肉":

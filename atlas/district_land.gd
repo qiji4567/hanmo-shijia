@@ -28,7 +28,8 @@ var leafy_stands := Node3D.new()
 var winter_stands := Node3D.new()
 var evergreen_stands := Node3D.new()
 var field_plants = preload("res://atlas/field_observations.gd").new()
-var woodland_leaf := StandardMaterial3D.new()
+var woodland_leaf := ShaderMaterial.new()
+var woodland_materials:Array[ShaderMaterial]=[]
 var terrain_x := PackedFloat32Array()
 var terrain_z := PackedFloat32Array()
 var terrain_vertices := PackedVector3Array()
@@ -320,19 +321,22 @@ func woodland(seed_value:int,town_name:String="")->void:
 	var broadleaf:Mesh=botany.new().distant_tree(false)
 	var pine_crown:Mesh=botany.new().distant_tree(true)
 	var bare_branches:Mesh=botany.new().distant_boughs()
-	woodland_leaf.albedo_texture=preload("res://atlas/foliage_sprigs.png")
-	woodland_leaf.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	woodland_leaf.alpha_scissor_threshold=.32
-	woodland_leaf.cull_mode=BaseMaterial3D.CULL_DISABLED
-	var needles:StandardMaterial3D=woodland_leaf.duplicate()
-	needles.albedo_color=Color("#66816f")
-	var bark:=StandardMaterial3D.new()
-	bark.albedo_color=Color("#615446")
-	bark.cull_mode=BaseMaterial3D.CULL_DISABLED
-	var evergreen:StandardMaterial3D=woodland_leaf.duplicate()
-	evergreen.albedo_color=Color("#50835c")
+	woodland_leaf.shader=preload("res://atlas/local_leaves.gdshader")
+	woodland_leaf.set_shader_parameter("sprigs",preload("res://atlas/foliage_sprigs.png"))
+	woodland_leaf.set_shader_parameter("broadleaf",preload("res://atlas/oak_bough.png"))
+	woodland_leaf.set_shader_parameter("needles",preload("res://atlas/surfaces/spruce_bough.png"))
+	var needles:ShaderMaterial=woodland_leaf.duplicate()
+	needles.set_shader_parameter("season_tint",Color("#63865d"))
+	var bark:=ShaderMaterial.new()
+	bark.shader=preload("res://atlas/local_bark.gdshader")
+	bark.set_shader_parameter("bark_map",preload("res://luoyang/bark_willow_Diffuse.jpg"))
+	var evergreen:ShaderMaterial=woodland_leaf.duplicate()
+	evergreen.set_shader_parameter("season_tint",Color("#386d50"))
+	woodland_materials=[woodland_leaf,needles,bark,evergreen]
+	var trunk:Mesh=botany.new().distant_trunk()
 	var evergreen_meshes := {}
 	for cell in groves:
+		scatter_stand(leafy_stands if cell.y==0 else self,groves[cell],trunk,bark)
 		if cell.y >= 6:
 			if not evergreen_meshes.has(cell.y):
 				evergreen_meshes[cell.y] = botany.new().distant_evergreen(cell.y == 7)
@@ -344,12 +348,16 @@ func woodland(seed_value:int,town_name:String="")->void:
 			scatter_stand(winter_stands,groves[cell],bare_branches,bark)
 	set_woodland_season(0)
 
-func set_woodland_season(season:int)->void:
+func set_woodland_season(season:int,weather:Dictionary={})->void:
 	leafy_stands.visible=season!=3
 	winter_stands.visible=season==3
 	ground_material.set_shader_parameter("dormancy",preload("res://atlas/seasonal_climate.gd").GRASS_DORMANCY[season])
-	var tints=[Color("#aaca88"),Color("#799a6b"),Color("#d9a15d"),Color.WHITE]
-	woodland_leaf.albedo_color=tints[clampi(season,0,3)]
+	var tints=[Color("#6e8c4e"),Color("#557346"),Color("#b4904c"),Color.WHITE]
+	woodland_leaf.set_shader_parameter("season_tint",tints[clampi(season,0,3)])
+	for mat in woodland_materials:
+		mat.set_shader_parameter("plant_wind",weather.get("wind",Vector2.ZERO))
+		mat.set_shader_parameter("damp",weather.get("wetness",0.))
+		mat.set_shader_parameter("snow",weather.get("snow",0.))
 
 func scatter_stand(parent:Node3D,stands:Array,mesh:Mesh,material:Material)->void:
 	var mm=MultiMesh.new()

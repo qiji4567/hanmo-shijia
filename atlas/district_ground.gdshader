@@ -6,7 +6,9 @@ uniform sampler2D soil : source_color, repeat_enable, filter_linear_mipmap_aniso
 uniform sampler2D soil_height : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D loam : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 #include "res://atlas/ground_weather.gdshaderinc"
+#include "res://atlas/near_turf.gdshaderinc"
 #include "res://atlas/hazard_ground.gdshaderinc"
+#include "res://atlas/meadow_contact.gdshaderinc"
 uniform float snow;
 uniform float rain_rate;
 uniform float wet;
@@ -37,6 +39,12 @@ float grass_luma=dot(grass,vec3(.26,.56,.18));
 grass=mix(grass,grass_luma*mix(vec3(.74,1.04,.80),vec3(1.06,.99,.72),patch),.64);
 grass*=mix(vec3(.81,.95,.79),vec3(.94,.93,.76),clamp(patch*.7+dry*.5,0.,1.));
 grass=mix(grass,vec3(1.21,1.01,.71)*dot(grass,vec3(.21,.72,.07)),dormancy*.79);
+// A fine layer breaks up the repeated turf scan at the hoof and eye scale.
+float blade_patch=n(uv*.78+vec2(fleck,-fleck));
+float pale=smoothstep(.36,.91,blade_patch*.68+patch*.32);
+vec3 thatch=texture(meadow,rot*.75+vec2(.23,.56)).rgb;
+grass*=mix(vec3(.69,.89,.84),vec3(1.05,.99,.91),pale);
+grass*=.86+.33*thatch;
 vec3 dust=texture(soil,uv*.26).rgb*.62+texture(soil,rot*.087).rgb*.38;
 dust=mix(dust*vec3(1.18,1.12,1.03),vec3(.37,.282,.165),.12+.07*patch);
 float track=abs(p.x-(sin(p.z*.006)*22.+sin(p.z*.016)*3.)*smoothstep(60.,220.,abs(p.z)));
@@ -99,6 +107,9 @@ if (landslide_zone.w>0.) {
 	floor_color=mix(floor_color,mix(dust,deposit_gravel,.23+.34*fleck),scar*landslide_zone.w);
 }
 floor_color=parched_soil(floor_color,uv,drought_zone.w*(1.-bank*.65),patch,footprint);
+vec2 pressed=meadow_contact(uv).rg;
+floor_color=mix(floor_color,dust,pressed.g*.32);
+floor_color*=1.-pressed.r*(.16+.17*wet);
 float fine=1.-smoothstep(.008,.13,footprint);
 float grit=mix(dot(grass,vec3(.30,.56,.14)),texture(soil_height,uv*.26).r,max(road,yard));
 vec2 rot_eye=mat2(vec2(.8,.6),vec2(-.6,.8))*eye_ground;
@@ -110,14 +121,16 @@ float gravel=terrain_granules(eye_offset+mod(eye_ground,8.),footprint);
 float sand=mineral_grain(eye_offset+mod(eye_ground,8.),footprint)*max(road,max(yard,bank));
 floor_color*=1.+(flecks-.45)*fine*.28+gravel*.25+vec3(.24,.29,.35)*sand;
 float grade=length((INV_VIEW_MATRIX*vec4(NORMAL,0.)).xz);
-float shelter=(1.-.76*smoothstep(.30,.81,grade))*(1.-.30*road-.43*road*ruts);
+float shelter=(1.-.76*smoothstep(.30,.81,grade))*(1.-.30*road-.43*road*ruts)*(1.-.46*pressed.r);
 vec3 pack=terrain_snow(eye_offset+mod(eye_ground,256.),footprint,max(snow,snowstorm_zone.w*smoothstep(.48,.74,patch)),shelter);
 float depressions=smoothstep(.55,.84,wet)*smoothstep(.55,.80,n(uv*.90))*(1.-smoothstep(.18,.36,grit));
-depressions=max(depressions,pooled_water(wet,.7*fleck+.3*patch+.22*ruts*road,smoothstep(.94,.997,upward))*(1.-pack.x));
+depressions=max(depressions,pooled_water(wet,.7*fleck+.3*patch+.22*ruts*road,smoothstep(.94,.997,upward)))*(1.-pack.x);
 float broad_bump=(grit*.063-ruts*.024*road)*smoothstep(.00025,.003,footprint);
 float height=(broad_bump+flecks*.003*fine+gravel*.00062+sand*.00013)*(1.-pack.x)*(1.-depressions)+pack.y;
 NORMAL=terrain_bump(NORMAL,VERTEX,height);
-ALBEDO=mix(floor_color*(1.-wet*.28-depressions*.13),snow_reflectance(pack.z),pack.x)+rain_rings(uv,rain_rate,TIME,footprint)*depressions*.20;
+near_turf(floor_color,NORMAL,mat3(VIEW_MATRIX),uv,footprint,(1.-pack.x)*(1.-depressions),(1.-max(road,yard))*(1.-pressed.r)*(1.-bank),soil,meadow);
+floor_color=mix(floor_color*(1.-wet*.28),vec3(.09,.14,.15),depressions*.65);
+ALBEDO=mix(floor_color,snow_reflectance(pack.z),pack.x)+rain_rings(uv,rain_rate,TIME,footprint)*depressions*.20;
 ROUGHNESS=mix(mix(.95-wet*.22,.24,depressions),.90,pack.x);
 SPECULAR=mix(.13,.48,depressions*(1.-pack.x));
 }

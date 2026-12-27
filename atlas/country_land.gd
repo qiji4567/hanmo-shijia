@@ -59,6 +59,7 @@ func setup(source, location:Vector2, seed_value:int) -> void:
 	if not cover_image: cover_image = COVER.get_image()
 	ground.shader = preload("res://atlas/country_ground.gdshader")
 	ground.set_shader_parameter("biome",COVER)
+	ground.set_shader_parameter("lake_sky",preload("res://atlas/surfaces/day_sky.hdr"))
 	ground.set_shader_parameter("hydro",HYDRO)
 	ground.set_shader_parameter("world_biome",preload("res://atlas/planet_summer.jpg"))
 	ground.set_shader_parameter("land_height_map",preload("res://atlas/planet_relief.png"))
@@ -299,6 +300,7 @@ func reset_rings() -> void:
 	finest_step = 0.
 
 func set_conditions(season:int,weather:Dictionary) -> void:
+	ground.set_shader_parameter("lake_wind",weather.get("wind",Vector2.ZERO))
 	ground.set_shader_parameter("season",weather.get("foliage_season",season))
 	ground.set_shader_parameter("wet",float(weather.get("wetness",0.)))
 	var snow := float(weather.get("snow",0.))

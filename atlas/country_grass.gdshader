@@ -1,8 +1,9 @@
 shader_type spatial;
 render_mode cull_disabled;
-#include "res://atlas/land_wind.gdshaderinc"
 uniform vec3 tint : source_color = vec3(.32,.39,.22);
 #include "res://atlas/blade_droplets.gdshaderinc"
+#include "res://atlas/plant_wind.gdshaderinc"
+#include "res://atlas/meadow_bend.gdshaderinc"
 uniform float blade_water;
 uniform float snow;
 varying vec3 stem;
@@ -11,8 +12,11 @@ uniform bool flowers = false;
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 void vertex(){
 	stem=VERTEX;
-	vec2 p=MODEL_MATRIX[3].xz;
-	VERTEX.xz += foliage_sway(p,MODEL_MATRIX,TIME,VERTEX.y)*.38*VERTEX.y*VERTEX.y;
+	if(all(lessThan(abs(MODEL_MATRIX[3].xz-meadow_origin-vec2(64.,40.)),vec2(64.,40.)))){
+		VERTEX+=meadow_bend(MODEL_MATRIX,stem,vec2(0.),TIME,snow);
+	}else{
+		VERTEX+=bend_grass(MODEL_MATRIX,stem,TIME,snow);
+	}
 	NORMAL=normalize(NORMAL+vec3(0.,.8,0.));
 }
 void fragment(){
@@ -27,6 +31,7 @@ void fragment(){
 	ALBEDO=mix(grass,vec3(.46,.49,.44),snow*.60*blade);
 	float beads=blade_beads(stem,blade_water,max(length(dFdx(stem)),length(dFdy(stem))))*(1.-snow);
 	ALBEDO=mix(ALBEDO,vec3(.54,.65,.64),beads*.65);
+	EMISSION=ALBEDO*(.08+.08*smoothstep(.08,.4,stem.y));
 	ROUGHNESS=mix(.99,.12,beads);
 	SPECULAR=mix(.055,.76,beads);
 }
