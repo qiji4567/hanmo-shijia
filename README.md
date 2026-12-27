@@ -223,6 +223,14 @@ python3 tools/han_people.py tools/people_source
 godot --headless --path . --script res://tools/run_tests.gd
 ```
 
+城镇逐地测试默认遍历全部 157 处聚落。要快速复查家庭作息、田间午饭和街市，可在 macOS 或 Linux 上按七级聚落抽测。下面的编号从 0 开始，覆盖洛阳、长安、建业、许县、柳溪村、桑田乡、河津镇、嵩山寨和徐闻。
+
+```sh
+for scene in district_farm_families field_lunch world_streets; do
+    WORLD_LIST=0,1,3,9,24,25,26,30,156 godot --headless --path . --quit-after 600 --script "res://tests/$scene.gd"
+done
+```
+
 安装与编辑器版本匹配的导出模板后，使用 **Windows Desktop** 预设导出游戏。该预设会把地形读取所需的 `atlas/*.bin` 装入资源包。分发成品时一并提供项目许可、相应的素材署名和 Godot 的许可证。源码包可直接用编辑器导入。
 
 ## 设计资料
