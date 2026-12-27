@@ -1286,7 +1286,7 @@ func camera_update(weight:float=1.0) -> void:
 
 func _unhandled_input(event:InputEvent) -> void:
 	if occurrence_panel!=null and occurrence_panel.visible: return
-	var overview := planet==null and district==null and country==null and trip.is_empty()
+	var overview := planet==null and district==null and country==null and ride==null and trip.is_empty()
 	if GamePause.is_escape(event):
 		get_viewport().set_input_as_handled()
 		if overview and atlas_chart.mode>0:
@@ -1400,7 +1400,7 @@ func enter_planet_if_ready()->void:
 		open_planet(true,coordinates(Vector2(view_focus.x,view_focus.z)),reference_range)
 
 func open_country(map_distance:float, world_location:Variant=null, from_globe:bool=false, radius_metres:float=0.) -> void:
-	if country!=null or district!=null or not trip.is_empty(): return
+	if country!=null or district!=null or ride!=null or not trip.is_empty(): return
 	country_entry_pending=false
 	planet_entry_pending=false
 	for item in get_children():
@@ -2150,7 +2150,7 @@ func visit_destination()->int:
 	return maxi(0,place_picker.selected-1)
 
 func visit(index:int,receipt:String="")->void:
-	if district!=null or index<0 or index>=scenario.cities.size(): return
+	if district!=null or ride!=null or index<0 or index>=scenario.cities.size(): return
 	following_feet=false
 	district_index=index
 	var city=scenario.cities[index]

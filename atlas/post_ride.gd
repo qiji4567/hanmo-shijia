@@ -219,9 +219,13 @@ func ribbon(points:PackedVector3Array, width:float)->ArrayMesh:
 func build_ui()->void:
 	add_child(controls)
 	var panel:=PanelContainer.new()
-	panel.position=Vector2(16,14)
 	controls.add_child(panel)
+	# Keep the journey buttons at the top free for pause, dismount and cancel.
+	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT,Control.PRESET_MODE_MINSIZE,16)
+	panel.grow_vertical=Control.GROW_DIRECTION_BEGIN
+	panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var rows:=VBoxContainer.new()
+	rows.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	panel.add_child(rows)
 	status.add_theme_font_override("font",font)
 	rows.add_child(status)
@@ -231,11 +235,13 @@ func build_ui()->void:
 	rows.add_child(help)
 	refresh_status()
 
+func ride_length_m()->float:
+	var length:=float(route.get("length",0.))
+	return minf(900.,length) if short_ride else length
+
 func set_progress(value:float)->void:
 	progress=clampf(value,0.,1.)
-	var length:=float(route.get("length",0.))
-	var span:=minf(900.,length) if short_ride else length
-	travelled_m=progress*span
+	travelled_m=progress*ride_length_m()
 	var sample:Dictionary=Pathing.sample(route, travelled_m)
 	path_heading=float(sample.heading)
 	if mount!=null:
@@ -249,7 +255,7 @@ func refresh_status()->void:
 	var gait_caption := "快步"
 	if gait_name == "walk": gait_caption = "慢行"
 	elif gait_name == "canter": gait_caption = "疾驰"
-	status.text="%s　%s → %s　%.1f / %.1f 公里　%.0f%%　%s" % [kind,origin_name,destination_name,travelled_m/1000.,float(route.get("km",0.)),progress*100.,gait_caption]
+	status.text="%s　%s → %s　%.1f / %.1f 公里　%.0f%%　%s" % [kind,origin_name,destination_name,travelled_m/1000.,ride_length_m()/1000.,progress*100.,gait_caption]
 
 func refresh_camera()->void:
 	if mount==null: return
@@ -272,7 +278,8 @@ func present(dt:float,weather:Dictionary,hour:float)->void:
 	preload("res://atlas/wardrobe.gd").set_wet(clampf(float(weather.get("wetness", 0.)), 0., 1.))
 	if mount!=null: mount.present(dt,true,gait_name)
 	if audio!=null:
-		audio.present(dt,false,false,true,false,hour>=19. or hour<6.,1.)
+		if dt<=0.: audio.silence()
+		else: audio.present(dt,false,false,true,false,hour>=19. or hour<6.,1.)
 	ride_clock += dt
 	var meal: String = Census.meal_name(hour)
 	if wildlife != null:
