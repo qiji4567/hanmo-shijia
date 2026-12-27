@@ -74,7 +74,7 @@ func run():
 			if r.finish_time<=(3.078 if sickle else 3.23):assert(tool.global_transform.is_equal_approx(rest_pose))
 			if r.finish_time>=(3.041 if sickle else 3.18):
 				grabbed+=1
-				offset=maxf(offset,tool.to_global(Vector3.ZERO if sickle else Vector3(0,0,-.2)).distance_to(b.palm(0)))
+				offset=maxf(offset,tool.to_global(Vector3.ZERO if sickle else Vector3(0,0,-.2)).distance_to(b.sickle_grip() if sickle else b.palm(0)))
 			if r.porch_time>=10.17 and r.porch_time<10.33:
 				contact+=1
 				grip=maxf(grip,((b.palm(0)+b.palm(1))*.5).distance_to(dest-Vector3.UP*.031))

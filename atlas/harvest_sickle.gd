@@ -45,4 +45,4 @@ static func hold(body,tool:Node3D):
 	var frame=body.global_basis.orthonormalized()
 	var axis=frame*body.sickle_axis.normalized()
 	var axes=Basis.looking_at(axis,frame.y)
-	tool.global_transform=Transform3D(axes,body.palm(0))
+	tool.global_transform=Transform3D(axes,body.sickle_grip())

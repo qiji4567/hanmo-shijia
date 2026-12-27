@@ -126,6 +126,8 @@ var page_angle:=.41
 var tray_tilt:=0.
 var blade_clearance:=0.
 var pick_time:=0.
+const SICKLE_CENTER=Vector3(.034,-.091,0.)
+var pick_axis:=Vector3.FORWARD
 var pick_target:=Vector3.ZERO
 var carry_adjust:=0.
 var last_carry:=-1.
@@ -270,7 +272,7 @@ func gesture(dt:float):
 			var effort=smoothstep(.0,.17,pick_time)*(1.-smoothstep(.28,.8,pick_time))
 			lean_to=.083+.271*effort
 			look_at_work=Vector2(.39,-.39)*effort
-			sickle_axis=Vector3(-.46,-.64,.60)
+			sickle_axis=pick_axis.slerp(Vector3(-.46,-.64,.60).normalized(),smoothstep(.27,.88,pick_time))
 		"carry_sickle":
 			wanted.x=1.
 			targets[0]=Vector3(-.354,.846+.018*cos(phase*2.),.14+.055*sin(phase-.45))
@@ -388,10 +390,16 @@ func reach_hand(j:int,b:int,base:float):
 		var lift=smoothstep(.43,.89,pick_time)
 		hold.x=maxf(hold.x,approach)
 		target=target.lerp(pick_target,approach*(1.-lift))
+	var hook=j==0 and activity in ["reap","carry_sickle","lift_sickle"]
 	var cupping=activity in ["eat","drink","show_goods","sift"]
 	var hand_axis=Quaternion.from_euler(Vector3(0.,(2*j-1)*1.09,-(2*j-1)*1.39))
-	if cupping:target-=hand_axis*Vector3.DOWN*.06
-	var fore_length=.263 if cupping else .323
+	if hook:
+		# The timber crosses the finger row. Solve for the wrist behind
+		# that cylinder, leaving the wooden shaft outside the palm mesh.
+		hand_axis=Basis.looking_at(-sickle_axis.normalized(),Vector3.UP).get_rotation_quaternion()
+		target-=hand_axis*SICKLE_CENTER
+	elif cupping:target-=hand_axis*Vector3.DOWN*.06
+	var fore_length=.263 if cupping or hook else .323
 	var delta=target-shoulder
 	var distance=clampf(delta.length(),.115,.303+fore_length-.0005)
 	var axis=delta.normalized()
@@ -405,7 +413,7 @@ func reach_hand(j:int,b:int,base:float):
 	var e=Quaternion(Vector3.DOWN,q.inverse()*(parent.inverse()*fore.normalized()))
 	rig.set_bone_pose_rotation(b+1,rig.get_bone_pose_rotation(b+1).slerp(q,hold[j]))
 	rig.set_bone_pose_rotation(b+2,rig.get_bone_pose_rotation(b+2).slerp(e,hold[j]))
-	var grip_axis=(parent.get_rotation_quaternion()*q*e).inverse()*hand_axis if cupping else Quaternion.IDENTITY
+	var grip_axis=(parent.get_rotation_quaternion()*q*e).inverse()*hand_axis if cupping or hook else Quaternion.IDENTITY
 	rig.set_bone_pose_rotation(b+3,rig.get_bone_pose_rotation(b+3).slerp(grip_axis,hold[j]))
 
 # The road and village props have different mesh origins. Align their
@@ -457,6 +465,9 @@ func carry_hoe(tool:Node3D,country:=false):
 		if carry_gap>=.15:break
 		if pass_index<4:carry_adjust+=clampf((.16-carry_gap)*1.9,.016,.32)
 	tool.global_transform=result
+
+func sickle_grip()->Vector3:
+	return global_transform*(rig.get_bone_global_pose(limbs[0]+3)*SICKLE_CENTER)
 
 func palm(j:int)->Vector3:
 	return global_transform*(rig.get_bone_global_pose(limbs[j]+3)*Vector3(0,-.06,0))
@@ -708,6 +719,8 @@ func pose(t:float,stride:float,amount:float,bend:float,task:=0.,reach:=Vector2.Z
 		elif activity in ["greet","wave"]:close=0.
 		if serve_time>10.:close*=1.-smoothstep(10.15,10.54,serve_time)
 		rig.articulate(j,lerpf(.17+.042*cycle,close,hold[j]),.32+.5*hold[j]*(1.-close))
+	if j==0 and activity in ["reap","carry_sickle","lift_sickle"]:
+			rig.wrap_handle(hold.x*(smoothstep(.135,.245,pick_time) if activity=="lift_sickle" else 1.))
 	if is_inside_tree():
 		fabric.update(dt,skirt.global_transform,self,folds,bend,identifier)
 		var camera=get_viewport().get_camera_3d()

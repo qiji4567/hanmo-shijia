@@ -1,5 +1,5 @@
 extends SceneTree
-## WORLD_STUDY=step|cloth|vendor|grip|turn|greet|pass|hem|road|shoulder|sift|portrait|hoe|return_home|ridge|edge|cuff|ledger|meal|lunch|chew|rim|porch|rise|swap|haft|basket|pickup|turn_field|detour|awning|produce|reap|lift_sickle. Run the actual atlas district at 24 fps.
+## WORLD_STUDY=step|cloth|vendor|grip|turn|greet|pass|hem|road|shoulder|sift|portrait|hoe|return_home|ridge|edge|cuff|ledger|meal|lunch|chew|rim|porch|rise|swap|haft|basket|pickup|turn_field|detour|awning|produce|reap|lift_sickle|hook. Run the actual atlas district at 24 fps.
 var atlas
 var d
 var traveler
@@ -51,19 +51,19 @@ func open():
 	if study in ["lunch","chew","rim","rise","swap","haft","basket","pickup","turn_field","lift_sickle"]:
 		atlas.automatic=false
 		atlas.advance_time(2.9)
-	if study in ["reap","lift_sickle"]:
+	if study in ["reap","hook","lift_sickle"]:
 		atlas.automatic=false
 		# Set the in-memory crop to maturity, leaving the production
 		# scheduler, worker assignment, terrain and camera intact.
 		for field in atlas.farms.ledgers["桑田乡"].plots:
 			field.stage="ripe"
 			field.ripe=120
-	atlas.visit(25 if study=="reap" else 29 if study in ["awning","produce"] else 25 if study in ["lunch","chew","rim","rise","swap","haft","basket","pickup","turn_field","lift_sickle"] else 24 if study in ["meal","sift","portrait","return_home","ridge","edge"] else 0)
+	atlas.visit(25 if study in ["reap","hook"] else 29 if study in ["awning","produce"] else 25 if study in ["lunch","chew","rim","rise","swap","haft","basket","pickup","turn_field","lift_sickle"] else 24 if study in ["meal","sift","portrait","return_home","ridge","edge"] else 0)
 	d=atlas.district
 	d.select_view(1)
 	d.street()
 	d.controls.hide()
-	if study=="reap":
+	if study in ["reap","hook"]:
 		var f=d.households
 		for worker in f.street_evening.routines:
 			if worker.has("worker_id") and worker.stage=="duty":
@@ -152,20 +152,23 @@ func _process(_dt):
 			assert(traveler.detailed.visible and traveler.global_position.distance_to(start)>2. and d.camera.current)
 		tick+=1
 		return tick>=144
-	if study=="reap":
+	if study in ["reap","hook"]:
 		var actor=traveler.row[0]
 		var tool=actor.get_meta("field_tool")
 		var body=traveler.visual.model
 		var frame=actor.global_basis.orthonormalized()
 		var aim=actor.global_position+frame*Vector3(.035,.878,-.31)
 		var off=frame*Vector3(2.14,.29,-1.89+.72*tick/144.)
+		if study=="hook":
+			aim=actor.global_position+frame*Vector3(.221,.775,-.39)
+			off=frame*Vector3(1.16,.274,-.564+.31*tick/144.)
 		d.walker.position=aim+off-Vector3.UP*1.68
 		d.heading=atan2(off.x,off.z)
 		d.elevation=-atan2(off.y,Vector2(off.x,off.z).length())
 		d.camera.fov=40.
 		d.refresh_camera()
 		assert(d.camera.current and tool.get_node("Sickle").is_visible_in_tree() and body.activity=="reap")
-		incline=maxf(incline,tool.global_position.distance_to(body.palm(0)))
+		incline=maxf(incline,tool.global_position.distance_to(body.sickle_grip()))
 		var tip=tool.to_global(preload("res://atlas/harvest_sickle.gd").TIP)
 		clearance=minf(clearance,tip.y-d.households.field_height(tip.x,tip.z))
 		if tick==141:
@@ -387,7 +390,7 @@ func _process(_dt):
 					if study=="lift_sickle":assert(tool.get_node("Sickle").visible)
 					if traveler.finish_time>=(3.041 if study=="lift_sickle" else 3.18):
 						turn_frames+=1
-						incline=maxf(incline,tool.to_global(Vector3.ZERO if study=="lift_sickle" else Vector3(0,0,-.20)).distance_to(body.palm(0)))
+						incline=maxf(incline,tool.to_global(Vector3.ZERO if study=="lift_sickle" else Vector3(0,0,-.20)).distance_to(body.sickle_grip() if study=="lift_sickle" else body.palm(0)))
 			d.walker.position=aim+off-Vector3.UP*1.68
 			d.heading=atan2(off.x,off.z)
 			d.elevation=-atan2(off.y,Vector2(off.x,off.z).length())

@@ -28,6 +28,7 @@ static func prepare(r:Dictionary,body,tool:Node3D,fields)->bool:
 	tool.show()
 	body.pick_time=r.get("finish_time",0.)-2.84
 	body.pick_target=body.to_local(r.planted*grip)
+	if sickle:body.pick_axis=body.global_basis.orthonormalized().inverse()*(-r.planted.basis.z)
 	return body.pick_time>0.
 
 static func present(r:Dictionary,body,tool:Node3D,t:float):
@@ -37,8 +38,7 @@ static func present(r:Dictionary,body,tool:Node3D,t:float):
 			if body.pick_time<=.238:return
 			Sickle.hold(body,tool)
 			var release=smoothstep(.238,.32,body.pick_time)
-			var turn=smoothstep(.27,.88,body.pick_time)
-			tool.global_transform=Transform3D(r.planted.basis.slerp(tool.global_basis,turn),r.planted.origin.lerp(body.palm(0),release))
+			tool.global_position=r.planted.origin.lerp(body.sickle_grip(),release)
 			return
 		if body.pick_time<=.39:return
 		var lift=smoothstep(.39,.94,body.pick_time)

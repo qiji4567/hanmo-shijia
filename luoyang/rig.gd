@@ -71,6 +71,17 @@ func articulate(j:int,grip:float,spread:float):
 	turn(thumb,Vector3(-.75+.95*grip,0.,-side*(.27+.69*grip)))
 	turn(thumb+1,Vector3(.69*grip,0.,side*.23))
 
+# Flex each finger around a 40 mm shaft. The thumb crosses the front
+# and the first knuckles stay open enough to clear the timber.
+func wrap_handle(weight:float):
+	for i in 5:
+		var first=digit_base(0,i)
+		var flex:float=[.26,.28,.33,.31,.87][i]
+		var distal:float=[1.26,1.18,1.12,1.19,-.73][i]
+		for j in 2:
+			var q=Quaternion(Vector3.BACK,flex if j==0 else distal)
+			set_bone_pose_rotation(first+j,get_bone_pose_rotation(first+j).slerp(q,weight))
+
 # Build joined rings with rounded fingertips and two blended joints per digit.
 func hand_mesh(base:int,side:int)->ArrayMesh:
 	var verts=PackedVector3Array()

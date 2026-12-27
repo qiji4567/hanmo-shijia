@@ -81,7 +81,7 @@ func run() -> void:
 	for frame in 32:
 		folk.present(1./24.,2,15.,w)
 		assert(reaper.detailed and reaper.detail.activity=="reap")
-		assert(reaper.sickle.global_position.distance_to(reaper.detail.palm(0))<.001)
+		assert(reaper.sickle.global_position.distance_to(reaper.detail.sickle_grip())<.001)
 	camera.position+=Vector3.RIGHT*70.
 	folk.present(.05,2,15.,w)
 	assert(not reaper.detailed and reaper.sickle.position.is_equal_approx(Vector3.DOWN*.49))
