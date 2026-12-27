@@ -45,14 +45,26 @@ func run()->void:
 	if atlas.country!=null:
 		if not atlas.country.on_foot: atlas.country.toggle_foot()
 		atlas.country.move_camera()
-		check(absf(atlas.country.camera.position.y-atlas.country.land.height_at(atlas.country.center.x,atlas.country.center.y)-1.68)<.05,
-			"Country walking must keep the first-person eye height")
-		atlas.country.toggle_third_person()
-		check(atlas.country.third_person and atlas.country.walker_body.visible,"Country third person must show the walker")
+		# At a road or bridge the walker stands on the deck, above the terrain.
+		var point:Vector2=atlas.country.center
+		var terrain:float=atlas.country.land.height_at(point.x,point.y)
+		var surface:=maxf(terrain,atlas.country.bridge_height(point,true))
+		var eye:Vector3=atlas.country.camera.position
+		print("Country heights (m) terrain=%.4f surface=%.4f eye=%.4f" % [terrain,surface,eye.y])
+		check(not atlas.country.sailing and not atlas.country.third_person and absf(eye.y-surface-1.68)<.001,
+			"Country walking must keep the first-person eye 1.68 m above the walking surface")
+		var toggle:=InputEventKey.new()
+		toggle.physical_keycode=KEY_T
+		toggle.pressed=true
+		atlas.country._unhandled_input(toggle)
+		check(atlas.country.third_person and atlas.country.walker_body.visible,"Country T key must show the third-person walker")
+		check(absf(eye.y-atlas.country.walker_body.position.y-1.68)<.001,
+			"Country walker must stand 1.68 m below the first-person eye")
 		check(atlas.country.camera.position.distance_to(Vector3(atlas.country.center.x,atlas.country.camera.position.y,atlas.country.center.y))>2.,
 			"Country follow camera must sit behind the walker")
 		atlas.country.toggle_third_person()
 		atlas.country.move_camera()
-		check(not atlas.country.third_person,"Country camera must return to first person")
+		check(not atlas.country.third_person and not atlas.country.walker_body.visible and atlas.country.camera.position.distance_to(eye)<.001,
+			"Country camera must restore the first-person eye position and hide the walker")
 	if not failed: print("PASS third-person toggle, follow camera, wall collision and first-person restore")
 	quit(1 if failed else 0)

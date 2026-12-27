@@ -15,7 +15,7 @@ func run() -> void:
 	roll.toggle.button_pressed = true
 	assert(roll.body.visible and roll.body.text.contains("已到访田庄 0 处"))
 	var opening := Register.census(atlas)
-	assert(opening.named=={"places":30,"houses":199,"people":595,"plots":476})
+	assert(opening.named=={"places":157,"houses":1041,"people":3121,"plots":2520})
 	assert(opening.wildlife.deer==0 and atlas.journal.deer_populations.is_empty())
 	var routes := 0
 	var length := 0.
@@ -51,6 +51,6 @@ func run() -> void:
 	assert(night.freight.aboard==units and units>0 and night.freight.rolling==0)
 	roll.refresh(atlas)
 	assert(roll.body.text.contains("已到访田庄 1 处") and roll.body.text.contains("存活 %d 只" % night.wildlife.deer))
-	print("PASS map register reads 595 residents, 476 fields, %d named road workers, %.1f km, registered deer, alarms and physical cargo at work and at rest" % [departures,length])
+	print("PASS map register reads %d residents, %d fields, %d named road workers, %.1f km, registered deer, alarms and physical cargo at work and at rest" % [opening.named.people,opening.named.plots,departures,length])
 	print("Opening routes %s, freight %s, working animals %s" % [opening.roads,opening.freight,opening.workers])
 	quit()

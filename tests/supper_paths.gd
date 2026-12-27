@@ -27,7 +27,21 @@ func run():
 		var edge=Vector2(maxf(absf(p.x)-.216,0.),maxf(absf(p.z)-.151,0.)).length()
 		best=minf(best,edge)
 	assert(farmer.stage=="porch" and farmer.position.distance_to(dest)<.01)
-	assert(farmer.avoided_stand==elder.row[0].name and best>.56 and max_speed<1.48)
+	assert(elder.stand.visible and best>.56 and max_speed<1.48)
+	# The expanded street grid can already route around the stand. Also
+	# approach the same seat directly across the occupied spot to force a detour.
+	var obstacle:Vector3=elder.stand.position
+	obstacle.y=0.
+	var start:=dest+dest.direction_to(obstacle)*2.8
+	var incoming:={"row":farmer.row,"position":start,"seat":dest,"leg":0,
+		"points":PackedVector3Array([dest]),"stage":"homeward"}
+	s._clear_supper(incoming)
+	assert(incoming.get("avoided_stand","")==elder.row[0].name)
+	assert(incoming.points[-1].distance_to(dest)<.01)
+	for point in incoming.points:
+		assert(Geometry3D.get_closest_point_to_segment(obstacle,start,point).distance_to(obstacle)>=.785)
+		assert(s.routes.clear_walk(start,point))
+		start=point
 	print("Minimum distance ",best," max speed ",max_speed)
 	# A meal cannot pull someone through the house. Test an open approach
 	# and the same segment separated by a rotated, expanded wall.

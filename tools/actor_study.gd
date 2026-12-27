@@ -262,7 +262,8 @@ func _process(_dt):
 		clearance=minf(clearance,Vector2(maxf(absf(p.x)-.216,0.),maxf(absf(p.z)-.151,0.)).length())
 		if tick==141:
 			print("Porch route ",traveler.row[0].name," around ",traveler.get("avoided_stand","")," edge distance ",clearance," stage ",traveler.stage)
-			assert(stand.is_visible_in_tree() and traveler.get("avoided_stand","")==seat.row[0].name and traveler.stage=="porch" and clearance>.56)
+			assert(stand.is_visible_in_tree() and traveler.stage=="porch" and clearance>.56)
+			assert(traveler.position.distance_to(Vector3(traveler.seat.x,0.,traveler.seat.z))<.01)
 		tick+=1
 		return tick>=144
 	if study=="porch":
