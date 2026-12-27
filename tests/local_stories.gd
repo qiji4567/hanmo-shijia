@@ -2,6 +2,7 @@ extends SceneTree
 
 const Atlas = preload("res://atlas/atlas.tscn")
 const Archive = preload("res://atlas/atlas_save.gd")
+const Field = preload("res://atlas/field_observations.gd")
 const Journal = preload("res://atlas/field_journal.gd")
 const Other = preload("res://atlas/other_life_stories.gd")
 const Deer = preload("res://atlas/local_deer_stories.gd")
@@ -24,11 +25,31 @@ func run() -> void:
 	var titles := {}
 	var names := {}
 	var replies := {}
-	for site: Array in Places.CITIES:
-		if site[0] == "柳溪村": continue
-		var tale: Array = Market.TALES[site[0]]
-		var voice: Array = Market.VOICES[site[0]]
-		assert(tale.size()==10 and voice.size()==5 and Deer.TALES[site[0]][2].size()==5)
+	var stories := Journal.new()
+	# The original thirty settlements include Liuxi, which has its own grain case.
+	for i in Places.CITIES.size():
+		var town: String = Places.CITIES[i][0]
+		var local := i < 30 and town != "柳溪村"
+		assert(Market.TALES.has(town)==local and Market.VOICES.has(town)==local and Deer.TALES.has(town)==local)
+		var seller := Field.specimen(town,"person","摊主",1,town+" · 市集","摆摊",Vector3.ZERO)
+		seller.merge({"market_town":town,"market_open":true,"market_day":0})
+		var deer := Field.specimen(town,"animal","鹿",0,town+" · 林缘","觅食",Vector3.ZERO)
+		deer.herd_town = town
+		var stall := stories.encounter(seller,10)
+		var herd := stories.encounter(deer,10)
+		assert(stall.get("local_story",false)==local and herd.local_story==local)
+		assert(stall.lenses.size()==5 and herd.lenses.size()==5)
+		stories.visit_market(seller.id,stall)
+		assert(stories.notes[seller.id].has("market_visit")==local)
+		if not local:
+			assert(not stall.has("market") and stall.title==Other.STREET_TALES["摊主"][0])
+			assert(Journal.Fauna.DEER.any(func(row): return row[0]==herd.title))
+			if town=="柳溪村": assert(herd.title=="缺口")
+			continue
+		var tale: Array = Market.TALES[town]
+		var voice: Array = Market.VOICES[town]
+		assert(tale.size()==10 and voice.size()==5 and Deer.TALES[town][2].size()==5)
+		assert(stall.title==tale[0] and stall.market.reply==voice[4] and herd.title==Deer.TALES[town][0])
 		assert(not titles.has(tale[0]) and not names.has(voice[0]) and not replies.has(voice[4]))
 		titles[tale[0]] = true
 		names[voice[0]] = true
