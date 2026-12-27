@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>汉末世家 · 三十地街巷实录</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111715;color:#eee6d8;font:15px/1.55 system-ui,sans-serif}main{width:min(1380px,92vw);margin:28px auto}header,nav,footer{display:flex;gap:12px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #455045;padding-bottom:18px}h1,h2{font:500 26px/1.35 "Songti SC",serif;letter-spacing:.12em;margin:0}h1 b{font:500 14px system-ui;color:#c7b28c;letter-spacing:.14em}a,button{color:#f7dbad;text-decoration:none;padding:8px 13px;border:1px solid #455045;background:#18211e;border-radius:5px;font:inherit;cursor:pointer}a:hover,button:hover,button.active{color:#122219;background:#dfc99e}section{display:grid;grid-template-columns:minmax(0,1fr) 242px;gap:22px;margin:21px 0}#hero{width:100%;display:block;border-radius:5px}aside{overflow-y:auto;max-height:min(52vw,760px);scrollbar-color:#687466 transparent}small{font-size:12px;color:#aab0a6}nav{gap:5px;position:sticky;top:0;background:#111715;padding-bottom:12px}nav button{padding:5px 9px;font-size:13px}#list button{display:flex;width:100%;padding:6px;margin-bottom:7px;gap:12px;align-items:center;text-align:left}#list img{width:82px;height:51px;border-radius:2px;object-fit:cover}#list button.active small{color:#5c5c43}footer{margin-top:17px}footer span{flex:1}#info{color:#bdbcae;font-size:14px}#count{font-variant-numeric:tabular-nums;color:#bfb49e}#hero{cursor:zoom-in}@media(max-width:830px){section{display:block}aside{margin-top:20px;max-height:360px}h1 b{display:block}#list{display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(148px,1fr))}#list img{width:55px;height:41px}footer{gap:6px}footer button{padding:6px}h2{font-size:20px}}
+</style>
+<main>
+<header><h1>汉末世家　<b>三十地街巷实录</b></h1><a href="../汉末街巷第二版.mp4">▶　观看实机漫游</a></header>
+<section>
+<div><img id="hero" alt="实机画面"><footer><h2 id="where"></h2><span id="count"></span><button id="prev">← 上一地</button><button id="next">下一地 →</button></footer>
+<p id="info">Godot 实机截图 · 1421 × 900　可按左右方向键切换，点击画面查看原图。</p>
+<small>街巷漫游的灯光按场景设定。进入游戏的「游历」可查看随时间与天气变化的普通聚落。</small></div>
+<aside><nav id="levels"></nav><div id="list"></div></aside>
+</section>
+<footer><span>人物与普通游历</span><a href="人物近景.png">近景</a><a href="洛阳游历.png">洛阳</a><a href="柳溪村游历.png">柳溪村</a><a href="河津镇游历.png">河津镇</a><a href="../洛阳雨后东市.png">初版对照</a></footer>
+</main>
+<script>
+const groups={'京城':'洛阳','州治':'长安 成都 襄阳 邺 寿春 晋阳 蓟','郡府':'建业 辽东 交趾 武威 江陵 汉中 会稽 长沙 南海 永昌 敦煌 武都','县城':'许县 下邳 临淄 梓潼','市镇':'河津镇 江浦镇','乡':'桑田乡 锦水乡','村落':'柳溪村 竹里村'};
+const $=s=>document.getElementById(s), all=Object.entries(groups).flatMap(([level,items])=>items.split(' ').map(place=>({level,place})));
+let chosen=0,towns=all;
+function show(i){
+chosen=(i+towns.length)%towns.length;
+const {place,level}=towns[chosen];
+$('hero').src=place+'.jpg';$('hero').alt=place+'街景';$('where').textContent=level+' · '+place;$('count').textContent=(chosen+1)+' / '+towns.length;
+Array.from($('list').children).forEach((el,j)=>el.classList.toggle('active',j===chosen));
+let a=$('list').children[chosen],s=a.parentElement.parentElement;
+if(a.offsetTop-s.scrollTop>s.offsetTop+s.clientHeight-a.offsetHeight||a.offsetTop-s.scrollTop<s.offsetTop+$('levels').offsetHeight)s.scrollTop=a.offsetTop-s.offsetTop-90;
+}
+function filter(l){
+towns=all.filter(t=>l==='全部'||t.level===l);
+Array.from($('levels').children).forEach(b=>b.classList.toggle('active',b.textContent===l));
+$('list').replaceChildren(...towns.map(({place,level},i)=>{let b=document.createElement('button');b.innerHTML='<img alt="" src="'+place+'.jpg"><div>'+place+'<br><small>'+level+'</small></div>';b.onclick=()=>show(i);return b}));
+show(0)}
+for(let l of ['全部',...Object.keys(groups)]){let b=document.createElement('button');b.textContent=l;b.onclick=()=>filter(l);$('levels').append(b)}
+$('prev').onclick=()=>show(chosen-1);$('next').onclick=()=>show(chosen+1);$('hero').onclick=()=>window.open($('hero').src,'_blank');
+document.onkeydown=e=>{if(e.key==='ArrowLeft')show(chosen-1);if(e.key==='ArrowRight')show(chosen+1)};filter('全部');
+</script>
+</html>

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>汉末世家 · 人间行旅</title>
+<style>
+:root{color-scheme:dark;--gold:#e6bd7d;--ink:#121816;--line:#394039}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:#eee6d6;font:16px/1.6 system-ui,"PingFang SC",sans-serif}
+main{width:min(1320px,93vw);margin:32px auto 72px}
+header,nav,footer,.between{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header,.between{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:18px}
+h1,h2{margin:0;font:500 29px/1.6 "Songti SC",serif;letter-spacing:.12em}
+h2{font-size:23px}strong,a,small{color:var(--gold)}
+small{letter-spacing:.12em;font-size:13px}
+p{margin:8px 0;color:#babbb1;font-size:14px}
+button,a{cursor:pointer;text-decoration:none;border:1px solid var(--line);background:#19221f;color:#e8dfcf;border-radius:5px;font:inherit;font-size:14px;padding:7px 13px}
+button:hover,button.active,a:hover{background:#e6bd7d;color:#271d11}
+section{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;align-items:start}
+video,#shot{display:block;width:100%;aspect-ratio:1200/760;object-fit:contain;background:#070909;border-radius:6px;margin-bottom:12px}
+#shot{cursor:zoom-in}
+aside{min-height:0;align-self:stretch;display:flex;flex-direction:column;gap:12px}
+#places{height:0;flex-grow:1;overflow:auto;padding-right:6px;scrollbar-color:#57615b transparent}
+#places button{display:flex;align-items:center;gap:13px;margin-bottom:7px;text-align:left;width:100%;padding:6px}
+#places img{display:block;width:97px;border-radius:3px}
+#places span{font-size:17px}
+#places em{display:block;font:normal 12px system-ui;opacity:.76}
+#places .active{background:#2c342f;color:var(--gold);border-color:#cca765}
+#rank{gap:6px}#rank button{padding:6px 12px}
+footer{border-top:1px solid var(--line);margin-top:20px;padding-top:17px}
+[hidden]{display:none!important}
+@media(max-width:920px){section{grid-template-columns:minmax(0,1fr)}#places{height:340px;display:grid;gap:5px;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}#places img{width:68px}h1{font-size:22px}main{margin-top:16px}}
+</style>
+<main>
+<header><div><small>汉末世家　/　主游戏实录</small><h1>人间行旅</h1></div>
+<nav id="films"><button data-index="0">洛阳朝暮</button><button data-index="1">衣摆与步态</button><button data-index="2">市井谋生</button></nav></header>
+<section><div>
+<video id="film" muted controls playsinline preload="metadata"></video>
+<img id="shot" hidden alt="普通游历截图">
+<div class="between"><h2 id="name"></h2><nav><button id="back">← 上一地</button><button id="next">下一地 →</button></nav></div>
+<p id="note"></p>
+</div>
+<aside><div class="between"><h2>三十地游历</h2><small id="count"></small></div>
+<nav id="rank"></nav><div id="places"></div></aside>
+</section>
+<footer><strong>各轮对照</strong><a href="全天开发/index.html">全天动作实录 ↗</a>
+<a href="第一轮骨骼.png">骨骼近景</a><a href="第一轮市集.png">早市原貌</a><a href="第四轮市集.png">铺面与灯笼</a><a href="第四轮行商.png">招呼行人</a><a href="第六轮洛阳步行.png">最终市集</a><a href="第五轮洛阳朝暮.mp4">打开完整录像 ↗</a>
+</footer>
+<p>录像由 Godot 固定步长录制，无声。右侧图片来自全国地图的正常游历，保留地点、时间和天气。点击图片看原图，方向键切换地点。</p>
+</main>
+<script>
+const groups={'京城':'洛阳','州治':'长安 成都 襄阳 邺 寿春 晋阳 蓟','郡府':'建业 辽东 交趾 武威 江陵 汉中 会稽 长沙 南海 永昌 敦煌 武都','县城':'许县 下邳 临淄 梓潼','市镇':'河津镇 江浦镇','乡':'桑田乡 锦水乡','村落':'柳溪村 竹里村'};
+const clips=[['第五轮洛阳朝暮.mp4','洛阳 · 朝暮','20.5 秒　从大道看向市集，跟拍摊主、脚夫和行商，最后通过游戏的「等到傍晚」查看街灯。'],['第二轮衣摆.mp4','行商 · 衣摆','4 秒　步行时衣料受腿部碰撞、重力和惯性影响。'],['第三轮谋生.mp4','市井 · 谋生','12 秒　摊主招呼、脚夫扶担、行商叫卖。此时部分车马尚用旧模型。']];
+const el=id=>document.getElementById(id),movie=el('film'),still=el('shot'),places=el('places');
+const all=Object.entries(groups).flatMap(([rank,names])=>names.split(' ').map(name=>({rank,name})));
+let active=-1,visible=all;
+function mark(n){Array.from(el('films').children).forEach((b,i)=>b.classList.toggle('active',n===i));Array.from(places.children).forEach((b,i)=>b.classList.toggle('active',i===active))}
+function play(n,autoplay){active=-1;mark(n);still.hidden=true;movie.hidden=false;movie.src=clips[n][0];movie.poster='第四轮行商.png';el('name').textContent=clips[n][1];el('note').textContent=clips[n][2];el('count').textContent=visible.length+' 地';if(autoplay)movie.play().catch(()=>{})}
+function show(i){movie.pause();movie.hidden=true;still.hidden=false;active=(i+visible.length)%visible.length;let t=visible[active];still.src='聚落/'+t.name+'.jpg';still.alt=t.name;el('name').textContent=t.rank+' · '+t.name;el('note').textContent='主游戏 · 街上步行　1200 × 760';el('count').textContent=(active+1)+' / '+visible.length;mark(-1);let b=places.children[active];if(b.offsetTop<places.offsetTop+places.scrollTop||b.offsetTop+b.offsetHeight>places.offsetTop+places.scrollTop+places.clientHeight)places.scrollTop=b.offsetTop-places.offsetTop}
+function list(rank){visible=all.filter(o=>rank==='全部'||o.rank===rank);Array.from(el('rank').children).forEach(b=>b.classList.toggle('active',b.textContent===rank));places.replaceChildren(...visible.map((t,i)=>{let b=document.createElement('button');b.innerHTML='<img alt="" src="聚落/'+t.name+'.jpg"><span>'+t.name+'<em>'+t.rank+'</em></span>';b.onclick=()=>show(i);return b}));places.scrollTop=0}
+for(let label of ['全部',...Object.keys(groups)]){let b=document.createElement('button');b.textContent=label;b.onclick=()=>{list(label);show(0)};el('rank').append(b)}
+Array.from(el('films').children).forEach((b,i)=>b.onclick=()=>play(i,true));
+el('back').onclick=()=>show(active<0?-1:active-1);el('next').onclick=()=>show(active+1);still.onclick=()=>window.open(still.src,'_blank');
+document.onkeydown=e=>{if(e.target===movie)return;if(e.key==='ArrowLeft')el('back').click();if(e.key==='ArrowRight')el('next').click()};
+list('全部');play(0,false);
+</script>
+</html>

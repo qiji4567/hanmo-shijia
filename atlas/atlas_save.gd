@@ -128,8 +128,7 @@ func _restore_tracking(d, town: Dictionary) -> void:
 	d.tracking_height = {"鹿":.94,"狼":.74,"幼狼":.74,"草甸鸟":0.}[ref.species]
 	d.following_name = "%s %d 号" % [ref.species,ref.index+1]
 	if ref.species=="鹿":
-		d.following_name = ("门外" if member.home.x>0 else "林缘")+d.following_name
-		if member.stage=="幼年": d.following_name += "（幼鹿）"
+		d.following_name=d.nature.wildlife.Cervids.tracking_name(member,ref.index)
 	# present(0) places the restored camera on the reconstructed actor, while
 	# preserving the saved radius and orbit, even if the actor has moved.
 

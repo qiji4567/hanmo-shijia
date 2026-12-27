@@ -66,6 +66,22 @@ func disturb(id:String,species:String,hour:float,offset:float,direction:float) -
 		visit.last = hour
 		visit.direction = direction
 
+# A cart-side observer sees one second of takeoff per real second.
+# Keep the last phase in the encounter so switching tiles, pausing or
+# reloading cannot return a circling bird to the bank. During an unseen
+# interval use the calendar conversion used by earlier saves.
+static func flight_age(visit:Dictionary,hour:float,previous:float,dt:float)->float:
+	var stamp:float=visit.get("flight_hour",visit.start)
+	var seconds:float=visit.get("flight_seconds",0.)
+	if hour>stamp:
+		var continuous:=absf(previous-stamp)<.0000001 and dt>0. and dt<=.65 and hour-previous<=.25
+		seconds+=dt if continuous else (hour-stamp)*20.
+	elif hour<stamp:
+		seconds=maxf(0.,(hour-visit.start)*20.)
+	visit.flight_hour=hour
+	visit.flight_seconds=seconds
+	return seconds
+
 func alarm(id:String,species:String,hour:float) -> float:
 	var visit: Dictionary = encounters.get(id,{})
 	if visit.is_empty(): return 0.
@@ -113,6 +129,12 @@ func restore(data:Variant, seed_value:int, hour:float) -> bool:
 		for field: String in ["start","last","fed_before","direction"]:
 			if not state.get(field) is float or not is_finite(state[field]): return false
 		if state.start<0. or state.last<state.start or state.last>hour+.00001: return false
+		if state.has("flight_hour") or state.has("flight_seconds"):
+			if key.get_slice("/",4)!="水鸟":return false
+			for field in ["flight_hour","flight_seconds"]:
+				if not state.get(field) is float or not is_finite(state[field]):return false
+			if state.flight_hour<state.start or state.flight_hour>hour+.00001:return false
+			if state.flight_seconds<0. or state.flight_seconds>(state.flight_hour-state.start)*3600.+1.:return false
 		if state.fed_before < -1. or state.fed_before>state.start or absf(state.direction)!=1.: return false
 	encounters = data.duplicate(true)
 	return true

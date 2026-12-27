@@ -85,7 +85,7 @@ var walker_body: Node3D
 var walker_was := Vector2.INF
 var street_audio: Node
 var person_button := Button.new()
-const FOLLOW_DISTANCE := 3.55
+const FOLLOW_DISTANCE := 3.08
 var seed_value := 190
 var tiles := {}
 var previous_tiles := {}
@@ -171,6 +171,7 @@ func build(relief, map_point:Vector2, map_distance:float, yaw:float, pitch:float
 	walker_body = WalkerBody.new()
 	add_child(walker_body)
 	walker_body.build()
+	walker_body.bind_ground(walker_surface)
 	walker_body.hide()
 	effects.rng.seed = seed_number+311
 	add_child(effects)
@@ -467,6 +468,8 @@ func tile_animals(eco, prefix: String, place: String) -> Array[Dictionary]:
 			var animal: Dictionary = group[i]
 			if not animal.get("ring",animal.body).is_visible_in_tree(): continue
 			var rec := Field.specimen(prefix,"animal",animal.species,i,place,animal.activity,animal.body.global_position)
+			if animal.has("breed"):
+				rec.name="%s %d" % [eco.Cervids.LABEL[animal.breed],i+1]
 			if eco.last_world_hour>=0.:
 				rec.life_events = fauna.life_events(animal,eco.last_world_hour)
 			records.append(rec)
@@ -818,6 +821,7 @@ func update_tiles() -> void:
 		building_ecology = Ecology.new()
 		building_ecology.position = settlement.position
 		building_ecology.fauna = fauna
+		building_ecology.tracks = tracks
 		building_ecology.hide()
 		add_child(building_ecology)
 		tile_steps = building_ecology.build_steps(land,key,seed_value,settlement)
@@ -826,6 +830,7 @@ func update_tiles() -> void:
 	var life = Life.new()
 	for grass in [ecology.grass_material,ecology.flower_material,ecology.reed_material]:
 		grass.set_shader_parameter("meadow_marks",tracks.texture)
+		grass.set_shader_parameter("previous_bend",tracks.earlier)
 		grass.set_shader_parameter("meadow_origin",tracks.area.position)
 	for step: Vector2i in [Vector2i.LEFT,Vector2i.RIGHT]:
 		if tiles.has(key+step):
@@ -940,6 +945,9 @@ func camera_altitude()->float:
 	var below:=Vector2(camera.position.x,camera.position.z)
 	return maxf(MapCamera.MIN_ALTITUDE,camera.position.y-land.height_at(below.x,below.y)+Land.curve_drop(below,center))
 
+func walker_surface(x:float,z:float)->float:
+	return maxf(land.height_at(x,z),bridge_height(Vector2(x,z),true))
+
 func move_camera(dt:float=0.) -> void:
 	var inspecting:=on_foot and view_inspection_height<MapCamera.EYE_HEIGHT
 	var ground_height:float = land.drawn_height_at(center.x,center.y) if inspecting else land.height_at(center.x,center.y)
@@ -959,15 +967,16 @@ func move_camera(dt:float=0.) -> void:
 		camera.near = clampf(view_inspection_height*.12,.001,.07)
 		if third_person and not sailing and view_inspection_height>=MapCamera.EYE_HEIGHT:
 			var follow := Vector3(sin(heading),0,cos(heading))
-			camera.position = Vector3(center.x,ground_height,center.y)+Vector3.UP*(1.52+elevation*.85)+follow*FOLLOW_DISTANCE
+			var across:=Vector3(follow.z,0.,-follow.x)*.405
+			camera.position = Vector3(center.x,ground_height,center.y)+Vector3.UP*(1.49+elevation*.85)+follow*FOLLOW_DISTANCE+across
 			camera.position.y = maxf(camera.position.y,land.height_at(camera.position.x,camera.position.z)+.42)
-			camera.look_at(Vector3(center.x,ground_height+1.22,center.y))
+			camera.look_at(Vector3(center.x,ground_height+1.125,center.y)+across)
 			if walker_body!=null:
 				walker_body.show()
 				walker_body.position=Vector3(center.x,ground_height,center.y)
 				var moving := walker_was.is_finite() and walker_was.distance_to(center)>.002
 				walker_was = center
-				walker_body.present(moving,dt,heading,Preferences.pressed("run"))
+				walker_body.present(moving,dt,heading,Preferences.pressed("run"),transport.actors)
 		else:
 			if walker_body!=null: walker_body.hide()
 			camera.position = Vector3(center.x,ground_height+view_inspection_height,center.y)
@@ -1108,22 +1117,26 @@ func ground_contact(dt:float) -> void:
 		return
 	var moved:=tracks.recenter(center)
 	var foot:=Vector3(center.x,0.,center.y) if on_foot and not sailing else Vector3.INF
+	var prior_blend:=tracks.blend
 	var amount:=tracks.tick(dt,floori(world_hour),foot)
-	if amount<0. and not moved:return
-	var dirty:=moved or not tracks.cells.is_empty() or tracks.texture_dirty
+	if amount<0. and not moved and prior_blend==tracks.blend:return
+	var dirty:=moved or (amount>=0. and (not tracks.cells.is_empty() or tracks.texture_dirty))
 	for tile in tiles.values():
 		var eco:Ecology=tile[1]
-		if moved:
+		var delta:=Vector2(eco.position.x,eco.position.z)-center
+		if moved or (absf(delta.x)<352. and absf(delta.y)<352.):
 			for mat in [eco.grass_material,eco.flower_material,eco.reed_material]:
-				mat.set_shader_parameter("meadow_origin",tracks.area.position)
+				if moved:mat.set_shader_parameter("meadow_origin",tracks.area.position)
+				mat.set_shader_parameter("bend_blend",tracks.blend)
 		if amount<0.:continue
 		for animal:Dictionary in eco.herd:
 			if not animal.has("rig") or not animal.rig.visible:continue
 			var p:Vector3=animal.body.position+eco.position
 			if not tracks.area.has_point(Vector2(p.x,p.z)):continue
-			tracks.trace(animal,amount,eco.position,land.height_at(p.x,p.z))
+			tracks.trace(animal,amount,eco.position,land.drawn_height_at(p.x,p.z),eco.hoof_height)
 			dirty=true
-	if dirty:tracks.flush()
+		for bird in eco.birds:tracks.trace_wader(bird,eco.position,eco.hoof_height)
+	if dirty or tracks.texture_dirty:tracks.flush()
 
 func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, sky_name:String) -> void:
 	weather = local
@@ -1135,7 +1148,14 @@ func present(dt:float, local:Dictionary, season:int, hour:float, running:bool, s
 	if motion.length_squared()>.01:
 		var speed := (4.2 if Preferences.pressed("run") else 1.65) if on_foot else maxf(5.,view_radius*.65)
 		if on_foot: speed *= view_inspection_height/MapCamera.EYE_HEIGHT
-		move_target(target+motion.normalized().rotated(-heading if on_foot else -orbit_heading())*dt*speed)
+		var delta:=motion.normalized().rotated(-heading if on_foot else -orbit_heading())*dt*speed
+		if on_foot and not sailing and not transport.actors.is_empty():
+			const Space=preload("res://atlas/pedestrian_space.gd")
+			var here:=Vector3(target.x,walker_surface(target.x,target.y),target.y)
+			var travel:=Vector3(delta.x,0.,delta.y)
+			var clipped:=Space.clip(here,travel,[],Space.traffic_space(here,travel,transport.actors))
+			delta=Vector2(clipped.x,clipped.z)
+		move_target(target+delta)
 	var weight := 1.-exp(-12.*dt*Preferences.response)
 	if observed:
 		var animal=observed.get_ref()

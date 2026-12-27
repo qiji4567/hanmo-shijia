@@ -18,39 +18,9 @@ static var shoe_shape:ArrayMesh
 static var shoe_material:ShaderMaterial
 static var soft_shoe_material:ShaderMaterial
 
-# Height, half-width, toe reach and heel reach from the ankle.
-const SHOE_PROFILE := [
-	Vector4.ZERO, Vector4(.0,.055,.157,.077),
-	Vector4(.003,.062,.166,.083), Vector4(.012,.065,.169,.085),
-	Vector4(.018,.062,.165,.082), Vector4(.031,.060,.157,.079),
-	Vector4(.053,.055,.133,.074), Vector4(.076,.050,.096,.068),
-	Vector4(.100,.057,.070,.069), Vector4(.115,.059,.068,.068),
-	Vector4(.117,.055,.063,.062), Vector4(.096,.048,.052,.054)
-]
-
 static func attach_shoe(leg:Node3D,age:=18)->void:
 	if not shoe_shape:
-		var st:=SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		const SIDES := 40
-		for row in range(SHOE_PROFILE.size()-1):
-			for i in SIDES:
-				for corner in [0,1,2,1,3,2]:
-					var ring:Vector4=SHOE_PROFILE[row+(corner>>1)]
-					var u:=float(i+corner%2)/SIDES
-					var across:=cos(TAU*u)
-					var along:=sin(TAU*u)
-					var ankle:=smoothstep(.051,.115,ring.x)
-					var heel_taper:=1.-.22*smoothstep(-.15,.86,along)*(1.-ankle)
-					var roundness:=lerpf(.75,1.,ankle)
-					var x:=signf(across)*pow(absf(across),roundness)*ring.y*heel_taper
-					var z:=signf(along)*pow(absf(along),roundness)*(ring.z if along<0. else ring.w)
-					var y:=-.650+ring.x+.006*ankle*along
-					st.set_uv(Vector2(u,ring.x))
-					st.add_vertex(Vector3(x,y,z))
-		st.generate_normals()
-		st.index()
-		shoe_shape=st.commit()
+		shoe_shape=preload("res://atlas/resident_shoe.gd").make()
 		shoe_material=ShaderMaterial.new()
 		shoe_material.shader=preload("res://atlas/resident_shoe.gdshader")
 		shoe_material.set_shader_parameter("linen",preload("res://atlas/surfaces/ramie.jpg"))
@@ -178,6 +148,7 @@ static func skin_section(st:SurfaceTool,start:Vector3,direction:Vector3,reach:fl
 				var ring:Vector3=radii[index]
 				var a:float=TAU*(j+k%2)/28.
 				var center:=start+direction*reach*ring.y
+				if reach>.20:st.set_uv(Vector2(-ring.y,a/TAU))
 				st.add_vertex(center+x_axis*cos(a)*ring.x+Vector3.BACK*sin(a)*ring.z)
 
 static func hand(side:int)->Mesh:
@@ -224,12 +195,14 @@ static func attach_arm(shoulder:Node3D,side:int,skin:Color,flour:bool)->void:
 	if not forearm_shape:
 		var st:=SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		skin_section(st,Vector3.ZERO,Vector3.DOWN,.221,[Vector3(.040,-.07,.043),Vector3(.045,.22,.046),
+		skin_section(st,Vector3.ZERO,Vector3.DOWN,.221,[Vector3(.026,.026,.028),Vector3(.038,.15,.039),Vector3(.043,.24,.044),
 			Vector3(.041,.45,.041),Vector3(.031,.70,.031),Vector3(.024,1.04,.019)])
 		st.generate_normals()
 		st.index()
 		forearm_shape=st.commit()
-	Wardrobe.mesh_part(elbow,forearm_shape,Wardrobe.solid(skin))
+	var forearm=Wardrobe.mesh_part(elbow,forearm_shape,hand_materials[k])
+	forearm.name="Forearm"
+	wrist.set_meta("forearm",forearm)
 	Wardrobe.mesh_part(wrist,fingers,hand_materials[k])
 
 static func fabric(tint:Color,flour:float)->ShaderMaterial:

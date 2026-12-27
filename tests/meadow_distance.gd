@@ -42,8 +42,38 @@ func run():
 	var far:=vertices(Country.shapes.grass)
 	assert(Country.shapes.near_tussock.get_aabb()==Country.shapes.grass.custom_aabb)
 	assert(tall.size()==22*27 and far.size()==22*9)
+	var fine_data:Array=Country.shapes.near_tussock.surface_get_arrays(0)
+	var far_data:Array=Country.shapes.grass.surface_get_arrays(0)
+	var mid_data:Array=Country.shapes.middle_tussock.surface_get_arrays(0)
+	assert(Country.shapes.middle_tussock.custom_aabb==Country.shapes.near_tussock.get_aabb())
+	assert(mid_data[Mesh.ARRAY_INDEX].size()==22*9 and mid_data[Mesh.ARRAY_VERTEX].size()==22*5)
+	var open_blades:=0
+	var upright_blades:=0
 	for i in 22:
 		assert(tall[i*27+25].is_equal_approx(far[i*9+7]))
 		assert(((tall[i*27]+tall[i*27+2])*.5).is_equal_approx((far[i*9]+far[i*9+2])*.5))
+		var foot:Vector2=fine_data[Mesh.ARRAY_TEX_UV2][fine_data[Mesh.ARRAY_INDEX][i*27]]
+		assert(foot.length()>.01)
+		var tip:=tall[i*27+25]
+		var spread:=Vector2(tip.x,tip.z).distance_to(foot)/tip.y
+		if foot.length()>.15:
+			assert(spread>1.)
+			open_blades+=1
+		if foot.length()<.055:
+			assert(spread<.86)
+			upright_blades+=1
+		for vertex in 9:
+			var at:int=mid_data[Mesh.ARRAY_INDEX][i*9+vertex]
+			var original:int=fine_data[Mesh.ARRAY_INDEX][i*27+[0,13,2,2,13,17,13,25,17][vertex]]
+			for k in 4:
+				assert(mid_data[Mesh.ARRAY_CUSTOM0][4*at+k]==fine_data[Mesh.ARRAY_CUSTOM0][4*original+k])
+			var arc:float=mid_data[Mesh.ARRAY_CUSTOM0][4*at+3]-Blades.MIDRIB_TAG
+			assert(arc>=0. and (arc==0.)==(mid_data[Mesh.ARRAY_TEX_UV][at].y<.051))
+			for channel in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_COLOR,Mesh.ARRAY_TEX_UV,Mesh.ARRAY_TEX_UV2]:
+				assert(mid_data[channel][at].is_equal_approx(fine_data[channel][original]))
+			assert(mid_data[Mesh.ARRAY_NORMAL][at].dot(fine_data[Mesh.ARRAY_NORMAL][original])>.9999)
+			assert(far_data[Mesh.ARRAY_TEX_UV2][far_data[Mesh.ARRAY_INDEX][i*9+vertex]]==foot)
+	print("outer blades ",open_blades," upright shoots ",upright_blades)
+	assert(open_blades>0 and upright_blades>0)
 	print("PASS matching tips, origins, visibility, transforms and 88% fewer mid-distance meadow triangles")
 	quit()

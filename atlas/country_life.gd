@@ -648,5 +648,12 @@ func update_person(slot:int,dt:float,season:int,hour:float,wet:bool,snap:bool,fa
 				person.hoe.global_transform=Transform3D(actor.global_basis,body.palm(1)+Vector3.UP*.49)
 		if person.sickle!=null and person.sickle.visible:
 			preload("res://atlas/harvest_sickle.gd").hold(body,person.sickle)
+			if positions[slot].has("plot") and positions[slot].plot>=0:
+				var stand=farmstead.parcels[positions[slot].plot].stand
+				preload("res://atlas/cut_stalks.gd").sweep(stand,person.sickle,body)
+		if job==Job.FARMER:
+			if person.sickle.visible:body.sleeve_haft(person.sickle,true)
+			elif person.hoe.visible:body.sleeve_haft(person.hoe,false,true)
+			else:body.free_cuffs()
 		if person.bowl!=null and person.bowl.visible:
 			MealBowl.hold(person.bowl,body)

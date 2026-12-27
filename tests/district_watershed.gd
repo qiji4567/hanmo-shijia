@@ -33,7 +33,12 @@ func run() -> void:
 	atlas.return_to_map()
 	atlas.visit(3) # 建业
 	district = atlas.district
-	assert(district.land.stream == null and district.viewpoint.get_item_index(13) == -1)
+	# Regional bird watching is a separate menu entry. Its position in
+	# the list is not the stable ID of the optional waterfall viewpoint.
+	assert(district.land.stream == null and not district.land.watershed.has_stream)
+	assert(district.viewpoint.get_item_index(13)==-1)
+	assert(district.viewpoint.get_item_text(district.viewpoint.get_item_index(12))=="河湾沙滩")
+	assert(district.viewpoint.get_item_index(district.HAWK_VIEW)>=0)
 	district.select_view(12)
 	assert(district.land.observation_at(district.target.x,district.target.z) == "沙滩")
 	assert(district.target.y > district.land.watershed.RIVER_LEVEL)

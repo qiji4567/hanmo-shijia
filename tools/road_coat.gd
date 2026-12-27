@@ -32,6 +32,10 @@ func shoot(kind:String):
 			c.camera.fov=46.
 			for f in 3:await process_frame
 			assert(actor.draft and actor.draft.visible)
+			await RenderingServer.frame_post_draw
+			var shot:=root.get_texture().get_image().save_png(out.path_join(kind+"沿途.png"))
+			assert(shot==OK)
+			print(kind," regional wind ",actor.draft.last_wind)
 			actor.set_process(false)
 			for state in ["晴","湿","冬"]:
 				actor.exposure(3 if state=="冬" else 1,{"wetness":1. if state=="湿" else 0.})

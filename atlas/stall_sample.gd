@@ -9,9 +9,12 @@ var lifts:=0
 var highest:=0.
 var contact:=0.
 var kind:=0
+var support_height:=.074
+const Grip=preload("res://luoyang/sample_grip.gd")
 
 func setup(index:int,counter:Vector3):
 	kind=index
+	support_height=[.074,.089,.075][kind]
 	name="TradeSample"
 	var b=Builder.new()
 	var up=Vector3.UP
@@ -43,9 +46,12 @@ func present(body:Node3D,working:bool):
 	visible=working
 	if not working:
 		held=false
+		rotation=Vector3.ZERO
 		position=rest
 		return
-	var grip:Vector3=body.palm(1)+Vector3.UP*.039
+	var rig=body.rig
+	var wrist:Transform3D=body.global_transform*rig.get_bone_global_pose(body.limbs[1]+3)
+	var grip:Vector3=wrist*Vector3(0.,-.068,0.)-wrist.basis.x.normalized()*support_height
 	var home=get_parent_node_3d().to_global(rest) if get_parent_node_3d()!=null else rest
 	var distance=grip.distance_to(home)
 	var beat:float=body.trade_beat
@@ -56,5 +62,11 @@ func present(body:Node3D,working:bool):
 	if beat>4.33 or beat<1.18:held=false
 	var weight=smoothstep(1.32,1.87,beat)*(1.-smoothstep(3.84,4.33,beat)) if held else 0.
 	global_position=home.lerp(grip,weight)
-	rotation.z=sin(beat*3.4)*.17*weight
+	rotation.z=sin(beat*3.4)*.066*weight
+	if kind==2:
+		var across=wrist.basis.z
+		rotation.y=atan2(-across.z,across.x)*weight
+	if held:
+		var blend=smoothstep(1.29,1.76,beat)*(1.-smoothstep(3.92,4.32,beat))
+		if blend>.001:Grip.curl(rig,global_transform.affine_inverse()*wrist,kind,blend)
 	highest=maxf(highest,global_position.y-home.y)

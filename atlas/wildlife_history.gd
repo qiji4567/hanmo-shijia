@@ -21,6 +21,10 @@ func record(species: String, index: int, words: String) -> void:
 func deer_change(i: int, deer: Dictionary, previous: String) -> void:
 	var site := "门外草地" if deer.home.x>0. else "林缘"
 	match deer.activity:
+		"小跑跟群":
+			record("鹿",i,"失去母鹿后，它竖着耳朵，小跑着追上前面的一只成年鹿。")
+		"随群觅食":
+			record("鹿",i,"它跟到成年鹿身旁，慢下来，在近处低头吃草。")
 		"小跑寻母":
 			record("鹿",i,"它从草丛中抬起头，小跑着去找母鹿。")
 		"贴近母鹿":
@@ -41,12 +45,16 @@ func deer_change(i: int, deer: Dictionary, previous: String) -> void:
 
 func wolf_change(i: int, wolf: Dictionary, previous: String, prey: int) -> void:
 	match wolf.activity:
+		"守在窝前":
+			record("狼",i,"有人走近狼窝。它起身挡在窝前，竖耳朝脚步声传来的方向看。")
+		"循迹搜寻":
+			if prey >= 0: record("狼",i,"%s隐进树后。它放慢脚步，朝鹿最后露面的方向搜去。" % deer_name(prey))
 		"从侧面包抄":
 			if prey >= 0: record("狼",i,"同伴在后面紧追。它向侧面跑开，绕去拦%s。" % deer_name(prey))
 		"追赶鹿群":
 			if prey >= 0: record("狼",i,"它从林缘加快步子，追的是%s。" % deer_name(prey))
 		"低头分食鹿肉":
-			if prey >= 0: record("狼",i,"它绕到%s的%s侧，脚步停了，口鼻低到倒下的鹿身旁。" % [deer_name(prey), "南" if i==0 else "北"])
+			if prey >= 0: record("狼",i,"它在%s的%s一侧停住脚步，低头分食。" % [deer_name(prey), "前胸" if i==0 else "后腹"])
 		"饱食歇息":
 			record("狼",i,"吃过鹿肉，它回到窝口，前腿一曲，伏了下来。")
 		"沿林缘巡行":

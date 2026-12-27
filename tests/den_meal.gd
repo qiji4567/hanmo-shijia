@@ -19,21 +19,31 @@ func run():
 		assert(not w.pups.is_empty())
 		var before:=w.pack_fullness
 		var ate:={}
+		var delivered:=false
+		var reducing:=false
 		for i in 240:
 			w.animate(i/24.,1./24.)
+			if w.morsel!=null and w.morsel.visible:
+				if w.morsel.position.is_equal_approx(w.DEN_TABLE):delivered=true
+				if w.morsel.scale.x<.6:reducing=true
 			for k in w.pups.size():
 				if w.pups[k].activity=="低头接食":ate[k]=true
 			if i==96:print(town," ",w.wolves[0].activity," ",w.wolves[0].body.transform*w.wolves[0].rig.muzzle_point()-w.DEN_TABLE," ",w.den_ready," ",w.pups[0].activity)
 		print(town," pups ",w.pups.size()," ate ",ate.size()," fullness ",before," to ",w.pack_fullness)
 		if town=="洛阳":
-			assert(ate.is_empty() and w.provided_day==-1)
+			assert(ate.is_empty() and w.provided_day==-1 and w.morsel==null)
 			w.free()
 			continue
+		assert(delivered and reducing and not w.morsel.visible)
 		assert(ate.size()==w.pups.size() and w.provided_day==60)
 		assert(is_equal_approx(w.pack_fullness,before-.034*w.pups.size()))
 		var after:=w.pack_fullness
 		var saved:=j.snapshot().duplicate(true)
 		assert(Journal.new().restore(saved,1450))
+		assert(not Journal.valid_histories(j.animal_histories,1450,{town:{"animals":[]}}))
+		var prior_version:=saved.duplicate(true)
+		prior_version.animal_histories[town].pack.erase("provided_day")
+		assert(Journal.new().restore(prior_version,1450))
 		w.free()
 		w=setup(j,town)
 		for i in 100:w.animate(i/24.,1./24.)

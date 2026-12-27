@@ -9,6 +9,25 @@ var journeys := {}
 var indoors := {}
 var last_time := -1.0
 var walk_on_refresh := false
+const ROW_SECONDS:=50.
+const TURN_SECONDS:=1.56
+
+# Keep the same nine metres, household lane and 100-second round trip.
+# Reserve the end of each leg for a planted turn, easing to a stop first.
+static func row_motion(t:float,slot:int)->Vector3:
+	var at=fposmod(t+slot*1.5/.18,ROW_SECONDS*2.)
+	var outward=at<ROW_SECONDS
+	var u=fposmod(at,ROW_SECONDS)
+	var travel=ROW_SECONDS-TURN_SECONDS
+	var ramp=.43
+	var elapsed=clampf(u,0.,travel)
+	var lead=maxf(0.,ramp-elapsed)
+	var tail=maxf(0.,elapsed-travel+ramp)
+	var distance=9.*(elapsed-ramp*.5+(lead*lead-tail*tail)/(2.*ramp))/(travel-ramp)
+	var turn=clampf((u-travel)/TURN_SECONDS,0.,1.)
+	var yaw=lerpf(PI,0.,smoothstep(.08,.92,turn))
+	return Vector3(distance if outward else 9.-distance,yaw if outward else PI-yaw,-turn if outward else turn)
+
 
 static func on_porch(person: Dictionary, world_hour: int) -> bool:
 	var hour := posmod(world_hour,24)
@@ -46,6 +65,8 @@ func present(folk, t: float) -> void:
 		if porch: slot = home_slot
 		var facing := door.basis.get_euler().y + PI + (.18 if slot%2 else -.18)
 		var walking := false
+		var in_row:=false
+		var turning:=0.
 		var pose_action := action
 		var point := door.origin
 		if inside:
@@ -53,14 +74,20 @@ func present(folk, t: float) -> void:
 		elif porch:
 			# Leave the steps clear for people crossing into the shared public room.
 			var side := 1. if slot % 2 == 0 else -1.
-			point = door * Vector3(side*(1.15+.78*floori(slot/2.)),0.,.26)
+			# The same frontage also serves customers in lanes at -.84, 0
+			# and +.84. Place families outside those lanes, facing inwards.
+			point = door * Vector3(side*(1.78+.94*floori(slot/2.)),0.,1.03+.19*(slot%2))
 			facing -= side*.75
 			if action == "work" and p.job == "织工": pose_action = "weave"
 			elif action in ["rest","eat","drink","chat"]: pose_action = "porch_"+action
 		elif site == "field":
 			var plot: Vector2 = preload("res://atlas/disaster_scenery.gd").MILLET_PLOT
 			var row := posmod(int(p.get("field_bed",slot)),8)
-			point = Vector3(plot.x-8.+row*2.3,0,plot.y-5.+(9.-absf(fposmod(t*.18+slot*1.5,18.)-9.)))
+			var pace=row_motion(t,slot)
+			point = Vector3(plot.x-8.+row*2.3,0,plot.y-5.+pace.x)
+			facing=pace.y
+			turning=pace.z
+			in_row=true
 			pose_action = str(p.get("field_job","")) if action == "work" else action
 			if pose_action.is_empty(): pose_action = "inspect_field"
 		else:
@@ -92,7 +119,7 @@ func present(folk, t: float) -> void:
 				blocked = path.is_empty()
 				if actor == null:
 					actor = _actor(folk,p)
-					actor.position = Vector3(start.x,folk.land.height_at(start.x,start.z),start.z)
+					actor.position = Vector3(start.x,folk.village_height(start.x,start.z),start.z)
 			journeys[id] = {"key":key, "path":path, "step":0, "point":point, "blocked":blocked, "exit":exit_door, "door":door * Vector3(.42,0,.1)}
 		var trip: Dictionary = journeys[id]
 		var was_present := actor != null
@@ -142,11 +169,31 @@ func present(folk, t: float) -> void:
 		actor.visible = camera == null or camera.position.distance_squared_to(actor.position) < 220.*220.
 		actor.pick_area.collision_layer = 8 if actor.visible and not private_room and site != "latrine" else 0
 		if actor.visible:
+			actor.in_row=in_row and not walking and not crossing and not trip.blocked
+			actor.row_pivot=turning if actor.in_row else 0.
 			actor.pose(t,pose_action,walking)
 			if actor.near_body!=null:
 				var breeze:Vector2=folk.street_evening.field_weather.get("wind",Vector2.ZERO)
 				actor.near_body.fabric.wind=Vector3(breeze.x,0.,breeze.y).limit_length(6.)
-			actor.update_detail(t,walking,camera!=null and actor.position.distance_squared_to(camera.position)<961.,pose_action,p.job)
+			actor.update_detail(t,walking,preload("res://luoyang/actor_view.gd").detailed(camera,actor.global_position,actor.high_detail),pose_action,p.job,folk.visitor_eye)
+	# Resolve sight lines after every resident is placed so order in the
+	# register does not determine who sees an active neighbour.
+	var spindles=[]
+	for resident in folk.residents.values():
+		if resident.visible and resident.spindle!=null and resident.spindle.is_visible_in_tree():
+			spindles.append(resident.spindle.to_global(resident.spindle.tip))
+	for resident in folk.residents.values():
+		if not resident.high_detail or not resident.visible:continue
+		var body=resident.near_body
+		body.neighbour=Vector3.INF
+		if body.activity!="" or body.motion>.04:continue
+		var eye=body.to_global(Vector3(0.,1.57-.647*body.kneel,0.))
+		var closest=2.6*2.6
+		for source in spindles:
+			var distance=eye.distance_squared_to(source)
+			if distance<closest and body.global_basis.z.dot(source-eye)>.39:
+				closest=distance
+				body.neighbour=source
 	for id in journeys.keys():
 		if not state.people.get(id,{}).get("alive",false):
 			_retire(folk,id)

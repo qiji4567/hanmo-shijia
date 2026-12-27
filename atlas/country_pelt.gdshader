@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled;
 uniform bool spots = false;
+uniform vec3 regional_tint = vec3(1.);
 varying vec3 coat_point;
 
 float seed2(vec2 p) {
@@ -37,6 +38,7 @@ void fragment() {
 		float band = smoothstep(.79,.93,p.y)*(1.-smoothstep(1.07,1.16,p.y))*(1.-smoothstep(.12,.38,p.x));
 		srgb = mix(srgb,vec3(.83,.75,.60),patch*band*(.45+.46*seed2(cell+7.)));
 	}
+	srgb *= regional_tint;
 	ALBEDO = OUTPUT_IS_SRGB ? srgb : pow(max(srgb,vec3(0.)),vec3(2.2));
 	ROUGHNESS = .90+.065*tufts;
 	SPECULAR = .18;

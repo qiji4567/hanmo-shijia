@@ -21,7 +21,7 @@ vec2 bough_sway(mat4 model, vec3 rest, vec2 pendant, float blade, float time, fl
 	vec2 flow = plant_flow(model,time,h*.51);
 	float bend = .020*h*h;
 	float flick = sin(time*4.28 + dot(rest.xz,vec2(6.3,8.1)) + model[3].z);
-	float swing = sin(time*2.39 + pendant.y + model[3].x);
+	float swing = sin(time*2.39 + pendant.y + model[3].x - 1.23*pendant.x);
 	bend += pendant.x*(.076 + .042*swing);
 	bend += blade*(.016 + .023*flick);
 	return flow*bend*(1.-.54*snow_load);

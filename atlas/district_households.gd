@@ -1,4 +1,5 @@
 extends Node3D
+const Porter=preload("res://atlas/porter_rest.gd")
 const Pickup=preload("res://atlas/field_pickup.gd")
 const MealBowl=preload("res://atlas/meal_bowl.gd")
 
@@ -23,6 +24,9 @@ var land
 var duty_lantern:MeshInstance3D
 const Sample=preload("res://atlas/stall_sample.gd")
 var sample:Sample
+var visitor_eye:=Vector3.INF
+var vendor_line:=""
+var vendor_speaking:=INF
 var porch_paths = preload("res://atlas/porch_paths.gd").new()
 var street_evening = preload("res://atlas/street_evening.gd").new()
 
@@ -260,31 +264,9 @@ func build(place_name:String,ground,rank:int=-1,world=null, doors:Dictionary={},
 			routine.assigned_plot = worker.plot
 		if gets_seat and not porches.is_empty():
 			var routine: Dictionary = street_evening.routines.back()
-			var stool := Node3D.new()
-			add_child(stool)
-			stool.transform = routine.home
-			stool.position = routine.seat
-			stool.position.y = land.height_at(stool.position.x,stool.position.z)
-			piece(stool,box,"reed",Vector3(0,.34,0),Vector3(.53,.085,.35))
-			for side in [-1.,1.]:
-				piece(stool,box,"sash",Vector3(side*.17,.16,0),Vector3(.087,.32,.28))
-			if role!="农人":
-				# Fix the stand to the porch, independent of later turns towards neighbours.
-				var stand=Node3D.new()
-				add_child(stand)
-				stand.transform=stool.transform
-				if dependent.is_empty():stand.rotate_y(.45 if i%2 else -.45)
-				stand.position+=stand.basis.z*.531
-				stand.scale=Vector3(1.,actor.scale.y,1.)
-				piece(stand,box,"sash",Vector3(0,.626,0),Vector3(.432,.036,.302))
-				piece(stand,box,"reed",Vector3(0,.65,0),Vector3(.407,.012,.279))
-				for side in [-1.,1.]:
-					piece(stand,box,"sash",Vector3(.168*side,.304,0),Vector3(.036,.608,.236))
-					piece(stand,box,"reed",Vector3(.168*side,.025,0),Vector3(.056,.05,.28))
-				piece(stand,box,"reed",Vector3(0,.17,.06),Vector3(.312,.045,.032))
-				routine.stand=stand
-				routine.dish_spot=stand.position+Vector3.UP*(.656*actor.scale.y+.039)
-				stand.hide()
+			var spread := .18 if shoulder_load!=null else .45
+			var angle := (spread if i%2 else -spread) if dependent.is_empty() else 0.
+			preload("res://atlas/porch_joinery.gd").set_place(self,routine,land,angle,actor.scale.y,role!="农人")
 	animate(0.)
 	# The first real frame samples the clock of the district being entered.
 	street_evening.last_time = -1.
@@ -316,11 +298,22 @@ func work_route(i:int,rank:int)->Array:
 		return ["行商",Vector3(-27.,0,4.1+lane*.52),Vector3(21.,0,4.1+lane*.52)]
 	return ["乡人",Vector3(lane,0,-15.),Vector3(lane,0,27.)]
 
+func height_at(x:float,z:float)->float:
+	if land.has_method("street_height_at") and not land.street_surfaces.is_empty():
+		return land.street_height_at(x,z)
+	return land.height_at(x,z)
+
+# Fields and paving are both laid over the original terrain. A path
+# crossing a bank must rest on the higher one, without adding them twice.
+func walking_surface(x:float,z:float,lift:float)->float:
+	var street=height_at(x,z)
+	return maxf(street,land.height_at(x,z)+lift) if lift>0. else street
+
 func village_height(x:float,z:float)->float:
-	return land.height_at(x,z)+Fields.bank_lift(Vector2(x,z))
+	return walking_surface(x,z,Fields.bank_lift(Vector2(x,z)))
 
 func field_height(x:float,z:float)->float:
-	return land.height_at(x,z)+preload("res://atlas/district_farmsteads.gd").lift(Vector2(x,z),street_evening.plot_count)
+	return walking_surface(x,z,preload("res://atlas/district_farmsteads.gd").lift(Vector2(x,z),street_evening.plot_count))
 
 func animate(t:float,hour:float=10.)->void:
 	if village_world != null:
@@ -328,23 +321,24 @@ func animate(t:float,hour:float=10.)->void:
 		return
 	var camera:=get_viewport().get_camera_3d() if is_inside_tree() else null
 	var wind:Vector2=street_evening.field_weather.get("wind",Vector2.ZERO)
-	street_evening.present(t,hour,on_shift,land,camera,duty_lantern)
+	street_evening.present(t,hour,on_shift,self,camera,duty_lantern)
 	if camera==null:return
-	preload("res://atlas/street_greetings.gd").give_way(street_evening.routines,land)
+	preload("res://atlas/street_greetings.gd").give_way(street_evening.routines,self)
 	preload("res://atlas/street_greetings.gd").update(street_evening.routines,t,camera.position)
+	preload("res://atlas/pedestrian_space.gd").pass_walker(street_evening.routines,to_local(visitor_eye) if visitor_eye.is_finite() else Vector3.INF,t,self)
 	for r in street_evening.routines:
 		var actor=r.row[0]
 		if r.row[5]=="摊主" and sample!=null and not actor.visible:
 			sample.present(null,false)
 		if not r.has("visual"):continue
 		var visual=r.visual
-		var close=actor.visible and actor.position.distance_squared_to(camera.position)<31.*31.
+		var close=actor.visible and preload("res://luoyang/actor_view.gd").detailed(camera,actor.global_position,visual.get("active",false))
 		if close and not visual.has("model"):
 			var model=Detail.new()
 			actor.add_child(model)
 			model.rotation.y=PI
 			model.build(visual.style,visual.variant,false)
-			model.ground_height=land.height_at
+			model.ground_height=height_at
 			if actor.has_meta("family_age"):model.age_face(actor.get_meta("family_age"))
 			visual.model=model
 		if not close and r.row[5]=="摊主" and sample!=null:
@@ -356,7 +350,11 @@ func animate(t:float,hour:float=10.)->void:
 			if not close and r.meal!=null:
 				MealBowl.restore(r.meal)
 				r.meal.global_basis=Basis.IDENTITY
-			if not close and r.load_prop!=null: r.load_prop.transform=Transform3D.IDENTITY
+			if not close and r.load_prop!=null:
+				Porter.coarse(r)
+				if r.has("baskets"):
+					for child in r.load_prop.get_children():child.visible=child!=r.baskets
+					r.baskets.time=-INF
 			if not close and r.row[5]=="书吏":
 				actor.get_meta("tablet").show()
 			if actor.has_meta("field_tool"):
@@ -381,7 +379,10 @@ func animate(t:float,hour:float=10.)->void:
 					"脚夫":activity="carry"
 					"摊主":
 						activity="show_goods"
-						model.trade_rest=model.to_local(to_global(sample.rest-Vector3.UP*.039))
+						model.trade_rest=model.to_local(to_global(sample.rest-Vector3.UP*sample.support_height))
+						model.customer.target=visitor_eye
+						model.customer.line=vendor_line
+						model.customer.spoken=vendor_speaking
 					"书吏":activity="read"
 					"更夫":activity="light"
 					"农人":
@@ -393,12 +394,14 @@ func animate(t:float,hour:float=10.)->void:
 							model.attention=r.angle
 							model.encounter=r.beat
 					"长者":activity="weave"
+			if r.load_prop!=null and r.load_prop.visible and (r.stage!="porch" or r.has("last_heading")):activity="carry"
 			if role=="农人":
 				var implements=actor.get_meta("field_tool")
 				if Pickup.prepare(r,model,implements,self):activity="lift_sickle" if implements.get_node("Sickle").visible else "lift_hoe"
 				elif r.walking and implements.visible:activity="carry_hoe" if implements.get_node("Hoe").visible else "carry_sickle"
 				model.ground_height=field_height
 				model.uneven_ground=preload("res://atlas/district_farmsteads.gd").near_bank(Vector2(actor.position.x,actor.position.z),street_evening.plot_count)
+			model.take_time=r.get("taking",-1.)
 			model.serve_time=r.porch_time if r.eating and (r.has("finish_time") or (r.stage=="porch" and r.has("stand"))) else 0.
 			if model.serve_time>0.:model.dish_spot=model.to_local(to_global(r.dish_spot))
 			model.activity=activity
@@ -408,6 +411,13 @@ func animate(t:float,hour:float=10.)->void:
 			if r.sitting:visual.on_ground=r.stage=="meal" or r.has("finish_time")
 			var ground_seat=visual.get("on_ground",false)
 			model.kneel=smoothstep(0.,1.,r.bend) if ground_seat else 0.
+			model.stool=r.has("stool") and not ground_seat and (r.stage=="porch" or r.bend>0.)
+			if model.stool:
+				model.position.y=.23*r.bend/actor.scale.y
+				model.seat_height=model.to_local(r.stool.to_global(Vector3.UP*.387)).y
+				model.seat_back=.14/actor.scale.y
+			preload("res://atlas/porch_chat.gd").prepare(model,r,street_evening.routines,t,global_transform)
+			if r.load_prop!=null:Porter.configure(r,model,global_transform)
 			model.follow(t,actor.position,0. if ground_seat else r.bend,reach,r.walking or activity in ["farm","hoe","reap"])
 			adjust_props(r,model,t)
 			if role=="摊主":sample.present(model,activity=="show_goods")
@@ -416,19 +426,35 @@ func animate(t:float,hour:float=10.)->void:
 func adjust_props(r:Dictionary,model:Node3D,t:float):
 	var actor=r.row[0]
 	if r.load_prop!=null:
-		var load_root=r.load_prop
-		var shoulder=model.rig.get_bone_global_pose(model.limbs[1]+1).origin
-		var offset=model.transform*(shoulder+Vector3(0,.061,0))
-		var lag=.046*sin(model.phase-.49)*model.motion+.012*sin(t*1.84)
-		load_root.rotation=Vector3(lag,model.facing_lag,0.)
-		load_root.position=offset-load_root.basis*Vector3(-.16,1.38,0.)
+		if Porter.parked(r):
+			r.load_prop.transform=actor.transform.affine_inverse()*Porter.pole_transform(r.rack)
+			if model.activity!="carry":model.free_cuffs()
+			else:model.carry_pole(r.load_prop)
+		elif r.load_prop.visible:model.carry_pole(r.load_prop)
+		else:model.free_cuffs()
+		if r.load_prop.visible:
+			if not r.has("baskets"):
+				r.baskets=preload("res://atlas/porter_baskets.gd").new()
+				r.load_prop.add_child(r.baskets)
+				r.baskets.hide()
+			if not r.baskets.visible:
+				for child in r.load_prop.get_children():child.visible=child==r.baskets
+			r.baskets.update(t,model.unload_time if r.has("last_heading") else (Porter.END if r.has("rack") else -1.))
 	if r.meal!=null and r.meal.visible:
-		if r.has("finish_time") or (r.has("stand") and r.stage=="porch"):
+		if r.has("stand"):
+			# Both wrists settle before the weight moves from the stand.
+			var release=1.-smoothstep(1.37,1.56,model.take_time)
+			release=maxf(release,smoothstep(10.17,10.33,r.porch_time))
+			MealBowl.hold(r.meal,model,release,r.stage=="porch" and r.porch_time>9.)
+		elif r.has("finish_time"):
 			var release=smoothstep(10.17,10.33,r.porch_time)
 			MealBowl.hold(r.meal,model,release,r.porch_time>9.)
 		elif r.eating:MealBowl.hold(r.meal,model)
 	if actor.has_meta("field_tool"):
-		Pickup.present(r,model,actor.get_meta("field_tool"),t)
+		var tool=actor.get_meta("field_tool")
+		Pickup.present(r,model,tool,t)
+		if tool.visible:model.sleeve_haft(tool,tool.get_node("Sickle").visible)
+		else:model.free_cuffs()
 	if r.row[5]=="书吏":
 		var tablet=actor.get_meta("tablet")
 		tablet.hide()

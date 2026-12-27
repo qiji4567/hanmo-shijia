@@ -159,8 +159,13 @@ func check_newborn() -> void:
 	var animal: Dictionary = w.animals[calf.id]
 	# Stage a close encounter with a known newborn, then use the actual predator tick.
 	w.quarry = animal
-	w.wolves[0].body.position = animal.body.position-Vector3.RIGHT*.6
+	w.wolves[0].body.position = animal.body.position-Vector3.RIGHT*1.83
+	animal.body.rotation.y=0.
 	w.wolves[0].body.rotation.y = 0.
+	w.begin_pursuit()
+	for tick in 48:
+		w.animate_wolves(tick*.02,.02)
+		if not w.carcass.is_empty():break
 	w.animate(.05,.05)
 	assert(not calf.alive and w.carcass==animal)
 	var seen_dead: Dictionary = town.observed_animals(true).filter(func(r): return r.id==sighting.id)[0]

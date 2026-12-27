@@ -4,6 +4,8 @@ extends Node3D
 # street block, while the simple roof and plaster shell remain visible from orbit.
 const CELL:=170.
 const BASE:=Vector2(12.,8.)
+const Entry=preload("res://atlas/ward_entry.gd")
+var fronts
 var _batches:Dictionary={}
 var _obstacles:Dictionary={}
 var _reserved:Dictionary={}
@@ -64,16 +66,28 @@ func build(layout:Dictionary,land,seed_value:int,rank:int=3,belt:int=0)->void:
 	mat.shader=preload("res://atlas/ward_house.gdshader")
 	mat.set_shader_parameter("earth_plaster",preload("res://atlas/surfaces/rammed_earth.jpg"))
 	mat.set_shader_parameter("timber_grain",preload("res://atlas/surfaces/brown_planks_03.jpg"))
+	mat.set_shader_parameter("masonry",preload("res://luoyang/castle_brick_01_Diffuse.jpg"))
+	mat.set_shader_parameter("patches",preload("res://luoyang/clay_plaster_Diffuse.jpg"))
+	mat.set_shader_parameter("fired",preload("res://luoyang/grey_roof_tiles_Diffuse.jpg"))
+	mat.set_shader_parameter("straw",preload("res://luoyang/thatch_roof_angled_Diffuse.jpg"))
 	if land!=null: land.exposed_surfaces.append(mat)
 	var shells:Array[ArrayMesh]=[]
 	var trim_meshes:Array[ArrayMesh]=[]
+	var fine:Array[ArrayMesh]=[]
 	for variety in 5:
+		var entry=Entry.new()
+		entry.configure(variety,_rank,_belt)
 		shells.append(_model(variety,false))
-		trim_meshes.append(_model(variety,true))
+		trim_meshes.append(_model(variety,true,entry))
+		fine.append(entry.fine())
 	for key:Vector3i in _batches:
 		var poses:Array=_batches[key]
 		_instances(shells[key.z],poses,mat,false)
 		_instances(trim_meshes[key.z],poses,mat,true)
+	fronts=preload("res://atlas/ward_fronts.gd").new()
+	fronts.name="WardFronts"
+	add_child(fronts)
+	fronts.build(_batches,CELL,fine,mat)
 	_build_gardens()
 	for cell:Vector2i in _obstacles:
 		var shape:=ConcavePolygonShape3D.new()
@@ -192,9 +206,8 @@ func _instances(mesh:Mesh,poses:Array,material:Material,trim:bool)->void:
 			bounds=bounds.merge(piece)
 	if primed: stand.custom_aabb=bounds.grow(1.5)
 	if trim:
-		stand.visibility_range_end=220.
+		stand.visibility_range_end=192.
 		stand.visibility_range_end_margin=18.
-		stand.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(stand)
 
 func _face(a:Vector3,b:Vector3,c:Vector3,outward:Vector3,color:Color)->void:
@@ -225,7 +238,7 @@ func _box(at:Vector3,size:Vector3,color:Color)->void:
 	_quad(d,a,a+up,d+up,Vector3.LEFT,color)
 	_quad(a+up,b+up,c+up,d+up,Vector3.UP,color)
 
-func _model(variety:int,trim:bool)->ArrayMesh:
+func _model(variety:int,trim:bool,entry=null)->ArrayMesh:
 	_builder=SurfaceTool.new()
 	_builder.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var walls:Color=[Color("#a08967"),Color("#b3a286"),Color("#9f8d74"),Color("#ab9778"),Color("#96856c")][variety]
@@ -241,6 +254,7 @@ func _model(variety:int,trim:bool)->ArrayMesh:
 	roof.a=.78 if thatch else .16
 	var timber:=Color("#56473b")
 	var sill:=Color("#786f61")
+	sill.a=.344
 	var ridge_length:float=[4.6,5.45,6.5,3.9,5.85][variety]
 	var ridge_height:float=[5.05,5.62,4.78,5.28,4.92][variety] if thatch else [4.86,5.68,4.58,5.12,4.72][variety]
 	if not trim:
@@ -284,6 +298,7 @@ func _model(variety:int,trim:bool)->ArrayMesh:
 		_box(Vector3(-4.55,0.92,5.75),Vector3(5.3,1.84,.38),yard)
 		_box(Vector3(4.55,0.92,5.75),Vector3(5.3,1.84,.38),yard)
 	else:
+		if entry:entry.street(_builder)
 		var door:float=[0.,-1.2,1.03,.62,-.74][variety]
 		var front:=4.04 if _belt!=2 else 4.33
 		_box(Vector3(door,1.04,front),Vector3(1.51,2.08,.12),timber.darkened(.24))
@@ -294,14 +309,14 @@ func _model(variety:int,trim:bool)->ArrayMesh:
 			_box(Vector3(door+(index-2.5)*.231,1.10,front+.087),Vector3(.214,1.88,.044),plank_tone)
 		for side in [-1.,1.]:
 			_box(Vector3(door+side*.78,1.12,front+.105),Vector3(.13,2.10,.20),timber)
-			_box(Vector3(door+side*.14,1.19,front+.134),Vector3(.079,.13,.045),Color("#846e49"))
+			_box(Vector3(door+side*.14,1.19,front+.134),Vector3(.079,.13,.045),Entry.BRONZE)
 		_box(Vector3(0,3.02,front-.03),Vector3(12.16,.18,.18),timber)
 		for col in 11:
 			_box(Vector3((col-5)*1.10,2.94,front+.22),Vector3(.12,.17,.48),timber)
 		for side:float in [-1.,1.]:
 			var x:=side*3.64
 			_box(Vector3(x,1.73,front+.02),Vector3(1.65,.96,.13),timber)
-			_box(Vector3(x,1.73,front+.10),Vector3(1.43,.77,.025),Color("#bda985"))
+			_box(Vector3(x,1.73,front+.10),Vector3(1.43,.77,.025),Color(.721,.582,.405,.672))
 			for offset:float in [-.42,0.,.42]:
 				_box(Vector3(x+offset,1.73,front+.13),Vector3(.05,.78,.05),timber)
 			_box(Vector3(x,1.73,front+.13),Vector3(1.45,.055,.05),timber)
@@ -325,4 +340,5 @@ func _model(variety:int,trim:bool)->ArrayMesh:
 				_box(Vector3(x,1.42,front+.92),Vector3(.15,2.72,.15),timber)
 			_box(Vector3(0,2.78,front+.92),Vector3(10.1,.14,.15),timber)
 			_box(Vector3(0,.10,front+1.05),Vector3(10.4,.16,.72),sill)
+	_builder.index()
 	return _builder.commit()

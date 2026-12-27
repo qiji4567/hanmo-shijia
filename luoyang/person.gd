@@ -24,6 +24,14 @@ func wardrobe(variant:int):
 		palettes[code]=colors
 	return palettes[code]
 
+var pendants
+var hair_tail
+var neighbour:=Vector3.INF
+var partner:=Vector3.INF
+var chat_phase:=-1.
+var speaking_turn:=false
+var seat_turn:=0.
+var explain:=0.
 var face:MeshInstance3D
 var face_layers: Array[ShaderMaterial]=[]
 var skin_layer:ShaderMaterial
@@ -31,6 +39,8 @@ var face_age:=-1
 var expression:=Vector4.ZERO
 var eye_target:=Vector2.ZERO
 var brow:=0.
+var smile:=0.
+var cheek:=0.
 
 func age_face(years:int):
 	if years==face_age:return
@@ -42,6 +52,9 @@ func age_face(years:int):
 			layer.set_shader_parameter("maturity",maturity)
 
 func fit_face():
+	if dress in [1,4]:
+		pendants=preload("res://luoyang/pendants.gd").new()
+		pendants.fit(face)
 	for i in face.mesh.get_surface_count():
 		var layer=face.get_surface_override_material(i)
 		var mode=layer.get_shader_parameter("mode")
@@ -55,23 +68,29 @@ func fit_face():
 		face.set_surface_override_material(i,unique)
 		if mode in [1,2,8]:face_layers.append(unique)
 		if mode==1:skin_layer=unique
+		if mode==9 and dress in [1,4]:hair_tail=preload("res://luoyang/hair_tail.gd").new(unique)
 	age_face(59 if dress==2 else 26)
 
 func animate_face(t:float):
 	var eyes=get_viewport().get_camera_3d() if is_inside_tree() else null
-	if eyes!=null and eyes.global_position.distance_squared_to(global_position)>10.*10.:return
+	if eyes!=null and preload("res://luoyang/actor_view.gd").distance2(eyes,global_position,true)>10.*10.:return
 	var source=rig.get_bone_global_pose(rig.HEAD)
+	if pendants!=null and is_inside_tree():pendants.step(t,global_transform*source*face.transform,fabric.wind)
 	var chest=rig.get_bone_global_pose(rig.CHEST)
+	if hair_tail!=null and is_inside_tree():
+		hair_tail.update(t,global_transform*source*face.transform,global_transform*chest,fabric.wind)
 	var bind=rig.rest_points[rig.HEAD]-rig.rest_points[rig.CHEST]
 	var collar=source.affine_inverse()*chest*Transform3D(Basis.IDENTITY,bind)
 	skin_layer.set_shader_parameter("collar",collar)
 	skin_layer.set_shader_parameter("jaw",jaw)
+	for layer in face_layers:layer.set_shader_parameter("warmth",Vector2(smile,cheek))
 	# Seed blinks by identity, independent of travel across the map.
 	var beat=fposmod(t+identifier*1.387,8.29)
-	var since=minf(absf(beat-2.13),absf(beat-5.48))
-	var blink=1.-smoothstep(.019,.104,since)
-	var dart=floorf((t+identifier)*1.33)
-	var glance=.00082*sin(dart*16.32)
+	var since=beat-(2.13 if beat<3.8 else 5.48)
+	var blink=1.-smoothstep(.014,.074 if since<0. else .142,absf(since))
+	var fix=(t+identifier)*1.33
+	var dart=floorf(fix)
+	var glance=.00066*lerpf(sin((dart-1.)*16.32),sin(dart*16.32),smoothstep(0.,.085,fix-dart))
 	expression=Vector4(clampf(eye_target.x+glance,-.004,.004),eye_target.y,blink,brow)
 	for layer in face_layers:layer.set_shader_parameter("expression",expression)
 
@@ -84,18 +103,47 @@ var market:=false
 var dress:=0
 var last_ground:=Vector3.INF
 
+static var requested:Dictionary={}
+
+# Start texture IO while the national map builds. Only the first close-up
+# needs the results. Keep material creation on the main thread.
+static func queue_textures():
+	if not meshes.is_empty() or not requested.is_empty():return
+	for info in TEXTURES.values():
+		if info[1]=="":continue
+		var path="res://luoyang/"+info[1]
+		if not requested.has(path) and ResourceLoader.load_threaded_request(path,"Texture2D")==OK:
+			requested[path]=true
+
+# Each successful threaded request must be paired with one get, including
+# a campaign closed before any character has been drawn.
+static func take_queued_textures() -> Dictionary:
+	var textures={}
+	for path in requested:
+		var tex=ResourceLoader.load_threaded_get(path)
+		if tex!=null:textures[path]=tex
+	requested.clear()
+	return textures
+
 static func prepare():
 	if not meshes.is_empty(): return
+	var textures:=take_queued_textures()
 	var library=PACK.instantiate()
 	for part in library.get_children(): meshes[part.name]=part.mesh
 	library.free()
+	for key in ["Head1","Head4"]:
+		meshes[key]=preload("res://luoyang/hair_coil.gd").rebuild(meshes[key],key=="Head4")
 	for lit in [true,false]:
 		surfaces[lit]={}
 		for key in TEXTURES:
 			var mat=ShaderMaterial.new()
 			mat.shader=FABRIC
 			mat.set_shader_parameter("mode",TEXTURES[key][0])
-			if TEXTURES[key][1]!="": mat.set_shader_parameter("tex",load("res://luoyang/"+TEXTURES[key][1]))
+			if TEXTURES[key][0]==8:mat.set_shader_parameter("lash_card",key=="eyelashes01")
+			if TEXTURES[key][1]!="":
+				var path="res://luoyang/"+TEXTURES[key][1]
+				if not textures.has(path):textures[path]=load(path)
+				mat.set_shader_parameter("tex",textures[path])
 			mat.set_shader_parameter("lanterns",lit)
 			surfaces[lit][key]=mat
 
@@ -107,12 +155,16 @@ func part(key:String,ancestor:Node3D,p:Vector3=Vector3.ZERO):
 		model.set_surface_override_material(i,surfaces[market][name_key])
 	model.position=p
 	ancestor.add_child(model)
-	model.visibility_range_end=46.
+	# Body, head and skirt must retire together, also under narrow lenses.
+	model.visibility_range_end=0. if not market else 46.
 	return model
 
 var rig:=preload("rig.gd").new()
 var clock:=-1.
 var motion:=0.
+var row_steps:=false
+const ROW_STEP=.18
+var haft_active:=false
 var sleeves:=[preload("sleeve.gd").new(),preload("sleeve.gd").new()]
 var fabric:=preload("cloth.gd").new()
 var head_mount:=BoneAttachment3D.new()
@@ -120,12 +172,25 @@ var energy:=0.
 var activity:=""
 var encounter:=0.
 var attention:=0.
+var customer=preload("res://luoyang/counter_gaze.gd").new()
+var watching:=0.
 var trade_beat:=0.
-var trade_rest:=Vector3.INF
+var trade_rest:=Vector3(.148,.913,.566)
 var page_angle:=.41
 var tray_tilt:=0.
+var tray_contact:=false
+var visitor_pause:=0.
 var blade_clearance:=0.
 var pick_time:=0.
+var lead_point=Vector3.ZERO
+var lead_axis=Vector3(-.42,.25,.8)
+const Shuttle=preload("res://luoyang/shuttle.gd")
+const LEAD_CENTER=Vector3(.026,-.084,0.)
+const POLE_CENTER=Vector3(-.034,-.091,0.)
+const Porter=preload("res://atlas/porter_rest.gd")
+const POLE_REST=Porter.REST
+var unload_time:=-1.
+var rack:=Transform3D.IDENTITY
 const SICKLE_CENTER=Vector3(.034,-.091,0.)
 var pick_axis:=Vector3.FORWARD
 var pick_target:=Vector3.ZERO
@@ -134,11 +199,17 @@ var last_carry:=-1.
 var carry_gap:=INF
 var sickle_axis:=Vector3(-.46,-.64,.60)
 var gather_grip:=0.
+var cutting:=false
 var tool_axis:=Vector3.FORWARD
 var action_time:=0.
 var last_action:=""
 var kneel:=0.
+var stool:=false
+var seated:=0.
+var seat_height:=.387
+var seat_back:=.14
 var serve_time:=0.
+var take_time:=-1.
 var dish_spot:=Vector3.ZERO
 var sip:=0.
 var jaw:=0.
@@ -157,9 +228,17 @@ var pivot:=0. # Signed progress through a scheduled about-turn.
 # continuous across shift changes so that arms ease out of their work pose.
 func gesture(dt:float):
 	if activity!=last_action:
+		free_cuffs()
+		release_tray()
+		visitor_pause=0.
+		customer.greeting=0.
+		customer.attention=0.
 		action_time=0.
 		last_action=activity
 	action_time+=dt
+	cutting=false
+	watching=0.
+	var watch_hand=0.
 	sip=0.
 	var mouth=0.
 	var u=fposmod(action_time+identifier*.51,5.8)
@@ -175,17 +254,51 @@ func gesture(dt:float):
 			var beat=fposmod(action_time,6.4)
 			var work=smoothstep(.28,1.05,beat)*(1.-smoothstep(3.32,4.29,beat))
 			var check=smoothstep(3.67,4.51,beat)*(1.-smoothstep(5.32,6.27,beat))
+			customer.update(self,dt)
+			# Acknowledge someone once on approach. The hands slow down
+			# before the glance and restart after the eyes return to work.
+			var visit=customer.greeting
+			var glance=smoothstep(.08,.53,visit)*(1.-smoothstep(1.49,2.34,visit))
+			visitor_pause=lerpf(visitor_pause,glance*customer.attention,1.-exp(-dt*9.))
+			watching=visitor_pause
+			work*=1.-.84*watching
+			check*=1.-.65*watching
 			var angle=beat*7.8+.28*sin(2.1*beat)
 			var swing=work*sin(angle)
 			var raise_tray=work*cos(angle-.44)
 			var center=Vector3(.063*swing,1.063+.039*raise_tray+.135*check,.411+.048*work*cos(angle)-.059*check)
-			var across=Vector3(.207,.016*work*cos(angle+.45),.012*swing)
+			var across=Vector3(.223,.016*work*cos(angle+.45),.012*swing)
 			targets[0]=center-across
 			targets[1]=center+across
 			wanted=Vector2.ONE
 			tray_tilt=-.063+.094*raise_tray-.18*check
 			lean_to=.105+.052*work*sin(angle-.9)+.082*check
 			look_at_work=Vector2(.38+.063*check+.02*raise_tray,.14*swing)
+			lean_to*=1.-.64*watching
+			var nod=.115*smoothstep(.75,1.03,visit)*(1.-smoothstep(1.03,1.35,visit))
+			look_at_work=look_at_work.lerp(Vector2(customer.direction.x-lean_to+nod,customer.direction.y*.88),watching)
+		"lead_cart":
+			var slack=smoothstep(.25,1.36,lead_point.y)
+			var pull=sin(action_time*2.5+identifier)
+			wanted.x=1.
+			targets[0]=Vector3(-.255-.021*pull,.898+.247*slack+.037*pull,.343+.022*sin(phase))
+			var towards=targets[0].direction_to(lead_point)
+			var direction=Vector3(towards.x,towards.y*.44,maxf(.32,towards.z)).normalized()
+			if hold.x<.05:
+				hold.x=1.
+				lead_axis=direction
+			else:lead_axis=lead_axis.slerp(direction,1.-exp(-dt*13.))
+			lean_to=.045+.078*(1.-slack)
+			var check=smoothstep(.22,.82,sin(action_time*1.26+identifier))
+			look_at_work=Vector2(.32-.46*slack,-.58)*(.24+.76*check)
+		"trail_pack":
+			var adjust=fposmod(action_time+identifier*.027,8.8)
+			var reach=smoothstep(.38,1.32,adjust)*(1.-smoothstep(3.28,4.08,adjust))
+			var tug=smoothstep(1.48,1.83,adjust)*(1.-smoothstep(1.9,2.52,adjust))
+			wanted.y=reach
+			targets[1]=Vector3(.059,1.272-.018*tug,.19)
+			lean_to=.058+.045*tug
+			look_at_work=Vector2(.164*tug+.018,.086*tug+.16*sin(action_time*.97))
 		"show_goods":
 			# First look at the counter, then raise the piece and turn it
 			# toward the passing customer before lowering it back.
@@ -196,7 +309,16 @@ func gesture(dt:float):
 			wanted=Vector2(.76*extend,extend)
 			lean_to=extend*(.486-.395*lift)
 			look_at_work=Vector2(.185*extend-.213*lift,.145*extend-.26*offer)
-			targets[1]=toward
+			customer.update(self,dt)
+			var handling=smoothstep(.57,1.08,u)*(1.-smoothstep(1.66,2.36,u))
+			handling+=smoothstep(3.27,3.96,u)*(1.-smoothstep(4.32,4.97,u))
+			watching=customer.attention*(1.-.92*handling)
+			watch_hand=handling
+			var nod=.143*customer.nod
+			var meet=Vector2(customer.direction.x-.69*lean_to+nod,customer.direction.y*.87)
+			look_at_work=look_at_work.lerp(meet,watching)
+			mouth=customer.mouth
+			targets[1]=toward+Vector3(.087*customer.direction.y*offer*watching,0.,0.)
 			targets[0]=Vector3(-.19+.167*lift,1.018+.161*lift,.494-.156*lift+.172*offer)
 		"sell","buy","talk":
 			lean_to=.19*reach_out-.13*present
@@ -225,6 +347,13 @@ func gesture(dt:float):
 			targets[1]=Vector3(.173,1.38+.018*sin(u),.31)
 			lean_to=.051
 			look_at_work=Vector2(.045,.065*sin(u))
+			if unload_time>=0.:
+				var brace=smoothstep(.96,1.88,unload_time)*(1.-smoothstep(2.85,3.48,unload_time))
+				lean_to+=.226*brace
+				look_at_work=look_at_work.lerp(Vector2(.49,.38),brace)
+				wanted.x=.61*brace
+				targets[0]=Vector3(-.365,.87,.217)
+				targets[1]=targets[1].lerp(Vector3(.46,.63,.34),smoothstep(1.27,Porter.TOUCH,unload_time))
 		"read":
 			var beat=fposmod(action_time,6.32)
 			var lift=smoothstep(.24,1.06,beat)*(1.-smoothstep(3.51,4.19,beat))
@@ -239,6 +368,16 @@ func gesture(dt:float):
 			page_angle=.66-.31*lift+.078*sin(2.7*beat)
 			look_at_work=Vector2(.031+.341*lift+.028*lift*sin(beat*7.),(-.161+.322*scan)*lift+.24*settle)
 			lean_to=.027+.082*lift
+		"thread":
+			# Offer the shuttle first, tension the line, inspect and release.
+			var pull=Shuttle.draw(action_time)
+			var check=Shuttle.draw(action_time-.39)
+			var roll=sin(action_time*TAU/4.35)
+			wanted=Vector2.ONE
+			lean_to=.095-.054*pull+.021*roll
+			look_at_work=Vector2(.33-.17*check,-.175+.38*Shuttle.draw(action_time+.2))
+			targets[0]=Vector3(-.128-.083*pull,1.111+.129*check-.029*roll,.402-.046*pull)
+			targets[1]=Vector3(.126+.162*pull,1.173+.116*pull+.025*roll,.407-.042*check)
 		"weave","pack":
 			wanted=Vector2.ONE
 			var wave=sin(action_time*3.5+identifier)
@@ -286,6 +425,7 @@ func gesture(dt:float):
 			var gather=smoothstep(.08,.73,beat)
 			var dip=smoothstep(.32,.99,beat)
 			var cut=smoothstep(1.02,1.53,beat)
+			cutting=beat>=1.02 and beat<=1.66
 			var lift=smoothstep(1.47,2.29,beat)
 			var reset=smoothstep(1.75,2.48,beat)
 			var low=dip*(1.-lift)
@@ -307,7 +447,8 @@ func gesture(dt:float):
 			targets[1]=Vector3(.08,.93+.49*lift,.21+.11*lift)
 		"eat","drink":
 			wanted=Vector2.ONE
-			var beat=fposmod(action_time*(1.+.058*sin(identifier)),5.3)
+			var meal_clock=maxf(0.,take_time-1.51) if take_time>=0. else action_time
+			var beat=fposmod(meal_clock*(1.+.058*sin(identifier)),5.3)
 			sip=smoothstep(1.04,2.04,beat)*(1.-smoothstep(2.83,3.79,beat))
 			sip*=1.-smoothstep(8.17,9.,serve_time)
 			lean_to=.093+.067*sip
@@ -322,9 +463,17 @@ func gesture(dt:float):
 			lean_to-=.081*pause
 			var set_down=smoothstep(8.78,9.95,serve_time)
 			var withdraw=smoothstep(10.36,11.,serve_time)
-			lean_to=lerpf(lean_to,.41,set_down)*(1.-withdraw*.84)
+			lean_to=lerpf(lean_to,.64 if stool else .41,set_down)*(1.-withdraw*.84)
+			if stool:
+				for side in 2:
+					targets[side]+=Vector3(0.,.112,-.061)*seated*(1.-sip)
 			look_at_work=look_at_work.lerp(Vector2(.24,.0),set_down)
 			wanted*=1.-smoothstep(10.61,11.,serve_time)
+			if take_time>=0.:
+				var reach=smoothstep(.51,1.08,take_time)*(1.-smoothstep(1.73,2.37,take_time))
+				wanted*=smoothstep(.18,.92,take_time)
+				lean_to=lerpf(lean_to,.71,reach)
+				look_at_work.x=lerpf(look_at_work.x,.24,reach)
 		"light":
 			wanted.y=.94
 			targets[1]=Vector3(.35,1.05,.41)
@@ -343,16 +492,76 @@ func gesture(dt:float):
 			wanted.x=reach_out
 			targets[0]=Vector3(-.365+.085*sin(6.*u),1.555,.32)
 			look_at_work.y=-.3*reach_out
+	if activity=="" and neighbour.is_finite() and motion<.04:
+		var delta=to_local(neighbour)-Vector3(0.,1.57-.647*kneel,0.)
+		var glance=fposmod(action_time,7.15)
+		var interest=smoothstep(.44,1.52,glance)*(1.-smoothstep(3.75,5.28,glance))
+		var dip=.071*sin(PI*smoothstep(2.11,2.83,glance))
+		look_at_work=interest*Vector2(clampf(-atan2(delta.y,delta.length()),-.24,.35)+dip,clampf(atan2(delta.x,delta.z),-.91,.91))
+		lean_to=.062*interest
+		wanted.y=.52*interest
+		targets[1]=Vector3(.062,1.027+.09*interest,.26)
+	var toward=0.
+	var emphasis=0.
+	if activity=="" and stool and seated>.94:
+		wanted=Vector2.ONE
+		targets[0]=Vector3(-.163,1.05,.158)
+		targets[1]=Vector3(.163,1.043,.167)
+		if partner.is_finite():
+			var delta=to_local(partner)-Vector3(0.,1.17,-seat_back)
+			var beat=chat_phase
+			var active=smoothstep(.13,.71,beat)*(1.-smoothstep(2.52,3.19,beat))
+			var answer=sin(PI*smoothstep(1.37,2.05,beat)) if not speaking_turn else 0.
+			var facing=clampf(atan2(delta.x,delta.z),-1.54,1.54)
+			var interest=.82+.17*active+.048*sin(identifier+clock*2.31)
+			var pitch=clampf(-atan2(delta.y,delta.length()),-.21,.23)
+			look_at_work=Vector2(pitch+answer*.137+.023*sin(beat*4.),facing*.63*interest)
+			toward=facing*.32*interest
+			lean_to=.031+.045*active+.061*answer
+			watching=.81
+			if speaking_turn:
+				var syllable=.58+.29*sin(beat*15.2+identifier)+.13*cos(beat*26.6)
+				mouth=syllable*active*(1.-.78*exp(-51.*pow(beat-1.6,2.)))
+				emphasis=active*(.68+.28*sin(beat*4.1+identifier))
+				var j=1 if delta.x>0. else 0
+				targets[j]+=Vector3(signf(delta.x)*.147,.212,.105)*emphasis
 	var weight=1.-exp(-dt*8.)
+	seat_turn=move_toward(seat_turn,lerpf(seat_turn,toward,1.-exp(-dt*4.1)),dt*.99)
+	explain=lerpf(explain,emphasis,weight)
 	jaw=lerpf(jaw,mouth,1.-exp(-dt*29.))
 	lean=lerpf(lean,lean_to,weight)
-	gaze=gaze.lerp(look_at_work,weight)
+	var attention_goal=gaze.lerp(look_at_work,weight)
+	if (partner.is_finite() or absf(seat_turn)>.01) and stool:
+		# The next speaker may be on the other side of the bench. The
+		# eyes move first; limit the head and then the slower trunk.
+		gaze=gaze.move_toward(attention_goal,dt*2.36)
+	else:
+		gaze=attention_goal
 	var focus=Vector2(look_at_work.y*.005,-look_at_work.x*.010)
-	if activity=="sift":focus.y+=.0033*smoothstep(3.67,4.51,fposmod(action_time,6.4))*(1.-smoothstep(5.32,6.27,fposmod(action_time,6.4)))
+	focus=focus.lerp(Vector2(.0014,-.0043),watch_hand)
+	if watching>0. and not partner.is_finite():
+		var lead=customer.direction.y-gaze.y
+		var rise=customer.direction.x-gaze.x-lean
+		focus=focus.lerp(Vector2(.012*lead,-.011*rise),watching)
+	if activity=="sift":focus.y+=(1.-watching)*.0033*smoothstep(3.67,4.51,fposmod(action_time,6.4))*(1.-smoothstep(5.32,6.27,fposmod(action_time,6.4)))
 	eye_target=eye_target.lerp(focus.clamp(Vector2(-.004,-.0043),Vector2(.004,.0032)),1.-exp(-dt*21.))
 	var intent=1. if activity in ["greet","nod","talk"] else clampf(-2.7*gaze.x,-1.,.6)
+	if watching>0. and not partner.is_finite():intent=lerpf(intent,.54+.21*customer.accent+.2*customer.nod,watching)
+	# Ease the cheeks up after the mouth corners and release more slowly.
+	# Attention and muscle activation use different time scales.
+	var friendly=0.
+	if activity in ["show_goods","sift"]:
+		friendly=watching*smoothstep(.22,.68,customer.greeting)*(1.-smoothstep(1.52,2.52,customer.greeting))
+	elif activity in ["greet","wave","nod"]:
+		friendly=.67*smoothstep(.09,.56,encounter)*(1.-smoothstep(.86,1.65,encounter))
+	elif activity=="talk":friendly=.41*present
+	elif partner.is_finite():friendly=.35+.22*explain
+	elif activity=="" and neighbour.is_finite():friendly=.43*smoothstep(.08,.44,absf(gaze.y))
+	smile=lerpf(smile,friendly,1.-exp(-dt*(6.9 if friendly>smile else 3.7)))
+	cheek=lerpf(cheek,smile,1.-exp(-dt*8.8))
 	brow=lerpf(brow,intent,weight)
 	hold=hold.lerp(wanted,weight)
+	if activity=="carry":hold.y=1.-smoothstep(Porter.FREE,Porter.END,unload_time)
 	for j in 2:
 		if targets[j]!=Vector3.ZERO:
 			wrist_targets[j]=targets[j] if hold[j]<.04 or wrist_targets[j]==Vector3.ZERO else wrist_targets[j].lerp(targets[j],weight)
@@ -376,6 +585,16 @@ func reach_hand(j:int,b:int,base:float):
 		# Solve both arms before attaching the bowl to their actual palms.
 		var contact=lip_local()-bowl_axes()*Vector3(0.,.064,-.093)
 		target=target.lerp(contact+Vector3((2*j-1)*.078,0.,0.),smoothstep(.53,.995,sip))
+	if take_time>=0. and take_time<2.41 and activity=="eat":
+		# Reach round the rim, take the weight, lift vertically before
+		# bringing the bowl over the lap. The hands lead the object.
+		var approach=1.-smoothstep(.86,1.32,take_time)
+		var lift=smoothstep(1.58,2.4,take_time)
+		var grip=dish_spot+Vector3((2*j-1)*(.078+.087*approach),-.031+.103*approach,-.154*approach)
+		var arc=grip.lerp(target,lift)
+		arc.y+=.07*sin(lift*PI)
+		target=target.lerp(arc,smoothstep(.27,.96,take_time))
+		hold[j]=maxf(hold[j],smoothstep(.8,1.31,take_time))
 	if serve_time>8.95 and activity=="eat":
 		var settle=smoothstep(8.95,10.18,serve_time)
 		var retract=smoothstep(10.33,10.83,serve_time)
@@ -391,9 +610,47 @@ func reach_hand(j:int,b:int,base:float):
 		hold.x=maxf(hold.x,approach)
 		target=target.lerp(pick_target,approach*(1.-lift))
 	var hook=j==0 and activity in ["reap","carry_sickle","lift_sickle"]
-	var cupping=activity in ["eat","drink","show_goods","sift"]
+	var strap=activity=="trail_pack" and j==1
+	var guiding=j==0 and activity=="lead_cart"
+	var bearing=j==1 and activity=="carry"
+	var at_rest=activity=="" and stool and seated>.94
+	var cupping=at_rest or bearing or activity in ["eat","drink","show_goods","sift","thread"] or strap or guiding
 	var hand_axis=Quaternion.from_euler(Vector3(0.,(2*j-1)*1.09,-(2*j-1)*1.39))
-	if hook:
+	if at_rest:
+		var side=(2*j-1)
+		var up=explain if signf(gaze.y)==side else 0.
+		hand_axis=Quaternion.from_euler(Vector3(-1.25-.45*up,.19*side,-.22*side-.8*side*up))
+		target-=hand_axis*Vector3.DOWN*.06
+	elif bearing:
+		# Contact and pole share a frame after the shoulder has shrugged.
+		var frame=pole_frame()
+		var flip=-2.52-1.45*smoothstep(1.10,1.65,unload_time)
+		flip-=1.42*smoothstep(1.5,2.12,unload_time)+.16*smoothstep(2.,Porter.TOUCH,unload_time)
+		hand_axis=(frame.basis*Basis(Vector3.BACK,flip)).get_rotation_quaternion()
+		var along=lerpf(.322+.014*sin(clock*1.14+identifier),.037,smoothstep(1.,1.89,unload_time))
+		wrist_targets[j]=frame*Vector3(0.,0.,along)
+		wrist_targets[j]+=Vector3(-.071,.085,0.)*smoothstep(Porter.FREE,3.12,unload_time)
+		target=wrist_targets[j]-hand_axis*POLE_CENTER
+	elif activity=="thread":
+		hand_axis=Shuttle.axes(j,action_time).get_rotation_quaternion()
+		target-=hand_axis*(Shuttle.GRIP if j==0 else Shuttle.PINCH)
+	elif guiding:
+		hand_axis=Basis.looking_at(-lead_axis.normalized(),Vector3.UP).get_rotation_quaternion()
+		target-=hand_axis*LEAD_CENTER
+	elif activity=="sift":
+		var x=wrist_targets[0].direction_to(wrist_targets[1])
+		var z=x.cross(Vector3.UP).normalized()
+		var tray=Basis(x,z.cross(x),z).rotated(x,tray_tilt)
+		hand_axis=tray.get_rotation_quaternion()*Quaternion(Vector3.BACK,-.81*(2*j-1))
+		target-=hand_axis*(Vector3.DOWN*.06)
+	elif strap:
+		var chest=rig.get_bone_global_pose(rig.CHEST)
+		var anchor=preload("res://luoyang/travel_pack.gd").KNOT
+		var y=Vector3(.83,-.56,0.).normalized()
+		var finger_frame=Basis(Vector3.BACK,y,Vector3.BACK.cross(y))
+		hand_axis=(chest.basis*finger_frame).get_rotation_quaternion()
+		target=chest*(anchor+Vector3(.011,wrist_targets[j].y-1.272,.045))-hand_axis*Vector3.DOWN*.06
+	elif hook:
 		# The timber crosses the finger row. Solve for the wrist behind
 		# that cylinder, leaving the wooden shaft outside the palm mesh.
 		hand_axis=Basis.looking_at(-sickle_axis.normalized(),Vector3.UP).get_rotation_quaternion()
@@ -405,6 +662,18 @@ func reach_hand(j:int,b:int,base:float):
 	var axis=delta.normalized()
 	var pole=Vector3((j*2-1)*.57,-1.,-.52)
 	pole=(pole-axis*axis.dot(pole)).normalized()
+	# Rotate the elbow around the shoulder-to-wrist line. Both endpoints
+	# stay fixed while the elbow opens to support the tray from the sides.
+	if bearing and unload_time>1.:
+		# Bring the elbow forwards while the pole rolls out over the palm.
+		# Avoid changing the pole sign when the forearm crosses vertical.
+		var bend_plane=Vector3(.56,-.79,1.50+.83*smoothstep(1.86,2.45,unload_time))
+		var guide=Vector3(.57,-1.,-.52).lerp(bend_plane,smoothstep(1.,1.94,unload_time))
+		pole=guide.slide(axis).normalized()
+	if activity=="sift":
+		var back=hand_axis*Vector3.UP
+		var opening=pole.signed_angle_to((back-axis*back.dot(axis)).normalized(),axis)
+		pole=pole.rotated(axis,clampf(opening,-.84,.84)*hold[j])
 	var along=(.303*.303-fore_length*fore_length+distance*distance)/(2.*distance)
 	var elbow=axis*along+pole*sqrt(maxf(0.,.303*.303-along*along))
 	var fore=axis*distance-elbow
@@ -465,6 +734,74 @@ func carry_hoe(tool:Node3D,country:=false):
 		if carry_gap>=.15:break
 		if pass_index<4:carry_adjust+=clampf((.16-carry_gap)*1.9,.016,.32)
 	tool.global_transform=result
+
+# Bind each sleeve to the final shaft endpoints, in skinned mesh space.
+func sleeve_haft(tool:Node3D,sickle:bool,country:=false):
+	var camera=get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera!=null and camera.global_position.distance_squared_to(global_position)>121.:
+		free_cuffs()
+		return
+	var frame=global_transform.affine_inverse()*tool.global_transform
+	var a=frame*(Vector3.BACK*.078 if sickle else (Vector3(0,-.49,.16) if country else Vector3.BACK*.25))
+	var b=frame*(Vector3.FORWARD*.322 if sickle else (Vector3(0,-.49,-1.04) if country else Vector3.FORWARD*.93))
+	var radius=(.025 if sickle else .029)/maxf(.6,minf(global_basis.x.length(),global_basis.y.length()))
+	for cuff in sleeves:
+		for mat in cuff.materials:
+			mat.set_shader_parameter("haft_start",Vector4(a.x,a.y,a.z,radius))
+			mat.set_shader_parameter("haft_end",b)
+	haft_active=true
+
+func cradle_tray(frame:Transform3D):
+	var eye=get_viewport().get_camera_3d() if is_inside_tree() else null
+	if eye!=null and eye.global_position.distance_squared_to(global_position)>121.:
+		release_tray()
+		return
+	for cuff in sleeves:
+		for mat in cuff.materials:
+			mat.set_shader_parameter("tray_origin",frame.origin)
+			mat.set_shader_parameter("tray_axis",frame.basis.x)
+			mat.set_shader_parameter("tray_up",frame.basis.y)
+	tray_contact=true
+
+func release_tray():
+	if not tray_contact:return
+	for cuff in sleeves:
+		for mat in cuff.materials:mat.set_shader_parameter("tray_axis",Vector3.ZERO)
+	tray_contact=false
+
+func free_cuffs():
+	if not haft_active:return
+	for cuff in sleeves:
+		for mat in cuff.materials:mat.set_shader_parameter("haft_start",Vector4.ZERO)
+	haft_active=false
+
+func pole_frame()->Transform3D:
+	var shoulder=rig.get_bone_global_pose(limbs[1]+1).origin
+	var lag=.046*sin(phase-.49)*motion+.012*sin(clock*1.84+identifier)
+	var carried=Transform3D(Basis(Vector3.RIGHT,-lag),shoulder+Vector3.UP*.061)
+	if unload_time<=Porter.TURN:return carried
+	var target=global_transform.affine_inverse()*rack
+	var slide=smoothstep(Porter.TURN,1.64,unload_time)
+	var drop=smoothstep(1.42,Porter.TOUCH,unload_time)
+	var at=carried.origin.lerp(target.origin,slide)
+	at.x+=.13*sin(PI*smoothstep(Porter.TURN,Porter.TOUCH,unload_time))
+	at.z=lerpf(carried.origin.z,target.origin.z,smoothstep(1.17,1.91,unload_time))
+	at.y=lerpf(carried.origin.y,target.origin.y,drop)+.035*sin(PI*slide)
+	return Transform3D(carried.basis.slerp(target.basis.orthonormalized(),slide),at)
+
+func carry_pole(prop:Node3D):
+	var frame=pole_frame()
+	prop.global_transform=global_transform*Porter.pole_transform(frame)
+	if activity!="carry":
+		free_cuffs()
+		return
+	var a=frame*Vector3.FORWARD*.69
+	var b=frame*Vector3.BACK*.69
+	for cuff in sleeves:
+		for mat in cuff.materials:
+			mat.set_shader_parameter("haft_start",Vector4(a.x,a.y,a.z,.031))
+			mat.set_shader_parameter("haft_end",b)
+	haft_active=true
 
 func sickle_grip()->Vector3:
 	return global_transform*(rig.get_bone_global_pose(limbs[0]+3)*SICKLE_CENTER)
@@ -585,6 +922,23 @@ func solve_step(j:int,b:int,a:float,amount:float,bend:float,dt:float):
 	var heel=smoothstep(1.6,1.96,u) if u>1. else 1.-smoothstep(0.,.14,u)
 	var pitch=(.36*toe-.118*heel)*amount
 	var aim=Vector3(side*(.084+.028*flight*amount),.08+.064*toe*amount+.009*heel*amount+.074*flight*flight*amount,advance*.263*amount+.32*bend)
+	if stool and bend>0.:
+		# Set the two feet in turn before the pelvis settles. The ankles
+		# then stay on the ground while the hips travel back over the seat.
+		var step=smoothstep(.02+.31*j,.43+.31*j,bend)
+		var lift=sin(step*PI)
+		aim=Vector3(side*(.084+.019*step),.08+.033*lift,(.224-.046*j)*step)
+		pitch=.14*lift
+	if row_steps:
+		# The register advances the root at about 19 cm/s. During a short
+		# stride keep both soles down before the trailing foot swings.
+		var progress=smoothstep(.235,.94,swing)
+		var lift=sin(PI*progress)
+		var length=ROW_STEP/maxf(.2,global_basis.z.length())
+		var offset=(.5-u if u<1. else -.5-swing+2.*progress)
+		aim=Vector3(side*(.093+.012*lift),.08+.05*lift*amount,length*offset*amount)
+		pitch=.14*sin(TAU*progress)*amount
+		flight=lift
 	var grounded=u<1. and bend<.04 and amount>.78 and absf(facing_lag)<.26 and is_inside_tree()
 	if grounded:
 		var held=Vector3.INF
@@ -610,7 +964,7 @@ func solve_step(j:int,b:int,a:float,amount:float,bend:float,dt:float):
 		var planted=(1./3. if first else 2./3.)
 		var turn=lerpf(planted*smoothstep(0.,1.,lift),1.,smoothstep(0.,1.,finish))
 		var airborne=sin(PI*lift)+sin(PI*finish)
-		var yaw=signf(pivot)*PI*(turn-smoothstep(.08,.92,q))
+		var yaw=signf(pivot)*pivot_arc*(turn-smoothstep(.08,.92,q))
 		aim=Vector3(side*(.084+.037*airborne),.08+.071*airborne,0.).rotated(Vector3.UP,yaw)
 		shoe_yaw+=yaw
 		pitch=.115*airborne
@@ -647,12 +1001,14 @@ func pose(t:float,stride:float,amount:float,bend:float,task:=0.,reach:=Vector2.Z
 			var ray=global_position+Vector3.UP*.92-eye.global_position
 			var dist2=ray.length_squared()
 			if dist2>16. and -eye.global_basis.z.dot(ray)<.38*sqrt(dist2):return
-			if dist2>225. and t-clock<.065:return
+			if dist2>225. and t-clock<.065:
+				if preload("res://luoyang/actor_view.gd").distance2(eye,global_position,true)>225.:return
 	var dt=clampf(t-clock,0.,.15)
 	if clock<0. or t-clock>.5 or t<clock:
 		motion=amount
 		energy=task
 	clock=t
+	seated=smoothstep(.03,.98,bend) if stool else 0.
 	gesture(dt)
 	motion=lerpf(motion,amount,1.-exp(-dt*12.))
 	energy=lerpf(energy,task,1.-exp(-dt*7.))
@@ -668,21 +1024,30 @@ func pose(t:float,stride:float,amount:float,bend:float,task:=0.,reach:=Vector2.Z
 		var drop=-minf(sole_height(Vector3(0,0,.27)),sole_height(Vector3(0,0,-.27)))
 		slope_drop=maxf(slope_drop,minf(.184,drop+.018))
 	var base=.901-.647*kneel-slope_drop*(1.-kneel)-.019*cos(stride*2.)*amount-.24*bend-.004*idle
+	var hip_back=0.
+	var transfer=0.
+	if stool:
+		base=lerpf(base+.24*bend,seat_height+.108,seated)
+		hip_back=-seat_back*smoothstep(.14,.93,bend)
+		transfer=.35*sin(seated*PI)+.044*seated
 	var sway=.026*sin(stride-.08)*amount+.014*idle
-	var look=sin(t*.76+identifier)*.18+.058*sin(t*1.41+identifier)
+	if row_steps:
+		base-=.018*amount
+		sway=.036*sin(stride-.22)*amount+.008*idle
+	var look=(sin(t*.76+identifier)*.18+.058*sin(t*1.41+identifier))*(1.-.94*watching)
 	if pivot!=0.:
 		var lead=signf(pivot)*smoothstep(0.,.2,absf(pivot))*(1.-smoothstep(.48,.95,absf(pivot)))
 		look+=.64*lead
 		sway-=.037*signf(pivot)*sin(absf(pivot)*TAU*2.)
 		base-=.016*pow(sin(pivot*TAU*2.),2.)
-	rig.set_bone_pose_position(rig.HIPS,Vector3(sway,base,0))
+	rig.set_bone_pose_position(rig.HIPS,Vector3(sway,base,hip_back))
 	rig.turn(rig.HIPS,Vector3(.015,-.078*cycle,sway*.93))
-	rig.turn(rig.WAIST,Vector3(.038*amount+grade.y*.28*amount+task*.138+.026*bend+lean*.63+.19*sin(PI*kneel),.094*cycle,-sway*1.13))
-	rig.turn(rig.CHEST,Vector3(.012*sin(breath)+task*.073*sin(breath)+lean*.37,.106*cycle+task*look+.23*gaze.y,-sway*.69))
-	rig.turn(rig.NECK,Vector3(.015*cos(breath)+task*.11,look*.36-.05*cycle,.017*idle))
+	rig.turn(rig.WAIST,Vector3(.038*amount+grade.y*.28*amount+task*.138+.026*bend+transfer+lean*.63+.19*sin(PI*kneel),.094*cycle+.49*seat_turn,-sway*1.13))
+	rig.turn(rig.CHEST,Vector3(.012*sin(breath)+task*.073*sin(breath)+lean*.37,.106*cycle+task*look+.23*gaze.y+.51*seat_turn,-sway*.69))
+	rig.turn(rig.NECK,Vector3(.015*cos(breath)+task*.11-.28*transfer,look*.36-.05*cycle+.11*seat_turn,.017*idle))
 	rig.turn(rig.HEAD,Vector3(-.028*amount+.026*sin(breath*.73)+.04*bend+gaze.x,look*.64+.77*gaze.y-.068*cycle,.014*sin(t*1.27+identifier)))
 	animate_face(t)
-	skirt.position=Vector3(sway*.75,base-.901,0)
+	skirt.position=Vector3(sway*.75,base-.901,hip_back)
 	skirt.rotation.y=-.081*cycle
 	for j in 2:
 		var s=j*2-1
@@ -707,8 +1072,17 @@ func pose(t:float,stride:float,amount:float,bend:float,task:=0.,reach:=Vector2.Z
 		rig.turn(b+3,Vector3(.035*sin(breath)-.105*work,s*.37,s*(.066*sin(a-.51)*amount+.031*idle)))
 
 		reach_hand(j,b,base)
+		if activity=="sift":
+			# Share the axial component with the forearm. Inverse rotation
+			# on the wrist preserves the solved palm and all finger positions.
+			var wrist=rig.get_bone_pose_rotation(b+3)
+			var twist=wrapf(2.*atan2(wrist.y,wrist.w),-PI,PI)
+			var roll=Quaternion(Vector3.UP,clampf(twist*.68,-1.19,1.19)*hold[j])
+			rig.set_bone_pose_rotation(b+2,rig.get_bone_pose_rotation(b+2)*roll)
+			rig.set_bone_pose_rotation(b+3,roll.inverse()*wrist)
 		var close=.17+.071*sin(breath+j)
 		if activity=="show_goods":close=.12+.62*smoothstep(1.44,1.84,trade_beat)*(1.-smoothstep(3.92,4.32,trade_beat))
+		elif activity=="trail_pack":close=.46
 		elif activity=="sift":close=.67
 		elif activity=="read":close=.61
 		elif activity=="reap":close=.93 if j==0 else .13+.68*gather_grip
@@ -717,17 +1091,24 @@ func pose(t:float,stride:float,amount:float,bend:float,task:=0.,reach:=Vector2.Z
 		elif activity=="lift_hoe":close=.11+.8*smoothstep(.27,.42,pick_time)
 		elif activity in ["carry","carry_hoe","light","weave","farm","hoe","eat","drink"]:close=.88
 		elif activity in ["greet","wave"]:close=0.
+		if take_time>=0.:close*=smoothstep(1.18,1.52,take_time)
 		if serve_time>10.:close*=1.-smoothstep(10.15,10.54,serve_time)
 		rig.articulate(j,lerpf(.17+.042*cycle,close,hold[j]),.32+.5*hold[j]*(1.-close))
+		if activity=="sift":rig.cradle(j,hold[j])
+		if activity=="thread":
+			if j==0:rig.wrap_handle(hold.x)
+			else:Shuttle.pinch(rig,hold.y)
+		if activity=="lead_cart" and j==0:rig.wrap_handle(hold.x,true)
+		if j==1 and activity=="carry":rig.wrap_handle(hold.y*(1.-smoothstep(Porter.TOUCH+.06,Porter.FREE,unload_time)),false,1)
 		if j==0 and activity in ["reap","carry_sickle","lift_sickle"]:
 			rig.wrap_handle(hold.x*(smoothstep(.135,.245,pick_time) if activity=="lift_sickle" else 1.))
 	if is_inside_tree():
 		fabric.update(dt,skirt.global_transform,self,folds,bend,identifier)
 		var camera=get_viewport().get_camera_3d()
-		if camera==null or camera.global_position.distance_squared_to(global_position)<121.:
+		if camera==null or preload("res://luoyang/actor_view.gd").distance2(camera,global_position,true)<121.:
 			for j in 2:sleeves[j].simulate(self,limbs[j]+2,dt,fabric.wind)
 
-func follow(t:float,pos:Vector3,bend:float,arms:Vector2,walking_now:bool,task:=0.):
+func follow(t:float,pos:Vector3,bend:float,arms:Vector2,walking_now:bool,task:=0.,forward_z:=false):
 	# Smooth abrupt direction changes at a route end without changing pathfinding.
 	var forward=get_parent().global_basis.z if is_inside_tree() else get_parent().basis.z
 	var yaw=atan2(forward.x,forward.z)
@@ -738,13 +1119,13 @@ func follow(t:float,pos:Vector3,bend:float,arms:Vector2,walking_now:bool,task:=0
 		if activity in ["carry_hoe","hoe"]:
 			facing_lag=move_toward(remaining,facing_lag,3.05*(t-clock))
 	else: facing_lag=0.
-	rotation.y=PI+facing_lag
+	rotation.y=(0. if forward_z else PI)+facing_lag
 	last_yaw=yaw
 	if last_ground!=Vector3.INF:
 		var travel=Vector2(pos.x-last_ground.x,pos.z-last_ground.z).length()
 		if travel<1.8:
 			var body_scale=global_basis.z.length() if is_inside_tree() else scale.z
-			phase+=travel*PI/(.526*maxf(.16,body_scale))
+			phase+=travel*PI/(ROW_STEP if row_steps else .526*maxf(.16,body_scale))
 		else: support.fill(false)
 	last_ground=pos
 	pose(t,phase,1. if walking_now else 0.,bend,task,arms)

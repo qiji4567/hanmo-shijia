@@ -4,9 +4,10 @@ extends MeshInstance3D
 const Builder = preload("res://atlas/local_mesh_builder.gd")
 const POINTS := [Vector3(.13,0,0),Vector3(.065,0,0),Vector3(-.04,0,0),
 	Vector3(-.125,0,0),Vector3(-.209,0,0),Vector3(.104,-.024,-.043),
-	Vector3(.104,-.024,.043),Vector3(.028,.071,0)]
-const LABELS := ["Skull","Shoulder","Spine","Peduncle","Tail","LeftFin","RightFin","Dorsal"]
-const PARENTS := [-1,0,1,2,3,1,1,1]
+	Vector3(.104,-.024,.043),Vector3(.028,.071,0),
+	Vector3(.194,-.019,0),Vector3(.162,.003,-.041),Vector3(.162,.003,.041)]
+const LABELS := ["Skull","Shoulder","Spine","Peduncle","Tail","LeftFin","RightFin","Dorsal","LowerLip","LeftGill","RightGill"]
+const PARENTS := [-1,0,1,2,3,1,1,1,0,0,0]
 const PROFILE := [
 	Vector4(-.230,0,.019,.008), Vector4(-.208,0,.022,.012),
 	Vector4(-.171,.002,.034,.021), Vector4(-.126,.006,.052,.034),
@@ -48,6 +49,15 @@ func build(naked: bool) -> void:
 	if naked: scale = Vector3(.87,.68,.75)
 
 func stroke(time: float, phase: float, effort: float) -> void:
+	# Start the intake on ascent. The opercula open after the mouth
+	# begins to shut. All motion is derived from the saved swim cycle.
+	var cycle:=time*TAU*1.61+.36*sin(phase)
+	var gulp:=pow(.5-.5*cos(cycle),1.6)
+	var outflow:=pow(.5-.5*cos(cycle-2.12),1.5)
+	spine.set_bone_pose_rotation(8,Quaternion(Vector3.BACK,-.034-.37*gulp))
+	for g in 2:
+		var side:float=-1. if g==0 else 1.
+		spine.set_bone_pose_rotation(9+g,Quaternion(Vector3.UP,side*(.025+.183*outflow)))
 	var wave := 14.1*time+phase
 	for i in 5:
 		var angle := sin(wave-.88*i)*float([-.033,.065,.154,.237,.356][i])*effort
@@ -63,6 +73,12 @@ static func _vertex(s:SurfaceTool, p:Vector3, n:Vector3, color:Color, zone:float
 	while bone<3 and p.x<POINTS[bone+1].x: bone += 1
 	var adjacent := bone+1
 	var w := smoothstep(POINTS[adjacent].x,POINTS[bone].x,p.x)
+	if special<0 and zone==1. and p.x>.178 and p.y<-.012:
+		special=8
+		flex=smoothstep(.178,.219,p.x)*(1.-smoothstep(-.028,-.012,p.y))
+	if special<0 and zone==1. and p.x>=.13 and p.x<.162:
+		special=9 if p.z<0. else 10
+		flex=.48*smoothstep(.009,.045,absf(p.z))*(1.-smoothstep(.13,.162,p.x))
 	if special>=0:
 		adjacent = special
 		w = 1.-flex
@@ -125,12 +141,46 @@ static func _model(naked:bool) -> ArrayMesh:
 		face.ellipsoid(eye+Vector3(.004,.004,side*.008),Vector3(.002,.002,.001),Color("#fff9e4"),6)
 		if not naked:
 			face.tube(Vector3(.223,-.023,side*.018),Vector3(.191,-.06,side*.035),.0028,.0006,fin)
-	face.ellipsoid(Vector3(.226,-.018,0),Vector3(.009,.008,.02),belly.darkened(.33))
-	face.ellipsoid(Vector3(.233,-.017,0),Vector3(.004,.004,.015),Color("#422e20"))
+	# Split upper and lower rims. A recessed dark membrane stretches
+	# between them, with the lower half bound to the jaw.
+	face.ellipsoid(Vector3(.229,-.012,0),Vector3(.010,.005,.019),belly.darkened(.24))
+	face.ellipsoid(Vector3(.229,-.023,0),Vector3(.010,.005,.018),belly.darkened(.32))
+	face.ellipsoid(Vector3(.232,-.017,0),Vector3(.005,.006,.016),Color("#422e20"),12)
 	var membranes := fins.finish()
 	_detail(s,membranes,true,sides*PROFILE.size())
-	_detail(s,face.finish(),false,sides*PROFILE.size()+membranes.surface_get_array_len(0))
+	var detail:=face.finish()
+	var start:=sides*PROFILE.size()+membranes.surface_get_array_len(0)
+	_detail(s,detail,false,start)
+	start+=detail.surface_get_array_len(0)
+	for side in [-1,1]:
+		start=_gill_plate(s,start,side,flank,back,belly)
 	return s.commit()
+
+# A thin overlapping flap follows the head profile. The anterior edge
+# is pinned; the trailing rim lifts off the flank with the gill joint.
+static func _gill_plate(s:SurfaceTool,start:int,side:int,flank:Color,back:Color,belly:Color)->int:
+	for j in 17:
+		var v:=j/16.
+		var arch:=sin(v*PI)
+		var angle:=lerpf(-1.02,1.04,v)
+		for k in 5:
+			var u:=k/4.
+			var x:=.157-u*(.009+.029*arch)
+			var index:=6 if x<.13 else 7
+			var a:Vector4=PROFILE[index+1]
+			var b:Vector4=PROFILE[index+2]
+			var section:=a.lerp(b,inverse_lerp(a.x,b.x,x))
+			var gap:=.0008+arch*u*.002
+			var at:=Vector3(x,section.y+sin(angle)*(section.z+gap),side*cos(angle)*(section.w+gap))
+			var normal:=Vector3(.16-.24*u,sin(angle),side*cos(angle)).normalized()
+			var tint:=belly.lerp(flank,smoothstep(-.86,-.20,sin(angle))).lerp(back,smoothstep(.06,.94,sin(angle)))
+			_vertex(s,at,normal,tint,3.,9 if side<0 else 10,u*arch)
+			if j<16 and k<4:
+				var p:=start+j*5+k
+				var order:=[p,p+1,p+5,p+1,p+6,p+5]
+				if side<0:order.reverse()
+				for id in order:s.add_index(id)
+	return start+85
 
 static func _fan(builder, start:Vector3, edges:Array, tint:Color) -> void:
 	for i in edges.size()-1:
@@ -145,7 +195,10 @@ static func _detail(s:SurfaceTool, mesh_part:ArrayMesh, is_fin:bool, offset:int)
 		var p:Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
 		var special := -1
 		var flex := 0.
-		if is_fin and p.x>0 and absf(p.z)>.039:
+		if not is_fin and p.x>.187 and p.y<-.012:
+			special=8
+			flex=smoothstep(.189,.219,p.x)*(1.-smoothstep(-.022,-.013,p.y))
+		elif is_fin and p.x>0 and absf(p.z)>.039:
 			special = 5 if p.z<0 else 6
 			flex = smoothstep(.043,.082,absf(p.z))
 		elif is_fin and p.y>.058 and p.x>-.16:

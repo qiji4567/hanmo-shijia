@@ -17,7 +17,10 @@ const PROPORTIONS := [
 	Vector4(.25,.271,.076,.476), Vector4(.115,.338,.067,.459), Vector4(.51,.233,.058,.46),
 	Vector4(.71,.214,.057,.442)
 ]
-const ROUND_NECK_CUTS := [1,5,6]
+# Internal travelling cut. Encoded wardrobe numbers still use 0..9.
+const ROAD_CUT := 10
+const ROAD_PROPORTIONS := Vector4(.458,.246,.069,.476)
+const ROUND_NECK_CUTS := [1,5,6,ROAD_CUT]
 const SKIRT_RISE := {2:1.069,3:1.108,4:1.131,7:1.207}
 const SHADER = preload("res://atlas/wardrobe_cloth.gdshader")
 static var meshes := {}
@@ -65,7 +68,7 @@ static func fold_at(a:float,y:float,pleats:int)->float:
 	var tension:=.012*sin(y*37.+2.5*sin(a*2.)+a*3.)*(.55+.45*cos(a-1.7))
 	return 1.+flutes+tension
 
-static func cloth_profile(rings:Array,pleats:int,binding:bool=false,sleeve_side:int=0,vent:float=0.) -> ArrayMesh:
+static func cloth_profile(rings:Array,pleats:int,binding:bool=false,sleeve_side:int=0,vent:float=0.,trouser:bool=false) -> ArrayMesh:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	const SIDES := 64
@@ -84,19 +87,30 @@ static func cloth_profile(rings:Array,pleats:int,binding:bool=false,sleeve_side:
 			for corner in [0,1,2,1,3,2]:
 				var ring:Vector3 = samples[row + (corner >> 1)]
 				var u := float(i+(corner%2))/SIDES
-				var a := TAU*u
+				# Both sides of the UV cut share exactly the same point
+				# and weights, including when the cloth is under tension.
+				var a := .0 if u==1. else TAU*u
 				var fold:=fold_at(a,ring.y,pleats)
 				var uv:=Vector2(u,ring.y)
 				if binding:
 					uv=Vector2(u*stitches,clampf(inverse_lerp(first.y,last.y,ring.y),0.,1.))
 				tool.set_uv(uv)
+				# UV2 stores the free fraction of the cloth. Keep room for the
+				# wrist and shin, including during gusts and a folded elbow.
+				var free:=1.-.97*smoothstep(.55,.88,ring.y)
+				if trouser:
+					free=.025+.115*smoothstep(-.53,-.28,ring.y)
+				elif sleeve_side!=0 or (binding and ring.y<0.):
+					free=.025+.07*smoothstep(.056,.124,ring.z)
+				tool.set_uv2(Vector2(1.,free))
 				var center_x:float=0.
 				if sleeve_side!=0:
 					var bend:=1.-smoothstep(ELBOW_Y-.065,ELBOW_Y+.070,ring.y)
 					tool.set_bones(PackedInt32Array([0,1,0,0]))
 					tool.set_weights(PackedFloat32Array([1.-bend,bend,0.,0.]))
-					center_x=-sleeve_side*.052*smoothstep(-.132,.044,ring.y)
+					center_x=-sleeve_side*(.052*smoothstep(-.132,.044,ring.y)+.013*smoothstep(.018,.052,ring.y))
 				var y:=ring.y+vent*exp(-pow(sin(a)/.16,2.))*(1.-smoothstep(first.y,first.y+.19,ring.y))
+				if sleeve_side!=0:y-=.0065*smoothstep(.018,.052,ring.y)
 				tool.add_vertex(Vector3(center_x+cos(a)*ring.x*fold,y,sin(a)*ring.z*fold))
 	tool.generate_normals()
 	tool.index()
@@ -106,7 +120,7 @@ static func make_trousers() -> ArrayMesh:
 	if trousers==null:
 		trousers=cloth_profile([Vector3(.05,-.55,.055),Vector3(.064,-.47,.069),Vector3(.078,-.34,.082),
 			Vector3(.075,-.32,.087),Vector3(.084,-.30,.093),Vector3(.099,-.21,.105),
-			Vector3(.105,.015,.111),Vector3(.094,.09,.10)],7)
+			Vector3(.105,.015,.111),Vector3(.094,.09,.10)],7,false,0,0.,true)
 	return trousers
 
 # Project the overlapping ribbon edges onto the same rings as the torso.
@@ -195,27 +209,56 @@ static func shoulder_closure(rings:Array,pleats:int) -> ArrayMesh:
 	st.index()
 	return st.commit()
 
-static func short_jacket(rings:Array,pleats:int,bottom:float) -> ArrayMesh:
+static func jacket_opening(y:float)->float:
+	return .338+.127*smoothstep(1.153,1.314,y)-.09*smoothstep(1.31,1.40,y)
+
+static func jacket_at(rings:Array,pleats:int,y:float,angle:float,edge:=.0)->Vector3:
+	# Make room above the front overlap. The rest of the over-jacket lies
+	# closer to the back and shoulder without exposing the inner shirt.
+	var front:=smoothstep(.25,.87,-sin(angle))
+	var lift:=.009+.011*front+edge
+	var r:=torso_radii(y,rings)*fold_at(angle,y,pleats)+Vector2(lift,lift)
+	return Vector3(cos(angle)*r.x,y,sin(angle)*r.y)
+
+static func short_jacket(rings:Array,pleats:int,bottom:float,trim:=false) -> ArrayMesh:
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for row in 17:
-		for col in 56:
+	# Use the actual shoulder and collar heights even near a change of slope.
+	var levels=PackedFloat32Array([bottom])
+	for ring in rings:
+		var end=minf(1.403,ring.y)
+		var start=levels[-1]
+		if end<=start:continue
+		var steps=ceili((end-start)/.016)
+		for j in steps:levels.append(lerpf(start,end,(j+1.)/steps))
+	for row in levels.size()-1:
+		for col in (12 if trim else 80):
 			for k:int in [0,1,2,1,3,2]:
-				var u:=(col+k%2)/56.
-				var v:=(row+(k>>1))/17.
-				var y:=lerpf(bottom,1.403,v)
-				var gap:=lerpf(.39,.53,smoothstep(1.28,1.402,y))
-				var angle:=lerpf(-PI*.5+gap,PI*1.5-gap,u)
-				var r:=torso_radii(y,rings)*fold_at(angle,y,pleats)+Vector2(.006,.006)
-				st.set_uv(Vector2(u,y))
-				st.add_vertex(Vector3(cos(angle)*r.x,y,sin(angle)*r.y))
+				var y=levels[row+(k>>1)]
+				var gap=jacket_opening(y)
+				var u=(col+k%2)/80.
+				var angle=lerpf(-PI*.5+gap,PI*1.5-gap,u)
+				var lift=.0
+				var uv=Vector2(u,y)
+				if trim:
+					var side=1. if col<6 else -1.
+					var across=(col%6+k%2)/6.
+					var width=.015-.004*smoothstep(1.337,1.401,y)
+					var a=-PI*.5+side*gap
+					var scale_x=torso_radii(y,rings).x+.02
+					angle=a+side*width*(across-.21)/scale_x
+					lift=.0024+.0016*sin(across*PI)
+					uv=Vector2((y-bottom)/STITCH_LENGTH,across)
+				st.set_uv(uv)
+				st.set_uv2(Vector2(1.,.012))
+				st.add_vertex(jacket_at(rings,pleats,y,angle,lift))
 	st.generate_normals()
 	st.index()
 	return st.commit()
 
 static func cut_meshes(cut:int) -> Dictionary:
 	if meshes.has(cut): return meshes[cut]
-	var s:Vector4 = PROPORTIONS[cut]
+	var s:Vector4 = ROAD_PROPORTIONS if cut==ROAD_CUT else PROPORTIONS[cut]
 	var skirt:bool=SKIRT_RISE.has(cut)
 	var waist:float=SKIRT_RISE.get(cut,1.001)
 	var pleats:=5+cut%3 if not skirt else 9+cut%3
@@ -234,7 +277,7 @@ static func cut_meshes(cut:int) -> Dictionary:
 		lower_rings.append(Vector3(skirt_top.x,waist+.008,skirt_top.y))
 	else:
 		lower_rings.append_array(torso)
-	var vent:=.115 if cut==5 else 0.
+	var vent:=.103 if cut==ROAD_CUT else .115 if cut==5 else 0.
 	var coat:=cloth_profile(lower_rings,pleats,false,0,vent)
 	var edge:=cloth_profile([Vector3(s.y*.972,s.x,s.y*.640),Vector3(s.y*1.016,s.x-.002,s.y*.664),
 		Vector3(s.y*1.017,s.x+.004,s.y*.668),Vector3(s.y*1.010,s.x+.014,s.y*.664),
@@ -274,13 +317,19 @@ static func cut_meshes(cut:int) -> Dictionary:
 	var sash:=fitted_band(waist_rings,pleats,waist-.049,waist+.006,.006)
 	var over_sleeves:Array[ArrayMesh]=[]
 	var over_jacket:ArrayMesh
+	var jacket_trim:ArrayMesh
+	var upper_trim:ArrayMesh
 	if cut==3:
-		var over:=[Vector3(.088,-.147,.086),Vector3(.090,-.139,.088),Vector3(.087,-.100,.088),
-			Vector3(.083,-.049,.085),Vector3(.072,-.007,.080),Vector3(.060,.026,.064),Vector3(.016,.050,.023)]
+		var over:=[Vector3(.078,-.181,.074),Vector3(.080,-.175,.078),Vector3(.078,-.151,.076),
+			Vector3(.077,-.118,.075),Vector3(.077,-.085,.077),Vector3(.076,-.049,.075),
+			Vector3(.070,-.007,.072),Vector3(.058,.027,.066),Vector3(.032,.046,.044),Vector3(.012,.052,.015)]
+		upper_trim=cloth_profile([Vector3(.079,-.183,.076),Vector3(.0825,-.180,.079),
+			Vector3(.083,-.173,.080),Vector3(.082,-.167,.079),Vector3(.08,-.165,.078)],8,true,1)
 		over_sleeves.assign([cloth_profile(over,8,false,-1),cloth_profile(over,8,false,1)])
 		over_jacket=short_jacket(top_rings,pleats,waist-.023)
-	meshes[cut]={"coat":coat,"collar":cross,"neck":neck,"inner":lining,"lapel":lapel,"jacket":jacket,
-		"hem":edge,"sleeves":sleeves,"over_sleeves":over_sleeves,"over_jacket":over_jacket,"closure":closure,
+		jacket_trim=short_jacket(top_rings,pleats,waist-.023,true)
+	meshes[cut]={"panels":lower_rings,"torso":torso,"coat":coat,"collar":cross,"neck":neck,"inner":lining,"lapel":lapel,"jacket":jacket,
+		"hem":edge,"sleeves":sleeves,"over_sleeves":over_sleeves,"over_jacket":over_jacket,"jacket_trim":jacket_trim,"upper_trim":upper_trim,"closure":closure,
 		"cuff":cuff,"sash":sash,"rolled":rolled,
 		"tie":cloth_profile([Vector3(.065,-.119,.062),Vector3(.070,-.117,.065),Vector3(.070,-.104,.066)],8,true),"waist":waist}
 	return meshes[cut]
@@ -422,20 +471,31 @@ static func _drive_parts(host:Node,stride:float,phase:float,work:float) -> void:
 			set_motion(host as MeshInstance3D,&"cloth_phase",phase)
 			set_motion(host as MeshInstance3D,&"cloth_work",work)
 
-static func sync_sleeves(arms:Array) -> void:
+static func sync_sleeves(arms:Array,clock:float=.0,near:bool=false,top:=Vector4.ZERO) -> void:
 	for arm:Node3D in arms:
 		var rig:=arm.get_node_or_null("Attire") as Skeleton3D
 		var elbow:=arm.get_node_or_null("Elbow") as Node3D
 		if rig and elbow and not rig.get_bone_pose_rotation(1).is_equal_approx(elbow.quaternion):
 			rig.set_bone_pose_rotation(1,elbow.quaternion)
+		if elbow and elbow.has_meta("wrist_twist"):elbow.get_meta("wrist_twist").track()
+		if not rig or not elbow:continue
+		if near and elbow.is_inside_tree():
+			var drape=preload("res://atlas/sleeve_fall.gd").attach(rig,elbow)
+			if drape:drape.advance(clock,cloth_wind,cloth_wet,top)
+			var shoulder=preload("res://atlas/sleeve_yoke.gd").bind(rig)
+			if shoulder:shoulder.follow()
+		else:
+			if rig.has_meta("fall"):rig.get_meta("fall").release()
+			if rig.has_meta("yoke"):rig.get_meta("yoke").release()
 
-static func apply(actor:Node3D, arms:Array, number:int) -> void:
+static func apply(actor:Node3D, arms:Array, number:int,travel:bool=false) -> void:
 	for host:Node3D in [actor,arms[0],arms[1],arms[0].get_node_or_null("Elbow"),arms[1].get_node_or_null("Elbow")]:
 		if not host: continue
 		var old := host.get_node_or_null("Attire")
 		if old: old.free()
 	var parts := decode(number)
-	var cut := cut_meshes(parts[0])
+	var pattern:=ROAD_CUT if travel else parts[0]
+	var cut := cut_meshes(pattern)
 	var edge_color := Color(EDGE_COLORS[parts[3]])
 	var silk:bool=parts[0] in [3,4,6,7]
 	var cloth := dyed_cloth(parts[1],parts[2],false,silk)
@@ -444,15 +504,20 @@ static func apply(actor:Node3D, arms:Array, number:int) -> void:
 	var binding := woven_binding(edge_color)
 	var costume := Node3D.new()
 	costume.name = "Attire"
+	costume.set_meta("pattern",pattern)
 	actor.add_child(costume)
 	mesh_part(costume,cut.coat,cloth)
 	mesh_part(costume,cut.hem,binding)
-	if cut.jacket: mesh_part(costume,cut.jacket,shirt)
-	if cut.over_jacket: mesh_part(costume,cut.over_jacket,cloth)
+	if cut.jacket: mesh_part(costume,cut.jacket,shirt).name="Undershirt"
+	var top_braid:Material
+	if cut.over_jacket:
+		top_braid=woven_binding(edge_color.lerp(Color(DYE_COLORS[parts[1]]),.49).darkened(.23))
+		mesh_part(costume,cut.over_jacket,cloth).name="ShortJacket"
+		mesh_part(costume,cut.jacket_trim,top_braid).name="BoundLapel"
 	if cut.inner:
-		mesh_part(costume,cut.inner,dyed_cloth(7,0))
-		mesh_part(costume,cut.lapel,woven_binding(edge_color.lerp(Color("#a88f6c"),.26)))
-		mesh_part(costume,cut.collar,binding)
+		mesh_part(costume,cut.inner,dyed_cloth(7,0)).name="Lining"
+		mesh_part(costume,cut.lapel,woven_binding(edge_color.lerp(Color("#a88f6c"),.26))).name="Underlap"
+		mesh_part(costume,cut.collar,binding).name="CrossCollar"
 	mesh_part(costume,cut.neck,binding)
 	if cut.closure: mesh_part(costume,cut.closure,woven_binding(Color(DYE_COLORS[parts[1]]).darkened(.16)))
 	mesh_part(costume,cut.sash,binding)
@@ -466,6 +531,7 @@ static func apply(actor:Node3D, arms:Array, number:int) -> void:
 	var rolled:bool=actor.get_meta("kitchen_sleeves",false)
 	for side in 2:
 		var arm:Node3D=arms[side]
+		arm.set_meta("sleeve_side",2*side-1)
 		var elbow:=arm.get_node_or_null("Elbow") as Node3D
 		var dressing:Array=cut.rolled if rolled else cut.sleeves
 		var mounting:=sleeve_mount(arm,elbow,dressing[side],shirt)
@@ -473,6 +539,10 @@ static func apply(actor:Node3D, arms:Array, number:int) -> void:
 			var half_sleeve:=mesh_part(mounting,cut.over_sleeves[side],cloth)
 			half_sleeve.skin=sleeve_skin
 			half_sleeve.skeleton=NodePath("..")
+			var edging_band=mesh_part(mounting,cut.upper_trim,top_braid)
+			edging_band.name="BoundSleeve"
+			edging_band.skin=sleeve_skin
+			edging_band.skeleton=NodePath("..")
 		var sleeve_end:=Node3D.new()
 		sleeve_end.name="Attire"
 		if elbow: elbow.add_child(sleeve_end)

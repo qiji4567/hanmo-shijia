@@ -47,7 +47,7 @@ const Census = preload("res://atlas/census.gd")
 const CrowdField = preload("res://atlas/crowd_field.gd")
 const EYE_HEIGHT = MapCamera.EYE_HEIGHT
 const WALK_SPEED = 1.45
-const FOLLOW_DISTANCE = 3.55
+const FOLLOW_DISTANCE = 2.96
 var land=preload("res://atlas/district_land.gd").new()
 var nature=preload("res://atlas/local_nature.gd").new()
 var poultry: Poultry
@@ -60,6 +60,7 @@ var person_button:Button
 var townsfolk=preload("res://atlas/townsfolk.gd").new()
 var lamp:=DirectionalLight3D.new()
 var oil_lamps=preload("res://atlas/oil_lamps.gd").new()
+var shop_daylight=preload("res://atlas/shop_daylight.gd").new()
 var atmosphere:=Environment.new()
 var effects = preload("res://atlas/ground_weather.gd").new()
 var street_audio:Node
@@ -121,10 +122,15 @@ var leisure=preload("res://atlas/city_leisure.gd").new()
 var walk_bounds:=Rect2()
 var context_text:=Label.new()
 var speak_button:=Button.new()
+var shutter_button:=Button.new()
+var shutter_action=preload("res://atlas/walker_shutter.gd").new()
 var stop_button:=Button.new()
 var street_marker:=Label3D.new()
 var nearby_resident:=-1
 var watched:=-1
+var watch_focus:=0
+var watch_fov:=58.
+const RESIDENT_FOCUS=["全身","手边","步态","眉眼"]
 var guide:=PackedVector2Array()
 var guide_index:=0
 var guide_name:=""
@@ -143,6 +149,7 @@ var flask_hand: Node3D
 var flask_button: Button
 var last_line := 0
 var line_until := 0.
+var vendor_greeting:=-INF
 var instructions:=Label.new()
 var viewpoint:=OptionButton.new()
 var controls:=CanvasLayer.new()
@@ -188,7 +195,13 @@ func build(name_value:String,seed_value:int,altitude:float,font:Font,rank:int=-1
 	_apply_farm()
 	add_child(traces)
 	var architecture = preload("res://atlas/city_architecture.gd").new()
-	architecture.build(self,seed_value,town_name,land,town_rank,city_layout)
+	var room_names={}
+	if village_world!=null:
+		var rooms=preload("res://atlas/village_street.gd").HOUSE_ROOMS
+		for house in rooms:
+			var site=rooms[house]
+			room_names[site]="%s · %s" % [village_world.state.households[house].name,village_world.state.places[site]]
+	architecture.build(self,seed_value,town_name,land,town_rank,city_layout,room_names)
 	slice_detail=SliceDetail.new()
 	add_child(slice_detail)
 	slice_detail.build(city_layout,land,town_name,town_rank)
@@ -197,7 +210,7 @@ func build(name_value:String,seed_value:int,altitude:float,font:Font,rank:int=-1
 	preload("res://atlas/shop_joinery.gd").new().furnish(self,land,city_layout.sites)
 	exposed_surfaces=architecture.exposed_surfaces
 	add_child(nature)
-	nature.build(seed_value, name_value, land)
+	nature.build(seed_value, name_value, land, architecture.pasture_stones)
 	street_details=architecture.details
 	land.ground_material.set_shader_parameter("meadow_marks",nature.tracks.texture)
 	add_child(farmsteads)
@@ -209,6 +222,7 @@ func build(name_value:String,seed_value:int,altitude:float,font:Font,rank:int=-1
 	crowd_field.build(city_layout,land,town_rank,seed_value)
 	add_child(oil_lamps)
 	oil_lamps.build(city_layout,land)
+	shop_daylight.build(self,land,city_layout.sites)
 	add_child(households)
 	households.build(town_name,land,town_rank,village_world,architecture.village_doors,architecture.home_porches,farmsteads.workers,farmsteads.dependents)
 	if Market.VOICES.has(town_name):
@@ -224,22 +238,6 @@ func build(name_value:String,seed_value:int,altitude:float,font:Font,rank:int=-1
 	add_child(hearths)
 	hearths.build(architecture,households)
 	add_child(traffic)
-	if households.village_world != null:
-		# Households share these five existing buildings with the village's public rooms.
-		var houses := {"clinic":"du","inn":"song","tavern":"lin","gaming":"gao","entertainment":"he"}
-		for site in architecture.village_doors:
-			var sign := Label3D.new()
-			sign.font = font
-			sign.text = "%s · %s" % [village_world.state.households[houses[site]].name, village_world.state.places[site]]
-			sign.font_size = 32
-			sign.pixel_size = .013
-			sign.modulate = Color("#ffe7b0")
-			sign.outline_size = 6
-			sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			sign.visibility_range_end = 45.0
-			var front: Transform3D = architecture.village_doors[site]
-			sign.position = front * Vector3(0,2.60,-1.22)
-			add_child(sign)
 	add_child(lamp)
 	lamp.light_color=Color("#fff0d4")
 	lamp.rotation_degrees=Vector3(-35,-32,0)
@@ -290,6 +288,7 @@ func build(name_value:String,seed_value:int,altitude:float,font:Font,rank:int=-1
 	walker_body=WalkerBody.new()
 	walker.add_child(walker_body)
 	walker_body.build()
+	walker_body.bind_ground(walk_height)
 	walker_body.hide()
 	effects.rng.seed = seed_value+509
 	add_child(effects)
@@ -537,6 +536,9 @@ func build_ui(font:Font)->void:
 	speak_button.text="交谈  E"
 	speak_button.pressed.connect(speak_to_neighbor)
 	speak_button.hide()
+	context_bar.add_child(shutter_button)
+	shutter_button.pressed.connect(request_shutter)
+	shutter_button.hide()
 	context_bar.add_child(stop_button)
 	stop_button.text="结束"
 	stop_button.pressed.connect(clear_activity)
@@ -665,6 +667,8 @@ func neighborhood(point:Vector2)->String:
 	return CityLayout.neighborhood_at(city_layout,point)
 
 func clear_activity()->void:
+	if watched>=0 and watch_focus!=0:camera.fov=watch_fov
+	watch_focus=0
 	guide.clear()
 	guide_name=""
 	watched=-1
@@ -674,6 +678,7 @@ func clear_activity()->void:
 	context_text.hide()
 	stop_button.hide()
 	speak_button.hide()
+	shutter_button.hide()
 
 func visit_frontage(site:Dictionary)->void:
 	clear_activity()
@@ -702,6 +707,7 @@ func observe_resident(index:int)->void:
 	var p:Dictionary=townsfolk.resident_state(index)
 	if p.is_empty():return
 	watched=index
+	watch_fov=camera.fov
 	on_foot=false
 	if walker_body!=null: walker_body.hide()
 	clear_zoom_requests()
@@ -716,6 +722,67 @@ func observe_resident(index:int)->void:
 	heading=atan2(facing.x,facing.y)+.36
 	refresh_camera()
 	context_timer=0.
+
+func resident_focus_point(person:Dictionary)->Vector3:
+	if watch_focus==0:return person.position+Vector3.UP*1.1
+	var row=[]
+	if watched<townsfolk.people.size():row=townsfolk.people[watched]
+	elif townsfolk.local_people.has(watched):row=townsfolk.local_people[watched].figure
+	var height:float=[1.1,1.14,.31,1.50][watch_focus]
+	if row.is_empty():return person.position+Vector3.UP*height
+	var actor:Node3D=row[0]
+	if actor.has_meta("housekeeping"):
+		var job=actor.get_meta("housekeeping")
+		if job.active:
+			if watch_focus==1:
+				var midpoint:Vector3=job.hand_goals[0].lerp(job.hand_goals[1],.60)
+				return actor.transform*(midpoint+Vector3.UP*.114)
+			if watch_focus==3:return actor.transform*actor.get_meta("head").position
+	var offset=Vector3(0.,height,-.13 if watch_focus==1 else .0)
+	return actor.position+actor.basis*offset
+
+func cycle_resident_focus()->void:
+	if watched<0 or on_foot:return
+	watch_focus=(watch_focus+1)%RESIDENT_FOCUS.size()
+	var person:Dictionary=townsfolk.resident_state(watched)
+	target=resident_focus_point(person)
+	radius=[4.4,1.85,1.49,1.20][watch_focus]
+	elevation=[.125,.12,.072,.015][watch_focus]
+	camera.fov=watch_fov if watch_focus==0 else 36.
+	clear_zoom_requests()
+	context_timer=0.
+
+func shutter_option()->String:
+	if not on_foot or shutter_action.active or view_inspection_height<EYE_HEIGHT:return ""
+	var window=shop_daylight.nearest(walker.position)
+	if not is_instance_valid(window):return ""
+	if leisure.nearby_index()>=0:return ""
+	if window.staffed:return window.staff_option(townsfolk,walker.position)
+	var option:String=shutter_action.option(window,walker.position)
+	if option.is_empty():return ""
+	# A viewpoint can be entered by selecting a location. Reject an embedded
+	# start so wall recovery cannot displace a player attempting to reach.
+	var body=walker.get_child(0) as CollisionShape3D
+	var clear=PhysicsShapeQueryParameters3D.new()
+	clear.shape=body.shape
+	clear.collision_mask=1
+	clear.transform=body.global_transform
+	clear.exclude=[walker.get_rid()]
+	if not get_world_3d().direct_space_state.intersect_shape(clear,1).is_empty():return ""
+	return option
+
+func request_shutter()->bool:
+	if shutter_option().is_empty():return false
+	var window=shop_daylight.nearest(walker.position)
+	if not window.staffed:
+		return shutter_action.begin(self,window)
+	var answer:String=window.ask_staff(townsfolk,walker.position)
+	if answer.is_empty():return false
+	dialogue=answer
+	dialogue_until=elapsed+3.4
+	context_timer=.0
+	shutter_button.hide()
+	return true
 
 func speak_to_neighbor()->void:
 	if not on_foot:return
@@ -742,13 +809,16 @@ func find_neighbor()->void:
 func update_activity(dt:float)->void:
 	if watched>=0:
 		var seen:Dictionary=townsfolk.resident_state(watched)
-		target=seen.position+Vector3.UP*1.1
+		target=resident_focus_point(seen)
 	context_timer-=dt
 	if context_timer>0:return
 	context_timer=.32
 	var text:=""
 	if on_foot: find_neighbor()
 	else: nearby_resident=-1
+	var option=shutter_option()
+	shutter_button.visible=not option.is_empty()
+	if shutter_button.visible:shutter_button.text=option+"  F"
 	speak_button.visible=nearby_resident>=0
 	stop_button.visible=watched>=0 or not guide.is_empty()
 	if watched>=0:
@@ -960,7 +1030,7 @@ func toggle_third_person()->void:
 	if person_button!=null:
 		person_button.text="第一人称" if third_person else "第三人称"
 	if walker_body!=null:
-		walker_body.visible=third_person and on_foot
+		walker_body.visible=(third_person or shutter_action.active) and on_foot
 	refresh_camera()
 
 func bakery()->Dictionary:
@@ -1036,6 +1106,7 @@ func select_sky(_mode:int) -> void:
 	refresh_camera()
 
 func start_walk(point:Vector3)->void:
+	if shutter_action.active:shutter_action.stop(self)
 	if not on_foot: flight_elevation=clampf(asin(clampf(camera.basis.z.y,-1.,1.)),MapCamera.ORBIT_PITCH_MIN,MapCamera.ORBIT_PITCH_MAX) if chart.mode==0 else view_elevation
 	if watched>=0: clear_activity()
 	relocated.emit()
@@ -1092,12 +1163,10 @@ func follow_camera_position(pivot:Vector3,desired:Vector3)->Vector3:
 	return pulled
 
 func walk_height(x:float,z:float)->float:
-	var bed:float=land.height_at(x,z)
-	if absf(z+65.)<2.65 and absf(x-land.river_x(-65.))<39.:
-		return maxf(.08,bed)
-	return bed
+	return land.street_height_at(x,z)
 
 func refresh_camera(weight:float=1.)->void:
+	if shutter_action.active and not on_foot:shutter_action.stop(self)
 	if not on_foot and walker_body!=null: walker_body.hide()
 	camera.near=.09
 	if on_foot:
@@ -1107,16 +1176,18 @@ func refresh_camera(weight:float=1.)->void:
 			camera.near=clampf(view_inspection_height*.12,.001,.09)
 		if third_person and view_inspection_height>=EYE_HEIGHT:
 			var back:=Vector3(sin(heading),0,cos(heading))
+			var across:=Vector3(back.z,0.,-back.x)*.405
 			var pivot:=Vector3(walker.position.x,ground_height+1.38,walker.position.z)
-			var desired:=Vector3(walker.position.x,ground_height,walker.position.z)+Vector3.UP*(1.52+elevation*.85)+back*FOLLOW_DISTANCE
+			var desired:=Vector3(walker.position.x,ground_height,walker.position.z)+Vector3.UP*(1.49+elevation*.85)+back*FOLLOW_DISTANCE+across
 			camera.position=follow_camera_position(pivot,desired)
 			camera.position.y=maxf(camera.position.y,walk_height(camera.position.x,camera.position.z)+.42)
-			camera.look_at(Vector3(walker.position.x,ground_height+1.22,walker.position.z))
+			var space:=smoothstep(.75,2.5,camera.position.distance_to(pivot))
+			camera.look_at(Vector3(walker.position.x,ground_height+1.125,walker.position.z)+across*space)
 			if walker_body!=null:
 				walker_body.show()
-				walker_body.present(walker.velocity.length()>.05,0.016,heading,walker.velocity.length()>2.4)
+				if not walker_body.previous.is_finite():walker_body.rotation.y=heading
 		else:
-			if walker_body!=null: walker_body.hide()
+			if walker_body!=null:walker_body.visible=shutter_action.active
 			camera.position=Vector3(walker.position.x,ground_height+view_inspection_height,walker.position.z)
 			var tilt:=MapCamera.inspection_pitch(view_inspection_height,elevation)
 			camera.look_at(camera.global_position+MapCamera.aim_direction(heading,tilt))
@@ -1129,7 +1200,9 @@ func refresh_camera(weight:float=1.)->void:
 		view_elevation=lerpf(view_elevation,elevation,weight)
 		var back:=Vector3(sin(view_heading),0,cos(view_heading))
 		camera.position=view_target+(back*cos(view_elevation)+Vector3.UP*sin(view_elevation))*view_radius
-		camera.position.y=maxf(camera.position.y,walk_height(camera.position.x,camera.position.z)+(1.35 if tracked_animal.is_empty() else .43))
+		var eye_minimum:=1.35 if tracked_animal.is_empty() else .43
+		if watched>=0 and watch_focus!=0:eye_minimum=.24
+		camera.position.y=maxf(camera.position.y,walk_height(camera.position.x,camera.position.z)+eye_minimum)
 		if is_instance_valid(following) and tracked_animal.is_empty():
 			var ray := PhysicsRayQueryParameters3D.create(view_target,camera.position,1)
 			var hit := get_world_3d().direct_space_state.intersect_ray(ray)
@@ -1163,6 +1236,8 @@ func refresh_camera(weight:float=1.)->void:
 	instructions.text = instructions.text.replace("WASD",Preferences.movement_hint()).replace("Shift",Preferences.key_name("run"))
 	instructions.text += " · 近处可点鸟兽"
 	if households.village_world != null: instructions.text += "或村民"
+	if watched>=0:
+		instructions.text="跟随 · "+RESIDENT_FOCUS[watch_focus]+"　T 切换全身、手边、步态、眉眼 · 右键环视 · 滚轮缩放 · F8/F10 隐藏界面"
 	if chart.mode>0: instructions.text=chart.caption()
 
 func clear_zoom_requests()->void:
@@ -1207,7 +1282,9 @@ func zoom(inward:bool)->void:
 		walking_pending=false
 	if inward:
 		zoom_out_pending=false
-		if not tracked_animal.is_empty():
+		if watched>=0 and watch_focus!=0:
+			radius=maxf(.68,radius*MapCamera.STEP)
+		elif not tracked_animal.is_empty():
 			radius=maxf(.45 if tracked_sparrow>=0 else 1.14,radius*MapCamera.STEP)
 		elif radius<=5.1:
 			walking_pending=view_radius>6.5
@@ -1221,24 +1298,42 @@ func zoom(inward:bool)->void:
 func _physics_process(dt:float)->void:
 	if not is_visible_in_tree() or has_modal(): return
 	var input=Preferences.movement()
+	if shutter_action.active:
+		if input.length_squared()>0.:shutter_action.stop(self)
+		else:
+			shutter_action.step(self,dt)
+			return
 	if input.length_squared()==0: return
 	if watched>=0: clear_activity()
 	sky_watch=false
 	input=input.normalized()
 	var dir=Vector3(input.x,0,input.y).rotated(Vector3.UP,heading)
 	if on_foot:
-		var old=walker.position
-		walker.velocity=dir*(4.5 if Preferences.pressed("run") else WALK_SPEED)*view_inspection_height/EYE_HEIGHT
-		walker.move_and_slide()
-		if not walk_bounds.has_point(Vector2(walker.position.x,walker.position.z)):
-			crossed_boundary.emit(Vector2(walker.position.x,walker.position.z),true)
-			return
-		if under_water(walker.position.x,walker.position.z,walk_height(walker.position.x,walker.position.z)):
-			walker.position=old
-		walker.position.y=walk_height(walker.position.x,walker.position.z)
+		move_walker(dir,dt,Preferences.pressed("run"))
 	else:
 		translate_target(dir*dt*maxf(4.,radius*.42))
 	if on_foot: refresh_camera()
+
+func move_walker(dir:Vector3,dt:float,running:bool):
+	const Space=preload("res://atlas/pedestrian_space.gd")
+	if dt<=0.:return
+	var old=walker.position
+	var wanted=dir*(4.5 if running else WALK_SPEED)*view_inspection_height/EYE_HEIGHT*dt
+	var nearby=Space.gather(households)
+	nearby.append_array(Space.citizens(townsfolk,old,wanted))
+	var vehicles=Space.traffic_space(old,wanted,traffic.parties)
+	walker.velocity=Space.clip(old,wanted,nearby,vehicles)/dt
+	walker.move_and_slide()
+	# A wall can redirect the original slide into another pedestrian.
+	var moved=walker.position-old
+	if moved.distance_squared_to(Space.clip(old,moved,nearby,vehicles))>.000001:walker.position=old
+	if not walk_bounds.has_point(Vector2(walker.position.x,walker.position.z)):
+		crossed_boundary.emit(Vector2(walker.position.x,walker.position.z),true)
+		return
+	var bed:=walk_height(walker.position.x,walker.position.z)
+	if under_water(walker.position.x,walker.position.z,bed):
+		walker.position=old
+	walker.position.y=walk_height(walker.position.x,walker.position.z)
 
 func fill_animal_menu() -> void:
 	var menu := animal_menu.get_popup()
@@ -1256,11 +1351,10 @@ func fill_animal_menu() -> void:
 			if not member.has("body") or not member.get("alive",true): continue
 			var who := "%s %d 号" % [group[1], i+1]
 			if group[1]=="鹿":
-				who = ("门外" if member.home.x>0 else "林缘")+who
-				if member.stage=="幼年": who += "（幼鹿）"
+				who=life.Cervids.tracking_name(member,i)
 			menu.add_item("%s　·　%s" % [who,member.activity])
 			menu.set_item_metadata(menu.item_count-1,{"actor":weakref(member.body),"who":who,
-				"animal":member,"height":group[2],"distance":group[3]})
+				"animal":member,"height":group[2],"distance":group[3]*(life.Cervids.SCALE[life.cervid] if group[1]=="鹿" else 1.)})
 			shown += 1
 			if shown>=group[4]: break
 	if life.avian!=null:
@@ -1428,7 +1522,7 @@ func observed_animals(include_fallen := false) -> Array[Dictionary]:
 			var sex := "雌" if animal.sex=="F" else "雄"
 			var health := "患病" if animal.sick else ("饥瘦" if animal.get("condition",100)<65 else "健康")
 			var condition := "%s · %s" % [health,deer.activity] if animal.alive else "已死 · %s" % animal.cause
-			record.activity = "%s · %s鹿 · %s · %s" % [wildlife.Population.stage(wildlife.population,animal),sex,age,condition]
+			record.activity = "%s · %s%s · %s · %s" % [wildlife.Population.stage(wildlife.population,animal),sex,wildlife.Cervids.LABEL[wildlife.cervid],age,condition]
 			if i >= wildlife.Population.RULES.deer.founders:
 				var dam: Dictionary = wildlife.population.animals[animal.mother]
 				var dam_scene: Dictionary = wildlife.animals[animal.mother]
@@ -1602,8 +1696,9 @@ func _unhandled_input(event:InputEvent)->void:
 		get_viewport().set_input_as_handled()
 		return
 	if has_modal(): return
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_T and on_foot:
-		toggle_third_person()
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_T and (on_foot or (watched>=0 and chart.mode==0)):
+		if on_foot:toggle_third_person()
+		else:cycle_resident_focus()
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode==KEY_F10 or event.keycode==KEY_F8):
@@ -1612,6 +1707,9 @@ func _unhandled_input(event:InputEvent)->void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_E and on_foot:
 		speak_to_neighbor()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F and request_shutter():
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F and leisure.nearby_index()>=0:
@@ -1686,12 +1784,26 @@ func update_market_speech() -> void:
 				"porch": line_index = 3
 	if line_index != last_line:
 		last_line = line_index
+		vendor_greeting=elapsed if line_index==1 else -INF
 		if line_index > 0:
 			market_speech.text = "%s　「%s」" % [merchant_voice[0],merchant_voice[line_index]]
 			line_until = elapsed + 7.
 	market_row.visible = line_index > 0
 	market_speech.visible = line_index > 0 and elapsed < line_until
 	if flask_button != null: flask_button.visible = line_index == 1
+
+func harvest_visuals():
+	const Cuts=preload("res://atlas/cut_stalks.gd")
+	if households.village_world!=null:
+		if farm.stage!="ripe":return
+		for worker in households.residents.values():
+			if worker.high_detail and worker.field_tools!=null:
+				Cuts.sweep(grain_rows,worker.field_tools,worker.near_body)
+	elif not farmsteads.plots.is_empty():
+		for r in households.street_evening.routines:
+			if not r.has("assigned_plot") or not r.get("visual",{}).get("active",false):continue
+			if r.assigned_plot<0 or r.visual.model.activity!="reap":continue
+			Cuts.sweep(farmsteads.plots[r.assigned_plot].grain,r.row[0].get_meta("field_tool"),r.visual.model)
 
 func hear_flask() -> void:
 	if market_flask == null or not flask_button.is_visible_in_tree(): return
@@ -1708,6 +1820,7 @@ func hear_flask() -> void:
 	heading = .26
 	elevation = .18
 	refresh_camera()
+	vendor_greeting=-INF
 	market_speech.text = market_flask.shake(heard_reply)
 	line_until = elapsed + 7.
 	market_speech.show()
@@ -1718,12 +1831,17 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	households.street_evening.field_season = maxi(0, ["春","夏","秋","冬"].find(season_name))
 	households.street_evening.field_weather = weather
 	farmsteads.refresh(self,world_hour,households.street_evening.field_season)
-	traffic.refresh(world_hour)
+	traffic.refresh(world_hour,walker.position if on_foot else Vector3.INF)
 	if road_panel.visible and destination_picker.selected>=0 and quote_minute!=floori(world_hour*60.):
 		refresh_quote()
 		quote_minute = floori(world_hour*60.)
 	dusk_button.text = "等到傍晚" if hour < 17.75 else "等到明日傍晚"
+	households.visitor_eye=camera.global_position if on_foot and camera.current else Vector3.INF
+	var speaking=last_line==1 and elapsed<line_until and is_finite(vendor_greeting)
+	households.vendor_line=merchant_voice[1] if speaking else ""
+	households.vendor_speaking=elapsed-vendor_greeting if speaking else INF
 	households.animate(elapsed,hour)
+	harvest_visuals()
 	if market_flask != null: market_flask.present(merchant,flask_hand,dt)
 	update_market_speech()
 	var season_index := maxi(0, ["春","夏","秋","冬"].find(season_name))
@@ -1786,6 +1904,8 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 		zoomed_out.emit()
 		return
 	townsfolk.set_observer(walker.position if on_foot else view_target,0. if on_foot else view_radius,watched)
+	townsfolk.foot_traffic.watch_walker(walker.position if on_foot else Vector3.INF,camera.position if third_person else Vector3.INF)
+	if on_foot and elapsed<townsfolk.conversation_until:townsfolk.conversation_position=walker.position
 	townsfolk.animate(elapsed,hour)
 	leisure.update(dt,hour)
 	update_activity(dt)
@@ -1844,11 +1964,13 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 		atmosphere.ambient_light_energy=maxf(atmosphere.ambient_light_energy,.22)
 		lamp.light_energy=maxf(lamp.light_energy,.28)
 	# Human-scale cascades keep feet and posts anchored. Increase coverage for roof views.
-	lamp.directional_shadow_max_distance=48. if not tracked_animal.is_empty() else (145. if on_foot else clampf(140.+view_radius*.94,160.,1250.))
+	var field_view:=selection in [5,7,8,12,13,HAWK_VIEW,YARD_VIEW] and not sky_watch
+	lamp.directional_shadow_max_distance=MeshLod.shadow_reach(view_radius,view_elevation,field_view,on_foot,not tracked_animal.is_empty())
 	lamp.shadow_opacity=1.-.59*smoothstep(.48,.98,weather.cloud)
 	atmosphere.ambient_light_energy*=lerpf(1.16,1.04,heavens.daylight)
 	lamp.light_energy*=lerpf(1.05,1.16,heavens.daylight)
 	oil_lamps.update(heavens.sun_dir.y,elapsed)
+	shop_daylight.illuminate(camera.position,heavens,weather.cloud,weather.precip)
 	street_details.illuminate(camera.position,heavens.daylight,hour,weather,field_season)
 	land.water_material.set_shader_parameter("water_sun",heavens.sun_dir)
 	land.water_material.set_shader_parameter("water_moon",heavens.moon_dir)
@@ -1865,10 +1987,13 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	Almanac.present_air(atmosphere,weather,heavens.daylight,on_foot or radius<120.,altitude)
 	MeshLod.present(self,on_foot or radius<180.,camera)
 	lod_close=bool(get_meta("lod_close",false))
-	if walker_body!=null and third_person and on_foot:
-		walker_body.present(walker.velocity.length()>.05,dt,heading,walker.velocity.length()>2.4)
+	if walker_body!=null and (third_person or shutter_action.active) and on_foot:
+		walker_body.present(walker.velocity.length()>.05,dt,heading,walker.velocity.length()>2.4,traffic.parties)
 		var walker_band:int=MeshLod.choose_band(camera.global_position.distance_to(walker_body.global_position),0)
 		walker_body.set_lod(walker_band)
+		if shutter_action.active:
+			walker_body.walker_head.visible=third_person
+			walker_body.gait.neck.visible=third_person
 	if street_audio!=null:
 		var walking:=on_foot and walker.velocity.length()>.05
 		var market_near:=local_point().distance_to(Vector2(-82.,0.))<48. or selection in [1,RAIN_NIGHT_VIEW]
@@ -1890,7 +2015,7 @@ func present(dt:float,weather:Dictionary,season_name:String,weather_name:String,
 	if watching_pack:
 		var wildlife = nature.wildlife
 		var living: int = wildlife.animals.filter(func(deer: Dictionary): return deer.alive).size()
-		caption.text += "　鹿群 %d 只　林缘的狼 · %s" % [living,wildlife.wolves[0].activity]
+		caption.text += "　鹿群 %d 只　狼群 · %s" % [living,wildlife.pack_brief()]
 		if not wildlife.pups.is_empty(): caption.text += "　窝中幼狼 %d 只" % wildlife.pups.size()
 	if selection == 5 and tracked_animal.is_empty():
 		caption.text += "　%s · %s" % ["水田" if farm.crop == "稻" else "旱田",Crop.describe(farmsteads.plots[farmsteads.displayed].state if not farmsteads.plots.is_empty() else farm)]

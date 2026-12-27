@@ -18,6 +18,7 @@ static func give_way(routes:Array,ground):
 		var offset:=0.
 		for j in traders:
 			if j==i:continue
+			if r.get("walking",false) and routes[j].get("walking",false) and r.get("lane_velocity",Vector3.ZERO).dot(routes[j].get("lane_velocity",Vector3.ZERO))<0.:continue
 			var gap:Vector3=r.position-routes[j].position
 			if absf(gap.x)>3. or absf(gap.z)>=.86:continue
 			var side:=signf(gap.z) if absf(gap.z)>.001 else (1. if i<j else -1.)
@@ -29,6 +30,54 @@ static func give_way(routes:Array,ground):
 			pos.z+=clampf(offset,-.44,.44)
 			pos.y=ground.height_at(pos.x,pos.z)
 			a.position=pos
+	crossing(routes,ground)
+
+# An eastbound trader and a northbound villager meet at a moving point.
+# Measure the miss distance perpendicular to their relative velocity.
+# Both can step sideways while keeping their scheduled forward progress.
+static func crossing(routes:Array,ground):
+	var walkers=[]
+	for r in routes:
+		if r.stage!="duty" or not r.get("walking",false) or not r.row[0].visible:continue
+		if r.row[5] not in ["行商","乡人","脚夫"]:continue
+		var speed:Vector3=r.get("lane_velocity",Vector3.ZERO)
+		if speed.length_squared()<.1:continue
+		var side=Vector3(speed.z,0.,-speed.x).normalized()
+		walkers.append({"r":r,"v":speed,"side":side,"shift":0.,"rate":0.})
+	for i in walkers.size():
+		var a=walkers[i]
+		for j in range(i+1,walkers.size()):
+			var b=walkers[j]
+			if a.v.dot(b.v)>.01:continue
+			var delta:Vector3=a.r.position-b.r.position
+			if delta.length_squared()>12.25:continue
+			var rel:Vector3=a.v-b.v
+			var axis=rel.normalized()
+			var along=delta.dot(axis)
+			if absf(along)>=3.4:continue
+			var normal=Vector3(axis.z,0.,-axis.x)
+			var miss=normal.dot(delta)
+			var width=1.03 if "脚夫" in [a.r.row[5],b.r.row[5]] else .86
+			if absf(miss)>=width:continue
+			var ax:float=a.side.dot(normal)
+			var bx:float=b.side.dot(normal)
+			# In a head-on tie both bear right. A small tolerance absorbs
+			# rounding when the schedule is sampled at different frame rates.
+			var span=(width*(signf(miss) if absf(miss)>.002 else -1.)-miss)/(ax*ax+bx*bx)
+			var u=clampf((absf(along)-.64)/2.76,0.,1.)
+			var step=span*(1.-smoothstep(0.,1.,u))
+			var rate=-span*6.*u*(1.-u)*signf(along)*rel.length()/2.76
+			a.shift+=ax*step
+			b.shift-=bx*step
+			a.rate+=ax*rate
+			b.rate-=bx*rate
+	for w in walkers:
+		if absf(w.shift)<.00001:continue
+		var actor:Node3D=w.r.row[0]
+		var pos:Vector3=actor.position+w.side*clampf(w.shift,-.87,.87)
+		pos.y=ground.height_at(pos.x,pos.z)
+		actor.position=pos
+		actor.rotation.y+=clampf(atan2(w.rate,w.v.length()),-.6,.6)*.74
 
 static func update(routes:Array,t:float,eye:Vector3):
 	var eligible:Array[int]=[]

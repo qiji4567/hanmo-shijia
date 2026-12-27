@@ -5,6 +5,7 @@ const RoadAtlas = preload("res://atlas/road_atlas.gd")
 const Party = preload("res://atlas/road_party.gd")
 const BUCKET := 8192.0
 const REACH := 1050.0
+const LANE := .75
 var land
 var rural_haul
 var book
@@ -39,7 +40,11 @@ func setup(ground, road_book, geometry: Layout) -> void:
 					if not bins.has(key): bins[key] = []
 					bins[key].append(segment)
 	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://atlas/country_farm.gdshader")
+	mat.shader = preload("res://atlas/road_earth.gdshader")
+	mat.set_shader_parameter("packed_scan",preload("res://atlas/surfaces/brown_mud.jpg"))
+	mat.set_shader_parameter("lane",LANE)
+	mat.set_shader_parameter("half_axle",Party.RunningGear.TRACK*.5)
+	mat.set_shader_parameter("small_axle",Party.RunningGear.TRACK*.5*Party.DONKEY_SCALE)
 	mat.set_shader_parameter("soil_scan",preload("res://atlas/surfaces/brown_mud_dry.jpg"))
 	mat.set_shader_parameter("timber_scan",preload("res://atlas/surfaces/brown_planks_03.jpg"))
 	material_override = mat
@@ -93,13 +98,15 @@ func redraw(center: Vector2) -> void:
 		var a := p.move_toward(seg.a, REACH)
 		var b := p.move_toward(seg.b, REACH)
 		var steps := maxi(1,ceili(a.distance_to(b)/10.))
-		var prev := _strip(a,dir.orthogonal(),seg.width)
+		var side:=dir.orthogonal()
+		var prev := _strip(a,side,seg.width)
+		var prev_xz:=a
 		for j in range(1,steps+1):
 			var next_xz := a.lerp(b,float(j)/steps)
-			var next := _strip(next_xz,dir.orthogonal(),seg.width)
+			var next := _strip(next_xz,side,seg.width)
 			var crossing: bool = land.habitat_at(next_xz.x,next_xz.y)=="water"
 			for k in range(prev.size()-1):
-				var tint := Color("#846c4b") if k in [2,4] else Color("#917957")
+				var tint := Color("#927b5e")
 				var verge := not crossing and (k==0 or k==prev.size()-2)
 				var indices := [k,k+1,k,k,k+1,k+1]
 				var vertices := [prev[k],prev[k+1],next[k],next[k],prev[k+1],next[k+1]]
@@ -107,8 +114,12 @@ func redraw(center: Vector2) -> void:
 					var edge: bool = indices[v]==0 or indices[v]==prev.size()-1
 					st.set_color(Color("#70593f") if crossing else tint)
 					st.set_uv2(Vector2(-1. if verge else (2. if crossing else 0.),0. if edge else 1.))
+					var xz:=Vector2(vertices[v].x,vertices[v].z)
+					var mid:=prev_xz if v in [0,1,4] else next_xz
+					st.set_uv(Vector2((xz-mid).dot(side),(mid-seg.a).dot(dir)))
 					st.add_vertex(vertices[v])
 			prev = next
+			prev_xz=next_xz
 		used = true
 	if used: st.generate_normals()
 	mesh = st.commit() if used else null
@@ -153,14 +164,14 @@ func refresh(center: Vector2, radius: float, hour: float) -> void:
 			if not actor:
 				actor = Party.new()
 				add_child(actor)
-				actor.build(crew.kind)
+				actor.build(crew.kind,crew.id)
 				actors[crew.id] = actor
 			active[crew.id] = true
 			var before: Vector2 = route_position(route,crew.progress-.00015)
 			var after: Vector2 = route_position(route,crew.progress+.00015)
 			var dir := before.direction_to(after)
 			if not crew.forward: dir = -dir
-			p += dir.orthogonal() * (1.35 if crew.kind == "行人" else .75)
+			p += dir.orthogonal() * (1.35 if crew.kind == "行人" else LANE)
 			actor.position = Vector3(p.x,surface_y(p),p.y)
 			actor.rotation.y = atan2(dir.x,dir.y)
 			actor.pose(crew.km*(1000. if crew.forward else -1000.),crew.moving,crew.cargo!="",crew.animal_activity)
@@ -174,7 +185,7 @@ func refresh(center: Vector2, radius: float, hour: float) -> void:
 			if actor == null:
 				actor = Party.new()
 				add_child(actor)
-				actor.build(wagon.kind)
+				actor.build(wagon.kind,wagon.id)
 				actors[wagon.id] = actor
 			active[wagon.id] = true
 			var direction := p.direction_to(next)

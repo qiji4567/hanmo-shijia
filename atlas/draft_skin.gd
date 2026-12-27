@@ -1,6 +1,7 @@
 extends "res://atlas/woodland_skin.gd"
 ## Independent equine loft. The shared section builder supplies normals, ring
-## stitching and two-bone weights for each continuous strip of hide.
+## stitching and flank weights for each continuous strip of hide.
+const SIDES:=56
 const LEATHER := Color("#442d23")
 const BRASS := Color("#be9653")
 var ass := false
@@ -58,9 +59,21 @@ func _barrel() -> void:
 		[1.048,1.94,.14,.122,-.674,4,4,0.],[1.131,1.867,.121,.106,-.775,4,4,0.],
 		[1.208,1.775,.107,.106,-.776,4,4,0.],[1.271,1.716,.112,.122,-.692,4,4,0.],
 		[1.322,1.681,.080,.107,-.614,4,4,0.],[1.351,1.664,.042,.07,-.52,4,4,0.]]
+
 	var start := vertices.size()
 	var crest := []
-	for ring in rings:
+	var sections:=[]
+	for i in rings.size():
+		if i>=21:
+			# Round the brow and bridge, concentrating loops at the wings.
+			var segments:=11 if i>23 else 4
+			for k in range(1,segments):
+				var row:Array=rings[i].duplicate()
+				for j in 5:
+					row[j]=cubic_interpolate(rings[i-1][j],rings[i][j],rings[i-2][j],rings[mini(i+1,rings.size()-1)][j],float(k)/segments)
+				sections.append(row)
+		sections.append(rings[i])
+	for ring in sections:
 		var x:float = ring[0]
 		var center := Vector3(x,ring[1],0.)
 		var depth:float = ring[2]
@@ -75,27 +88,114 @@ func _barrel() -> void:
 		var blend := Vector3(ring[5],ring[6],ring[7])
 		var mask := smoothstep(1.12,1.29,x)
 		_section(center,axis,depth,width,blend,back.lerp(muzzle,mask),flank.lerp(muzzle,mask),
-			cream.lerp(muzzle,mask),24,2.)
+			cream.lerp(muzzle,mask),SIDES,2.)
+		for i in range(vertices.size()-SIDES,vertices.size()):colors[i].a=.5
+		if x>1.13:_nasal_wings(x,center,axis,depth,width)
+		if x>=-.8 and x<=.63:_couple_flank(SIDES,1.44)
 		if x>=.32 and x<=.90:
 			crest.append([center+Vector3.BACK.cross(axis)*depth,blend])
-	_stitch(start,24)
+	_stitch(start,SIDES)
+	trunk_end=vertices.size()
+	_mane(crest)
+
+# The same distances along the crest drive the colour and bend of
+# neighbouring locks. Each root interpolates the two actual skin rings.
+func _mane(crest:Array) -> void:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=4130
 	for i in range(crest.size()-1):
-		var a:Vector3 = crest[i][0]
-		var b:Vector3 = crest[i+1][0]
-		for j in 7:
-			var u := j/7.
-			var at := a.lerp(b,u)
-			var k := float(i*7+j)
-			var side := 1. if j%3 else -1.
-			var fall := (.12+.041*sin(k*3.23))
-			var tip := Vector3(-.08,-fall,.123*side)
-			if ass: tip = Vector3(-.055,.071+.015*sin(k*3.),.025*side)
-			var lock := vertices.size()
-			var blend:Vector3 = crest[i if j<4 else i+1][1]
-			_section(at-Vector3.UP*.042,Vector3.UP,.046,.032,blend,mane,mane,mane,7)
-			_section(at+Vector3(-.025,.035,side*.042),Vector3.UP,.032,.025,blend,mane,mane,mane,7)
-			_section(at+tip,Vector3.UP,.006,.005,blend,mane,mane,mane,7)
-			_stitch(lock,7)
+		var a:Vector3=crest[i][0]
+		var b:Vector3=crest[i+1][0]
+		var count:=ceili(a.distance_to(b)*(470. if ass else 630.))
+		var from:=_crest_weights(crest[i][1])
+		var to:=_crest_weights(crest[i+1][1])
+		for j in count:
+			var u:=(j+rng.randf())/count
+			var at:=a.lerp(b,u)
+			var side:=-1. if j%3==0 else 1.
+			var fine:=j%5>=2
+			var wave:=sin(at.y*37.+at.x*21.)
+			var width:=rng.randf_range(.0006,.0022) if fine else rng.randf_range(.006,.012)
+			var height:=rng.randf_range(.79,1.18)*(.87+.13*sin(at.y*47.))
+			var fall:=height*(.123 if side<0. else .21)*smoothstep(1.54,1.77,at.y)
+			var part:=rng.randf_range(-.031,.031)
+			var end:=rng.randf_range(.155,.191)*side
+			var lift:=Vector3(-.044+.35*part,.085+.42*part,.052*side)
+			var bend:=Vector3(-.065+part+.018*wave,.014,end*1.13)
+			var tip:=Vector3(-.163+part-.029*wave,-fall,end+.02*sin(at.y*53.))
+			if ass:
+				lift=Vector3(-.014,.038,.021*side)
+				bend=Vector3(-.037,.072*height,.029*side)
+				tip=Vector3(-.063+part,.092*height,rng.randf_range(.009,.037)*side)
+			var tint:=mane*rng.randf_range(.86,1.38)
+			if not ass:tint*=1.19
+			tint.a=1.
+			var start:=vertices.size()
+			var w:=from.lerp(to,u)
+			var root:=at+Vector3(.008,-.023,.012*side)
+			for k in 6:
+				var t:=k*.2
+				var center:=root.bezier_interpolate(at+lift,at+bend,at+tip,t)
+				var tangent:=root.bezier_derivative(at+lift,at+bend,at+tip,t).normalized()
+				if not ass:
+					center.x+=sin(t*TAU+wave)*.013*sin(t*PI)
+				var along:=Vector3(1.,.76,.05*side).slide(tangent).normalized()
+				var normal:=(Vector3(0.,.58*(1.-t),side)+tangent.cross(along)*.23).normalized()
+				var span:=along*width*(1.-.99*t*t)*(1.+.83*(1.-t))
+				for edge in 2:
+					vertices.append(center+span*(2.*edge-1.))
+					normals.append(normal)
+					uv.append(Vector2(edge,t))
+					uv2.append(Vector2(at.x+at.y*.63,-1.))
+					colors.append(tint)
+					bones.append_array(PackedInt32Array([1,2,3,4]))
+					weights.append_array(PackedFloat32Array([w.x,w.y,w.z,w.w]))
+				if k==0:continue
+				var n:=start+2*k
+				indices.append_array(PackedInt32Array([n-2,n,n-1,n-1,n,n+1,n-1,n,n-2,n+1,n,n-1]))
+
+func _crest_weights(blend:Vector3)->Vector4:
+	var w:=Vector4.ZERO
+	w[int(blend.x)-1]+=1.-blend.z
+	w[int(blend.y)-1]+=blend.z
+	return w
+
+# A teardrop hollow and its raised lip on each side of the muzzle.
+# Store two tangent displacements in the otherwise constant trunk tag
+# and opacity. Both fade to zero in unmodified skin outside the rim.
+func _nasal_wings(x:float,center:Vector3,axis:Vector3,depth:float,width:float)->void:
+	var up:=Vector3.BACK.cross(axis)
+	for j in SIDES:
+		# Concentrate the same number of samples on the curved alar rim.
+		# Ease out of the regular rings before the hollow starts.
+		var slot:=mini(j,SIDES-j)
+		var arc:=.50+.052*(slot-4)
+		if slot<4:arc=.125*slot
+		if slot>24:arc=lerpf(1.54,PI,(slot-24)/4.)
+		var theta:=lerpf(TAU*slot/SIDES,arc,smoothstep(1.13,1.256,x))
+		var i:=vertices.size()-SIDES+j
+		var side:=1. if j<=SIDES/2 else -1.
+		var surface:=center+up*(cos(theta)*depth)+Vector3.BACK*(sin(theta)*width*side)
+		vertices[i]=surface
+		uv[i]=Vector2(surface.x,surface.y)
+		uv2[i].x=surface.z
+		var along:=(x-1.302)/.032
+		var across:=(theta-1.046-.175*along)/.296
+		var radius:=Vector2(along,across*(1.+.12*clampf(along,-1.,1.))).length()
+		if radius>=1.85:continue
+		var inward:=1.-smoothstep(.31,.97,radius)
+		var lip:=1.-smoothstep(0.,.43,absf(radius-1.04))
+		var normal:=Vector3(.63,-.04,side*.78).normalized()
+		var pos:=vertices[i]+normal*(.006*lip-.014*inward)
+		vertices[i]=pos
+		uv[i]=Vector2(pos.x,pos.y)
+		var flex:=smoothstep(.15,.79,radius)*(1.-smoothstep(1.03,1.85,radius))
+		uv2[i]=Vector2(pos.z,2.+.25*clampf(along,-1.,1.)*flex)
+		var edge:=Color("#786359") if ass else Color("#523c30")
+		var tint:=colors[i].lerp(edge,1.-smoothstep(1.01,1.72,radius))
+		tint=tint.lerp(Color("#1d1111"),1.-smoothstep(.49,.97,radius))
+		tint.a=.5+.5*clampf(across,-1.,1.)*flex
+		colors[i]=tint
 
 func _features() -> void:
 	# Underside of the jaw hinges independently as the animal chews.
@@ -110,16 +210,12 @@ func _features() -> void:
 	_stitch(start,14)
 	for i in 2:
 		var s := 1. if i==1 else -1.
-		var nose := snout+Vector3(.013,.024,.089*s)
-		_oval(nose,Vector3(.039,.03,.023),muzzle.darkened(.18),4)
-		_oval(nose+Vector3(.009,.006,.008*s),Vector3(.029,.021,.018),Color("#241813"),4)
 		var eye := p[4]+Vector3(.167,.012,.141*s)
 		if ass: eye.z = .15*s
-		_oval(eye-Vector3(.009,-.006,.014*s),Vector3(.059,.038,.023),cream if ass else back,4,1.)
-		_oval(eye,Vector3(.038,.023,.017),Color("#271c19"),4,4.)
-		_oval(eye+Vector3(.007,0.,s*.009),Vector3(.027,.018,.014),Color("#503523"),4,4.)
-		_oval(eye+Vector3(.008,.001,s*.019),Vector3(.02,.012,.007),Color("#130f0e"),4,4.)
-		_oval(eye+Vector3(.018,.008,s*.025),Vector3(.006,.004,.003),Color("#fff8e0"),4,4.)
+		_oval(eye-Vector3(.009,-.004,.016*s),Vector3(.058,.037,.023),flank if ass else back,4,1.,18)
+		_oval(eye,Vector3(.041,.024,.021),Color("#23191a"),4,4.,24)
+		_eyelids(eye,s,flank.darkened(.10) if ass else back.lerp(flank,.25),
+			Color("#372923") if ass else Color("#271918"),Vector3(.041,.024,.021),3.)
 		var ear := vertices.size()
 		var delta := Vector3(-.105,.353,.101*s) if ass else Vector3(-.043,.201,.063*s)
 		for j in 9:
@@ -187,24 +283,36 @@ func _limb(i:int) -> void:
 	var start := vertices.size()
 	var rows := [[0,-.43,.02,0,base,.0],[0,-.24,.134,0,base,.11],
 		[0,.01,.185,0,base,.32],[0,.29,.172,0,base,.68],[0,.51,.144,0,base,.92],
-		[0,.79,.108,base,base+1,.12],[0,1.,.088,base,base+1,.51],
+		[0,.79,.108,base,base+1,.12],[0,.91,.096,base,base+1,.31],
+		[0,1.,.091,base,base+1,.51],[1,.07,.09,base,base+1,.71],
 		[1,.14,.09,base,base+1,.85],[1,.40,.082,base+1,base+2,.0],
-		[1,.76,.051,base+1,base+2,.11],[1,1.,.062,base+1,base+2,.5],
+		[1,.76,.051,base+1,base+2,.11],[1,.916,.06,base+1,base+2,.28],
+		[1,1.,.062,base+1,base+2,.5],[2,.086,.056,base+1,base+2,.72],
 		[2,.21,.042,base+1,base+2,.89],[2,.55,.039,base+2,base+3,.0],
 		[2,.81,.041,base+2,base+3,.11],[2,.98,.053,base+2,base+3,.49],
 		[2,1.13,.041,base+2,base+3,.93],[2,1.23,.046,base+2,base+3,1.]]
 	for row in rows:
 		var n:int = base+row[0]
-		var at := p[n].lerp(p[n+1],row[1])
+		var at := _limb_centre(base,n,row[1])
 		var r:float = row[2]
-		if hind and n<base+2: r *= 1.28
+		if hind:r*=1.+.28*(1.-smoothstep(1.91,2.24,row[0]+row[1]))
 		if n==base: at.z *= lerpf(.46,1.,smoothstep(-.32,.37,row[1]))
 		if n==base+2: at.x += .04*smoothstep(1.,1.24,row[1])
 		var tint := flank.lerp(mane,smoothstep(1.11,2.023,row[0]+row[1]))
 		if (i==0 or ass) and at.y<.215: tint = cream.lightened(.27)
-		_section(at,Vector3.DOWN,r,r*(.71 if n==base else .89),Vector3(row[3],row[4],row[5]),
+		var bind:=Vector3(row[3],row[4],row[5])
+		if n==base:
+			var emerge:=smoothstep(.03,.79,row[1])
+			at.z*=lerpf(.79 if ass else .85,1.,emerge)
+			r*=lerpf(.84,1.,emerge)
+			if row[3]==0:
+				bind.x=0. if hind else 1.
+				bind.z=smoothstep(-.19,.58,row[1])
+		_section(at,Vector3.DOWN,r,r*(.71 if n==base else .89),bind,
 			tint,tint,tint.darkened(.24),14)
 	_stitch(start,14)
+	for j in range(start,start+7*14):
+		_blend_root(j,p[base],SIDES,1.44)
 	start = vertices.size()
 	for j in 4:
 		var at := p[base+3]+Vector3(.041+.011*j,-.066-.03*j,0.)

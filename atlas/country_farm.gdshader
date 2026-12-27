@@ -8,6 +8,8 @@ uniform sampler2D timber_scan : source_color, repeat_enable, filter_linear_mipma
 uniform sampler2D clay_wall : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform int season = 0;
 uniform int crop_stage = 2;
+uniform bool has_stubble=false;
+uniform sampler2D stubble : filter_nearest, repeat_disable, hint_default_black;
 uniform bool rice = false;
 uniform float field_water = .35;
 uniform float ditch_water = .35;
@@ -28,6 +30,16 @@ void vertex() {
 	if (UV2.x > 6.5) {
 		float growth = crop_stage == 1 ? .23 : (crop_stage == 2 ? .70 : 1.0);
 		if (crop_stage == 5) growth = .22;
+		if(crop_stage==4 && has_stubble) {
+			int stem=int(round(COLOR.a*255.));
+			float remaining=texelFetch(stubble,ivec2(stem,INSTANCE_ID),0).r;
+			if(remaining>0.) {
+				// Keep a rooted stalk at the blade height. Sink the leaves
+				// and ear together so that no torn triangles remain in view.
+				if(UV2.x<8.5) VERTEX.y=-1.5;
+				growth=UV2.x<8.5 ? 1. : remaining;
+			}
+		}
 		vec2 soil_point=(MODEL_MATRIX*vec4(VERTEX,1.)).xz;
 		growth*=1.-crop_loss*.82*eaten_patch(soil_point);
 		VERTEX.y *= growth;

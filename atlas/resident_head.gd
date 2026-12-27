@@ -73,8 +73,8 @@ static func profile(t:float,angle:float,shape:Vector3,levels:Vector4) -> Vector3
 	var x:=cos(angle)*ring.y
 	var z:=around*(ring.z if around<0. else ring.w)
 	var lateral:=absf(x)
-	var bridge:=.015*exp(-pow(x/.015,2.)-pow((y-lerpf(levels.y,levels.z,.31))/.035,2.))
-	var tip:=.022*exp(-pow(x/.014,2.)-pow((y-levels.z-.010)/.010,2.))
+	var bridge:=.013*exp(-pow(x/.015,2.)-pow((y-lerpf(levels.y,levels.z,.31))/.035,2.))
+	var tip:=.015*exp(-pow(x/.016,2.)-pow((y-levels.z-.010)/.012,2.))
 	var wings:=.010*exp(-pow((lateral-.014)/.009,2.)-pow((y-levels.z-.003)/.008,2.))
 	var cheeks:=(.011+shape.x)*exp(-pow((lateral-.054)/.024,2.)-pow((y-levels.y+.027)/.034,2.))
 	var chin:=.010*exp(-pow(x/.031,2.)-pow((y+.089)/.021,2.))
@@ -95,12 +95,20 @@ static func head_point(angle:float,v:float,shape:Vector3,levels:Vector4,style:in
 	var hairline:=hairline_height(angle,levels.x,style)
 	var parting:float=[0.,.36,-.40,.22][style]
 	var lat:=lerpf(asin((hairline-.0125)/.1305),PI*.5,v)
-	var p:=profile(lat,angle,shape,levels)
-	var crown:=smoothstep(0.,.24,v)
-	var ridges:=.003*cos((angle+.19*sin(v*3.+angle+parting))*9.)*crown*(1.-v)
-	var roots:=lerpf(.984,1.021,smoothstep(.0,.063,v))
-	p*=Vector3(roots+.028*crown+ridges,roots+.025*crown,roots+.033*crown+ridges)
-	p.y+=.005*crown
+	# Drift the meridians in the direction of gathering. Keep each
+	# hairline sample in place and fade the locks under the knot.
+	var arc:=angle-1.5*PI-parting
+	var sweep:=(.22*sin(arc)+.10*parting+.051*sin(3.*arc+.54*style))*sin(PI*v)
+	var p:=profile(lat,angle+sweep,shape,levels)
+	var crown:=smoothstep(.0,.22,v)
+	var part:=exp(-pow(sin(arc*.5)/.061,2.))
+	var roots:=smoothstep(.0,.105,v)
+	var ridges:=.0011*cos(14.*arc+.7*sin(5.*angle)+v*.85)+.0005*cos(27.*arc+v)
+	var depth:=.00033+.00145*roots+.0040*crown
+	depth+=(ridges-.0028*part)*roots*(1.-smoothstep(.33,.89,v))
+	var out:=(p-Vector3.UP*.023).normalized()
+	p+=out*depth
+	p.y+=.003*crown
 	return p
 
 # The same edge is used for the small hairs on the skin in resident_face.gdshader.
@@ -119,28 +127,62 @@ static func hairline_height(angle:float,forehead:float,style:int)->float:
 static func head_mesh(shape:Vector3,levels:Vector4,style:int) -> ArrayMesh:
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var sides:=96 if style<0 else 72
+	var sides:=96
 	var rings:=80 if style<0 else 42
+	if style>=0:st.set_custom_format(0,SurfaceTool.CUSTOM_RGBA_FLOAT)
+	var samples:=PackedFloat32Array()
+	var lip_row:=-1
+	for j in range(rings+1):
+		var v:=float(j)/rings
+		if style<0:
+			var at:=.0125-.1305*cos(v*PI)
+			if absf(at-levels.w)<.0034:continue
+			if lip_row<0 and at>levels.w:
+				lip_row=samples.size()
+				for y in [-.00013,.00013]:samples.append(.5+asin((levels.w+y-.0125)/.1305)/PI)
+		samples.append(v)
+	rings=samples.size()-1
 	var points:=PackedVector3Array()
 	points.resize((rings+1)*sides)
 	for j in range(rings+1):
-		var v:=float(j)/rings
 		for i in sides:
-			points[j*sides+i]=head_point(TAU*i/sides,v,shape,levels,style)
+			points[j*sides+i]=head_point(TAU*i/sides,samples[j],shape,levels,style)
 	for j in range(rings+1):
 		for i in range(sides+1):
 			var slot:=i%sides
 			var across:=points[j*sides+(slot+1)%sides]-points[j*sides+posmod(slot-1,sides)]
 			var vertical:=points[mini(j+1,rings)*sides+slot]-points[maxi(j-1,0)*sides+slot]
 			st.set_normal(vertical.cross(across).normalized())
-			st.set_uv(Vector2(float(i)/sides,float(j)/rings))
+			st.set_uv(Vector2(float(i)/sides,samples[j]))
+			if style<0:st.set_uv2(Vector2(1. if j<=lip_row else .0,.0))
+			else:
+				var flow:=vertical.normalized()
+				st.set_custom(0,Color(flow.x*.5+.5,flow.y*.5+.5,flow.z*.5+.5,1.))
 			st.add_vertex(points[j*sides+slot])
 	for j in rings:
 		for i in sides:
+			# Reserve two distinct lip boundaries for the inner mouth.
+			if j==lip_row and i>=65 and i<79:continue
 			var index:=j*(sides+1)+i
 			var next:=index+sides+1
 			for vertex in [index,index+1,next,index+1,next+1,next]:
 				st.add_index(vertex)
+	if style<0:
+		# UV2.x carries the lower-jaw weight. Three interior rows fold
+		# into the face as the lip edges separate. Endpoints remain welded.
+		var first:=(rings+1)*(sides+1)
+		for j in 5:
+			var w:=1.-float(j)*.25
+			for i in range(65,80):
+				var p:=points[(lip_row+1)*sides+i].lerp(points[lip_row*sides+i],w)
+				st.set_normal(Vector3.FORWARD)
+				st.set_uv(Vector2(float(i)/sides,samples[lip_row]))
+				st.set_uv2(Vector2(w,1.))
+				st.add_vertex(p)
+		for j in 4:
+			for i in 14:
+				var index:=first+j*15+i
+				for k in [0,1,15,1,16,15]:st.add_index(index+k)
 	return st.commit()
 
 static func strands(grey:int,knot:bool,style:int,wisps:bool=false)->ShaderMaterial:
@@ -206,26 +248,27 @@ static func _strand_vertex(st:SurfaceTool,point:Vector3,normal:Vector3,uv:Vector
 	st.set_custom(0,flow)
 	st.add_vertex(point)
 
-static func flyaway_mesh(age_band:int,style:int,gathered:bool)->ArrayMesh:
-	var key:=Vector3i(age_band,style,int(gathered))
+static func flyaway_mesh(index:int,style:int,gathered:bool)->ArrayMesh:
+	var key:=Vector3i(index,style,int(gathered))
 	if flyaways.has(key): return flyaways[key]
-	var levels:Vector4=FACE_LEVELS[age_band]
+	var levels:Vector4=FACE_LEVELS[index/2]
+	var shape:Vector3=FACIAL_SHAPES[index]
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_custom_format(0, SurfaceTool.CUSTOM_RGBA_FLOAT)
-	for n in 36:
+	for n in 84:
 		var spin:=float(n)
-		var angle:=TAU*(spin+.37*sin(spin*2.3))/36.
+		var angle:=TAU*(spin+.37*sin(spin*2.3))/84.
 		var front:=maxf(-sin(angle),0.)
-		if front<.35 and n%3!=0: continue
-		var root_v:=.004+.02*fposmod(sin(spin*4.17)*43758.5,1.)
-		var root:Vector3=head_point(angle,root_v,Vector3.ZERO,levels,style)
-		var outward:=(root*Vector3(1.,.35,1.)).normalized()
+		if front>.88 and n%2==0:continue
+		var root_v:=.026+.05*fposmod(sin(spin*4.17)*43758.5,1.)
+		var root:Vector3=head_point(angle,root_v,shape,levels,style)
+		var outward:=(root-Vector3.UP*.023).normalized()
 		var along:=Vector3(-sin(angle),0.,cos(angle))
-		var length:=lerpf(.006,.016,front)
-		var tip:=root+outward*.0035+along*sin(spin*1.7)*.004+Vector3(0.,-length*.55,-length*front)
-		var mid:=root.lerp(tip,.5)+outward*.002
-		_ribbon(st,root,mid,tip,lerpf(.00016,.00032,fposmod(sin(spin*8.2)*13.7,1.)))
+		var length:=lerpf(.013,.004,front)*(.67+.35*cos(spin*3.7))
+		var tip:=head_point(angle,.0,shape,levels,style)+outward*.0007+along*sin(spin*1.7)*.005-Vector3.UP*length
+		var mid:=root.lerp(tip,.5)+outward*.002+along*sin(spin*.93)*.0018
+		_ribbon(st,root,mid,tip,lerpf(.00019,.00043,fposmod(sin(spin*8.2)*13.7,1.)))
 	if gathered:
 		var bun:Vector3=[Vector3(.003,.147,.038),Vector3(-.004,.107,.091),Vector3(.006,.134,.076),Vector3(-.005,.139,.062)][style]
 		for n in 8:
@@ -284,7 +327,7 @@ static func skin_material(index:int,skin:Color,tone:int,part:int)->ShaderMateria
 	if part == 0 and Wardrobe.material_motion: return skins[key].duplicate() as ShaderMaterial
 	return skins[key]
 
-static func express(face:MeshInstance3D,person:Dictionary,talking:bool)->void:
+static func express(face:MeshInstance3D,person:Dictionary,talking:bool,attention:float=.0)->void:
 	if face==null: return
 	var voice:=int(person.get("voice",0))
 	var smile:=.12
@@ -308,10 +351,10 @@ static func express(face:MeshInstance3D,person:Dictionary,talking:bool)->void:
 			smile=.02
 		_:
 			smile=.20
-	if talking:
-		smile=minf(1.,smile+.20)
-		frown*=.35
-		surprise*=.4
+	if talking:attention=1.
+	smile=minf(1.,smile+.20*attention)
+	frown*=1.-.65*attention
+	surprise*=1.-.6*attention
 	Wardrobe.set_motion(face,&"smile",smile)
 	Wardrobe.set_motion(face,&"frown",frown)
 	Wardrobe.set_motion(face,&"surprise",surprise)
@@ -363,25 +406,27 @@ static func pin_mesh()->ArrayMesh:
 	hair_pin=st.commit()
 	return hair_pin
 
-static func build(head:Node3D,person:Dictionary,skin:Color,ball:Mesh) -> void:
+static func build(head:Node3D,person:Dictionary,skin:Color,_ball:Mesh) -> void:
 	var index:=portrait_index(person)
 	var style:int=person.hair
 	var tone:int=person.tone
 	var grey:=clampi(floori((int(person.age)-44)/8.),0,6)
 	var age_band:=index/2
 	var levels:Vector4=FACE_LEVELS[age_band]
-	var scalp_key:=Vector2i(age_band,style)
+	var scalp_key:=Vector2i(index,style)
 	if not faces.has(index): faces[index]=head_mesh(FACIAL_SHAPES[index],levels,-1)
-	if not scalps.has(scalp_key): scalps[scalp_key]=head_mesh(Vector3.ZERO,levels,style)
-	Wardrobe.mesh_part(head,ball,skin_material(index,skin,tone,2),Vector3(0,-.135,.018),Vector3(.109,.158,.112)).name="Neck"
+	if not scalps.has(scalp_key): scalps[scalp_key]=head_mesh(FACIAL_SHAPES[index],levels,style)
+	head.position.y+=lerpf(.023,.032,smoothstep(5.,18.,float(person.age)))
+	preload("res://atlas/resident_neck.gd").attach(head,skin_material(index,skin,tone,2))
 	var face:=Wardrobe.mesh_part(head,faces[index],skin_material(index,skin,tone,0))
 	face.name="Face"
+	preload("res://atlas/resident_eyes.gd").fit(face,person)
 	Wardrobe.set_motion(face,&"hair_style",float(style))
 	Wardrobe.set_motion(face,&"hair_grey",grey/6.)
 	Wardrobe.set_motion(face,&"speech",0.)
 	express(face,person,false)
 	Wardrobe.mesh_part(head,scalps[scalp_key],strands(grey,false,style)).name="Hair"
-	Wardrobe.mesh_part(head,flyaway_mesh(age_band,style,person.age>=15),strands(grey,false,style,true)).name="Flyaways"
+	Wardrobe.mesh_part(head,flyaway_mesh(index,style,person.age>=15),strands(grey,false,style,true)).name="Flyaways"
 	for side:int in [-1,1]:
 		var ear_size:=lerpf(.88,1.02,float(age_band)/7.)
 		var ear_y:=clampf(lerpf(levels.y,levels.z,.52),-.020,-.004)
@@ -392,22 +437,26 @@ static func build(head:Node3D,person:Dictionary,skin:Color,ball:Mesh) -> void:
 		bun_mesh.radial_segments=36
 		bun_mesh.rings=22
 	var gathered:=strands(grey,true,style)
+	var coiled:=preload("res://atlas/resident_coil.gd").mesh(style)
 	if person.age<15:
 		for side:int in [-1,1]:
-			var knot:=Wardrobe.mesh_part(head,bun_mesh,gathered,Vector3(side*.056,.113,.040),Vector3(.061,.051,.062))
+			var knot:=Wardrobe.mesh_part(head,coiled,gathered,Vector3(side*.056,.113,.040),Vector3(.061,.051,.062))
 			knot.rotation.z=side*.22
 		return
 	var bun:Vector3=[Vector3(.003,.147,.038),Vector3(-.004,.107,.091),Vector3(.006,.134,.076),Vector3(-.005,.139,.062)][style]
 	var bun_scale:Vector3=[Vector3(.080,.072,.092),Vector3(.088,.061,.086),Vector3(.077,.078,.084),Vector3(.089,.067,.099)][style]
-	var top:=Wardrobe.mesh_part(head,bun_mesh,gathered,bun,bun_scale)
+	var top:=Wardrobe.mesh_part(head,coiled,gathered,bun+Vector3.UP*.010,bun_scale)
+	top.name="Topknot"
 	top.rotation.x=.34+style*.09
 	if not hair_tie:
 		hair_tie=TorusMesh.new()
-		hair_tie.inner_radius=.030
-		hair_tie.outer_radius=.035
+		hair_tie.inner_radius=.028
+		hair_tie.outer_radius=.033
 		hair_tie.rings=30
 		hair_tie.ring_segments=6
-	Wardrobe.mesh_part(head,hair_tie,Wardrobe.solid(Color("#564536")),bun+Vector3(0,-.012,.005)).rotation.x=.32
+	var tie:=Wardrobe.mesh_part(head,hair_tie,Wardrobe.solid(Color("#634838")),bun+Vector3(0,-.004,-.004))
+	tie.name="BunTie"
+	tie.rotation.x=top.rotation.x
 	if person.variant==1 or style==2:
 		var pin:=Wardrobe.mesh_part(head,pin_mesh(),Wardrobe.solid(Color("#a38663")),bun)
 		pin.rotation=Vector3(0.,-.24,.18)

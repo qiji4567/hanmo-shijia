@@ -40,11 +40,13 @@ class HomeBuild:
 class Builder:
 	var surface := SurfaceTool.new()
 	var triangles := 0
+	var stem_id:=-1
 
 	func _init() -> void:
 		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	func tri(a:Vector3,b:Vector3,c:Vector3,tint:Color,kind:float,weights:PackedFloat32Array = []) -> void:
+		if stem_id>=0:tint.a=stem_id/255.
 		var n := (c-a).cross(b-a).normalized()
 		if n.length_squared() < .9: return
 		var points := [a,b,c]
@@ -800,6 +802,8 @@ func _model(kind:String) -> Mesh:
 	return b.finish()
 
 static func dress_field(stand:MultiMeshInstance3D,rice:bool):
+	if stand.multimesh.mesh!=cereal_mesh(rice) or stand.material_override.get_shader_parameter("crop_stage")!=4:
+		preload("res://atlas/cut_stalks.gd").reset(stand)
 	stand.multimesh.mesh=cereal_mesh(rice)
 	preload("res://atlas/grain_heads.gd").install(stand,cereal_mesh(rice,true))
 
@@ -809,6 +813,7 @@ static func cereal_mesh(rice := false,detail:=false) -> Mesh:
 	var b := Builder.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 173
+	var stems:=PackedVector3Array()
 	for row in 4:
 		for i in 6:
 			var p := Vector3(-1.+i*.38+rng.randf_range(-.07,.07),0,-.84+row*.57+rng.randf_range(-.06,.06))
@@ -816,6 +821,8 @@ static func cereal_mesh(rice := false,detail:=false) -> Mesh:
 			var tint := Color("#c2cc83").darkened(rng.randf_range(0.,.28))
 			var angle := rng.randf_range(-1.5,1.5)
 			var side := Vector3(cos(angle),0,sin(angle))
+			b.stem_id=stems.size()
+			stems.append(p+Vector3.UP*h+side*.026)
 			if detail:
 				preload("res://atlas/grain_heads.gd").plant(b,p,h,side,tint,rice)
 				continue
@@ -842,6 +849,7 @@ static func cereal_mesh(rice := false,detail:=false) -> Mesh:
 				b.quad(top,bend+across*.023,end+across*.018,end-across*.017,THATCH,8.)
 				b.tri(bend+across*.023,bend-across*.024,end-across*.017,THATCH,8.)
 	cereals[key] = b.finish()
+	cereals[key].set_meta("stems",stems)
 	return cereals[key]
 
 func set_farm(farm: Dictionary) -> void:

@@ -17,7 +17,7 @@ func run() -> void:
 	b.build(true)
 	assert(a.mesh!=b.mesh and a.scale.y>b.scale.y and a.material_override!=b.material_override)
 	for fish in [a,b]:
-		assert(fish.spine.get_bone_count()==8 and fish.skin.get_bind_count()==8)
+		assert(fish.spine.get_bone_count()==11 and fish.skin.get_bind_count()==11)
 		var mesh: Array = fish.mesh.surface_get_arrays(0)
 		var ids: PackedInt32Array = mesh[Mesh.ARRAY_BONES]
 		var weights: PackedFloat32Array = mesh[Mesh.ARRAY_WEIGHTS]
@@ -29,7 +29,14 @@ func run() -> void:
 			for j in 2:
 				if weights[i+j]>.001: weighted[ids[i+j]]=true
 			if minf(weights[i],weights[i+1])>.001: blended+=1
-		assert(weighted.size()==8 and blended>140)
+		assert(weighted.size()==11 and blended>140)
+		fish.stroke(.31,0.,1.)
+		var jaw:float=fish.spine.get_bone_pose_rotation(8).get_angle()
+		var gill:float=fish.spine.get_bone_pose_rotation(10).get_angle()
+		fish.stroke(.52,0.,1.)
+		assert(jaw>.34 and fish.spine.get_bone_pose_rotation(8).get_angle()<.14)
+		assert(fish.spine.get_bone_pose_rotation(10).get_angle()>gill+.09)
+		assert(fish.spine.get_bone_pose_rotation(9).is_equal_approx(fish.spine.get_bone_pose_rotation(10).inverse()))
 		fish.stroke(.19,.6,1.)
 		var tail:Quaternion = fish.spine.get_bone_pose_rotation(4)
 		var fin:Quaternion = fish.spine.get_bone_pose_rotation(5)
@@ -44,7 +51,7 @@ func run() -> void:
 		assert(heading.dot(p.direction_to(fish.position))>.99)
 		fish.free()
 	check_tile()
-	print("PASS 8 weighted fish joints, independent fin stroke, species, facing, water entry, retreat, observation and reload")
+	print("PASS 11 weighted fish joints, jaw and gill phase lag, independent fin stroke, species, facing, water entry, retreat, observation and reload")
 	quit()
 
 func check_tile() -> void:

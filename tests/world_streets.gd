@@ -15,6 +15,8 @@ func run():
 	atlas.automatic=false
 	var cities=atlas.scenario.cities
 	var indices=range(cities.size())
+	var tile_total=0
+	var motifs={}
 	var roofs:=0
 	var styles:={}
 	if OS.has_environment("WORLD_LIST"):
@@ -49,6 +51,29 @@ func run():
 			assert(canopy.material_override.get_shader_parameter("style")==float(canopies.style))
 		roofs+=canopies.count
 		styles[canopies.style]=true
+		if d.households.village_world!=null:
+			var rooms=preload("res://atlas/village_street.gd").HOUSE_ROOMS
+			var world=d.households.village_world.state
+			for house in rooms:
+				var site=rooms[house]
+				var board=d.get_node("RoomPlaque_"+site)
+				var front:Transform3D=d.households.public_sites[site]
+				assert(board.text=="%s · %s" % [world.households[house].name,world.places[site]])
+				assert(board.billboard==BaseMaterial3D.BILLBOARD_DISABLED)
+				assert(board.basis.z.dot(front.basis.z)>.999)
+				assert(absf((front.affine_inverse()*board.position).x)<.001)
+			for child in d.get_children():
+				if child is Label3D:assert(child.text!="村舍")
+		var ends=d.get_node("RoofEnds")
+		var tile_count=0
+		for cell in ends.get_children():
+			assert(cell.multimesh.mesh==preload("res://atlas/roof_ends.gd").shape())
+			assert(cell.visibility_range_end==31. and cell.material_override in d.exposed_surfaces)
+			assert(cell.material_override.get_shader_parameter("surface_kind")==10)
+			motifs[cell.material_override.get_shader_parameter("petals")]=true
+			tile_count+=cell.multimesh.instance_count
+		assert(tile_count==ends.get_meta("tile_count") and tile_count>100)
+		tile_total+=tile_count
 		assert(d.street_details.wicks.size()>0 and d.street_details.lights.size()==6)
 		assert(root.find_child("Luoyang",true,false)==null)
 		assert(d.town_name==cities[i][0])
@@ -56,6 +81,11 @@ func run():
 		for r in d.households.street_evening.routines:
 			if r.has("visual") and r.visual.get("active",false) and r.row[0].visible:
 				verify_actor(r.visual.model)
+				if r.load_prop!=null and r.load_prop.visible:
+					assert(r.baskets.is_visible_in_tree() and r.baskets.hooks.size()==2)
+					for node in r.load_prop.get_children():assert(node.visible==(node==r.baskets))
+					for hook in r.baskets.hooks:
+						assert(hook.global_transform.is_finite() and hook.global_basis.determinant()>.8)
 				count+=1
 		for resident in d.households.residents.values():
 			if resident.high_detail and resident.visible:
@@ -71,5 +101,7 @@ func run():
 		await process_frame
 		await process_frame
 		assert(atlas.district==null and atlas.cam.current)
+	print("Ceramic eaves ",tile_total," motifs ",motifs.keys())
+	if indices.size()==cities.size():assert(motifs.size()==4)
 	print("PASS live districts ",indices.size()," awnings ",roofs," styles ",styles.size())
 	quit()

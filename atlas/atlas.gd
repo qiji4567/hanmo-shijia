@@ -165,10 +165,16 @@ var following_feet:=false
 var foot_km:=0.0
 var last_foot:=Vector2.ZERO
 
+func _exit_tree() -> void:
+	# A country-only session may end without visiting a populated street.
+	preload("res://luoyang/person.gd").take_queued_textures()
+
 func _ready() -> void:
 	Preferences.initialize()
 	if scenario is HanScenario and "--legacy-atlas" in OS.get_cmdline_user_args():
 		scenario = HanScenario.new(true)
+	if DisplayServer.get_name()!="headless":
+		preload("res://luoyang/person.gd").queue_textures()
 	var problem := scenario.validation_error() if scenario != null else "未设置地图配置"
 	if not problem.is_empty():
 		push_error("地图配置无效：" + problem + "；已使用汉末地图")
@@ -247,8 +253,11 @@ func _ready() -> void:
 	globe_button.offset_top=-103
 	globe_button.offset_bottom=-69
 	globe_button.pressed.connect(open_planet)
+	const Draft=preload("res://atlas/draft_rig.gd")
+	var coats:=Draft.start_coats() if DisplayServer.get_name()!="headless" else []
 	CountryEcology.prepare_assets()
 	regenerate()
+	Draft.finish_coats(coats)
 	camera_update()
 	for arg in OS.get_cmdline_user_args():
 		if arg=="--luoyang-street":
@@ -2051,7 +2060,8 @@ func observation_clock_rate() -> float:
 			for actor: Node3D in district.traffic.parties.values():
 				if actor.position.distance_squared_to(district.walker.position) < 100. * 100.:
 					return REAL_HOURS_PER_SECOND
-		return STREET_HOURS_PER_SECOND
+		var street_view:Vector3=district.walker.position if district.on_foot else Vector3.INF
+		return district.townsfolk.street_rate(district.watched,street_view,STREET_HOURS_PER_SECOND)
 	if country != null:
 		if not global_ground and (not country.transport.followed.is_empty() or (country.on_foot and country.transport.along_road(country.target,30.))):
 			return REAL_HOURS_PER_SECOND

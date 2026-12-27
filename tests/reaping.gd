@@ -49,6 +49,7 @@ func run():
 				reach=maxf(reach,tip.x)
 				draw=maxf(draw,reach-tip.x)
 		print("finger ",clearance," axis ",worst_axis," style ",style," blade ",low," .. ",high," support ",support," space ",span," sweep ",draw," max delta ",longest)
+		assert(clearance>.027 and worst_axis<.0002)
 		assert(support>21 and span>.19 and draw>.19 and longest<.17)
 		assert(low>.07 and low<.56 and high-low>.14)
 		tool.free()

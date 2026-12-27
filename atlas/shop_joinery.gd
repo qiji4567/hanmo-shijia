@@ -2,7 +2,9 @@ extends RefCounted
 ## Interior finish follows the shell's actual planes. Each shop uses one mesh
 ## for its limewash panels, plinths, posts, door leaves and shutter frames.
 enum Finish {PLASTER, DOOR, SHUTTER, ELM}
+const Shutter=preload("res://atlas/guest_shutter.gd")
 const ART = preload("res://atlas/surfaces/han_shop_joinery.png")
+const FLOOR_HEIGHT=.047
 const UV_CORNERS := [Vector2(0,1),Vector2(1,1),Vector2(0,0),Vector2(1,0)]
 var surface:SurfaceTool
 
@@ -106,8 +108,15 @@ func furnish(parent:Node3D,land,sites:Array)->void:
 		_ceiling(w,d,height)
 		for side:float in [-1.,1.]:
 			var flank:=Transform3D(Basis(Vector3.UP,-side*PI*.5),Vector3(side*(w*.5-.231),0.,-.45))
-			_wall(flank,d-.92,height,2)
-			_window(flank.translated_local(Vector3((-.74 if side>0. else .74),1.62,.087)))
+			if site.id=="guesthouse":
+				for panel in Shutter.panels(d,height,.01,side):
+					var at=panel.get_center()
+					var uv=Rect2((panel.position.x+d*.5)/d,1.-panel.end.y/height,panel.size.x/d,panel.size.y/height)
+					_quad(flank.translated_local(Vector3(side*(at.x+.45),at.y,.0)),panel.size.x,panel.size.y,Finish.PLASTER,uv)
+				_rail(flank.translated_local(Vector3(0,height-.12,.066)),d-.92,.20,.121,.24)
+			else:
+				_wall(flank,d-.92,height,2)
+				_window(flank.translated_local(Vector3((-.74 if side>0. else .74),1.62,.087)))
 		var door_x:=w*.17 if site.id in ["workshop","market"] else (-w*.14 if formal else 0.)
 		_door(rear.translated_local(Vector3(door_x,0.,.073)))
 		var mesh:=surface.commit()
@@ -119,9 +128,16 @@ func furnish(parent:Node3D,land,sites:Array)->void:
 		finish.transform=Transform3D(Basis(Vector3.UP,site.angle),Vector3(mid.x,land.height_at(mid.x,mid.y),mid.y))
 		finish.visibility_range_end=110.
 		parent.add_child(finish)
-		_lay_floor(finish,site,formal)
+		_lay_floor(finish,site,formal,land)
+		if site.id=="guesthouse":
+			var shutter=Shutter.new()
+			shutter.fit(finish,w)
+			land.set_meta("guest_shutter",shutter)
+			var other=Shutter.new()
+			other.fit(finish,w,-1.)
+			land.set_meta("opposite_shutter",other)
 
-func _lay_floor(parent:Node3D,site:Dictionary,formal:bool)->void:
+func _lay_floor(parent:Node3D,site:Dictionary,formal:bool,land)->void:
 	var material:=ShaderMaterial.new()
 	material.shader=preload("res://atlas/shop_floor.gdshader")
 	material.set_shader_parameter("pavers",preload("res://atlas/surfaces/shop_floor_bricks.png"))
@@ -138,6 +154,12 @@ func _lay_floor(parent:Node3D,site:Dictionary,formal:bool)->void:
 	plane.material=material
 	var floor_mesh:=MeshInstance3D.new()
 	floor_mesh.mesh=plane
-	floor_mesh.position.y=.047
+	floor_mesh.position.y=FLOOR_HEIGHT
 	floor_mesh.visibility_range_end=110.
 	parent.add_child(floor_mesh)
+	# The visible brick or clay veneer sits above the structural plinth.
+	# Sample its top plane for feet, floor tools and the player camera.
+	var thickness=.011
+	var skin=Basis.from_scale(Vector3(plane.size.x,thickness,plane.size.y))
+	var center=floor_mesh.position-Vector3.UP*thickness*.5
+	land.street_surfaces.append(parent.transform*Transform3D(skin,center))

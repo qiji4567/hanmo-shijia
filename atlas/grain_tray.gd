@@ -2,7 +2,8 @@ extends Node3D
 ## A market measuring tray, attached to the two palms of the registered
 ## shopkeeper. Its contents illustrate the work and never change stock.
 const Builder=preload("res://atlas/local_mesh_builder.gd")
-const R=.207
+const R=.2174
+const PALM_SPAN=.446
 const COUNT=52
 static var tray_mesh:ArrayMesh
 static var grain_mesh:ArrayMesh
@@ -63,6 +64,7 @@ func follow(body,dt:float):
 	var span:Vector3=r-l
 	var x=span.normalized()
 	if span.length()<.24 or absf(x.y)>.85:
+		body.release_tray()
 		hide()
 		previous=Vector3.INF
 		return
@@ -70,7 +72,8 @@ func follow(body,dt:float):
 	var z=x.cross(Vector3.UP).normalized()
 	var axes=Basis(x,z.cross(x),z).rotated(x,body.tray_tilt)
 	var center:Vector3=(l+r)*.5-axes.y*.022
-	transform=Transform3D(axes.scaled_local(Vector3(clampf(span.length()/(R*2.),.92,1.08),1.,1.)),center)
+	transform=Transform3D(axes.scaled_local(Vector3(clampf(span.length()/PALM_SPAN,.92,1.08),1.,1.)),center)
+	body.cradle_tray(transform)
 	if previous==Vector3.INF or dt>.14:
 		previous=center
 		speed=Vector3.ZERO

@@ -28,10 +28,13 @@ var lamp_hook: MeshInstance3D
 var bowl: MeshInstance3D
 var field_tools: Node3D
 var shuttle: MeshInstance3D
+var spindle:Node3D
 var grain_tray:Node3D
 var figure := Node3D.new()
 var kneeling := 0.
 var last_pose := -1.
+var in_row:=false
+var row_pivot:=0.
 
 func _joint(parent: Node3D, offset: Vector3) -> Node3D:
 	var joint := Node3D.new()
@@ -200,6 +203,8 @@ func dress(outfit: Dictionary, folk) -> void:
 
 func pose(t: float, action: String, walking: bool) -> void:
 	var stride := sin(t*5.3+phase) if walking else 0.0
+	if in_row:
+		stride=.32*sin(t*PI/.96+phase) if row_pivot==0. else .24*sin(row_pivot*TAU*2.)
 	var at_home := action.begins_with("porch_")
 	var sit := at_home and not walking
 	var target := 1. if sit else 0.
@@ -242,7 +247,7 @@ func pose(t: float, action: String, walking: bool) -> void:
 		arms[i].rotation.x = -step*.27 + lift
 
 
-func update_detail(t:float,walking:bool,nearby:bool,action:="",job:=""):
+func update_detail(t:float,walking:bool,nearby:bool,action:="",job:="",visitor:=Vector3.INF):
 	# Special inventory states keep their own layered clothing.
 	var use_detail=nearby and years_seen>=14 and worn.get("coat","")=="短褐" and worn.get("shoes","")!="" and worn.get("hat","")==""
 	if use_detail and near_body==null:
@@ -251,6 +256,19 @@ func update_detail(t:float,walking:bool,nearby:bool,action:="",job:=""):
 		near_body.rotation.y=PI
 		near_body.build(near_style,person_id.hash(),false)
 		near_body.ground_height=ground_height
+		if job=="织工":
+			# Keep the same equipped garment. Change only this resident's
+			# copy of the cloth materials, preserving gold trim and lining.
+			var tinted={}
+			for garment in near_body.rig.body_parts+[near_body.skirt]:
+				for surface in garment.mesh.get_surface_count():
+					var mat=garment.get_surface_override_material(surface)
+					if mat.get_shader_parameter("mode") not in [4,5,7]:continue
+					if mat!=near_body.folds and mat not in near_body.sleeves[0].materials and mat not in near_body.sleeves[1].materials:
+						if not tinted.has(mat):tinted[mat]=mat.duplicate()
+						mat=tinted[mat]
+						garment.set_surface_override_material(surface,mat)
+					mat.set_shader_parameter("woad",true)
 	if use_detail!=high_detail:
 		high_detail=use_detail
 		near_body.visible=use_detail
@@ -262,6 +280,7 @@ func update_detail(t:float,walking:bool,nearby:bool,action:="",job:=""):
 		for piece in distant_parts:
 			piece.layers=0 if use_detail else 1
 	if grain_tray!=null:grain_tray.hide()
+	if spindle!=null and (not use_detail or walking or action!="weave"):spindle.hide()
 	if use_detail:
 		near_body.age_face(years_seen)
 		# The distant figure lowers its root. The near rig lowers its pelvis
@@ -278,13 +297,24 @@ func update_detail(t:float,walking:bool,nearby:bool,action:="",job:=""):
 			"weed","sow","harvest","irrigate","glean":near_body.activity="farm"
 			"work":near_body.activity={"摊主":"sell","更夫":"light","织工":"weave"}.get(job,"")
 			_:near_body.activity=""
-		if action=="weed" and field_tools!=null:
-			near_body.activity="hoe"
+		if action in ["weed","harvest"] and field_tools!=null:
+			near_body.activity="hoe" if action=="weed" else "reap"
 			figure.rotation.x=0.
 		if near_body.activity=="sell" and not walking and person_id=="lin_po":
 			near_body.activity="sift"
+		if shuttle!=null and action=="weave" and not walking:
+			near_body.activity="thread"
+			shuttle.hide()
+		near_body.customer.target=visitor if near_body.activity=="sift" else Vector3.INF
+		near_body.row_steps=in_row
+		near_body.pivot=row_pivot
+		if in_row:
+			figure.rotation.x=0.
+			if row_pivot!=0.:
+				if near_body.activity=="reap":near_body.activity="carry_sickle"
+				elif near_body.activity=="hoe":near_body.activity="carry_hoe"
 		var dt=t-near_body.clock
-		near_body.follow(t,position,0.,Vector2(arms[0].rotation.x,arms[1].rotation.x) if not walking else Vector2.ZERO,walking)
+		near_body.follow(t,position,0.,Vector2(arms[0].rotation.x,arms[1].rotation.x) if not walking else Vector2.ZERO,walking or (in_row and row_pivot==0.))
 
 		if near_body.activity=="sift":
 			if grain_tray==null:
@@ -293,7 +323,16 @@ func update_detail(t:float,walking:bool,nearby:bool,action:="",job:=""):
 			grain_tray.follow(near_body,dt)
 		if bowl.visible:
 			MealBowl.hold(bowl,near_body)
-		if shuttle!=null and shuttle.visible: shuttle.global_position=near_body.palm(0)
+		if near_body.activity=="thread":
+			if spindle==null:
+				spindle=preload("res://luoyang/shuttle.gd").new()
+				near_body.add_child(spindle)
+				spindle.hide()
+			spindle.follow(near_body,dt)
 		if field_tools!=null and field_tools.visible:
 			if near_body.activity=="hoe":near_body.grip_hoe(field_tools,Vector3(0,-.176,-.87))
+			elif near_body.activity=="carry_hoe":near_body.carry_hoe(field_tools)
+			elif near_body.activity in ["reap","carry_sickle"]:preload("res://atlas/harvest_sickle.gd").hold(near_body,field_tools)
 			else:field_tools.global_position=near_body.palm(0)
+			near_body.sleeve_haft(field_tools,field_tools.get_node("Sickle").visible)
+		else:near_body.free_cuffs()

@@ -96,6 +96,15 @@ static func size_factor(pop: Dictionary, animal: Dictionary) -> float:
 	var variation := .96+.012*draw(pop,animal.id,animal.born,8,7)
 	return lerpf(newborn,variation,sqrt(clampf(age/mature,0.,1.)))
 
+# A game ration, expressed as a fraction of the resident pair's satiety.
+# Read the registered size on the day of death, never a scene transform.
+static func deer_meal(pop:Dictionary, deer:Dictionary, breed:int) -> float:
+	var growth:=clampf((size_factor(pop,deer)-.51)/.49,0.,1.)
+	var condition:=clampf(float(deer.get("condition",100))/100.,0.,1.)
+	var portion:=lerpf(.54,1.,growth*growth)*lerpf(.82,1.,condition)
+	var mass:float=[1.,.76,1.22][breed]
+	return clampf(portion*mass,.50,1.)
+
 static func capacity(pop: Dictionary) -> int:
 	# The most limiting grazing season sets the sustainable number of mouths.
 	# Existing animals stay on the ground when forage becomes scarce.

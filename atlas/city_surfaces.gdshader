@@ -9,6 +9,7 @@ uniform sampler2D relief_map : hint_normal,filter_linear_mipmap_anisotropic,repe
 uniform sampler2D rough_map : filter_linear_mipmap_anisotropic,repeat_enable;
 uniform float grain=0.;
 uniform float tint=0.;
+uniform float petals=4.;
 uniform float snow;
 uniform float wet;
 uniform sampler2D wood_scan : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -87,6 +88,22 @@ void fragment(){
 		relief*=1.-.55*cap;
 		surface_roughness=mix(.75-.34*surface_wet,.89,cap);
 		surface_specular=.23+.14*surface_wet;
+	}else if(surface_kind==10){
+		// Clay cover tile and pressed, raised medallion at its exposed end.
+		if(UV.x<1.1){
+			vec2 q=UV*2.-1.;
+			float r=length(q);
+			float a=atan(q.y,q.x+.0001);
+			float ring=abs(r-.857);
+			float flower=abs(r-.52-.167*cos(a*petals));
+			float line=min(ring,min(flower,abs(r-.218)));
+			float edge=max(.045,fwidth(r));
+			float raised=1.-smoothstep(.028,.06+edge,line);
+			shade*=.74+.48*raised+.26*(1.-smoothstep(.0,.17,r));
+		}else{
+			shade*=.91+.11*smoothstep(.02,.07,UV.y);
+		}
+		surface_roughness=.75;
 	}else if(surface_kind==2){
 		float bedding=sin((wp.y+noise2(p*.55)*.075)*32.);
 		shade+=bedding*.023+(noise2(p*vec2(2.,17.))-.5)*.12;

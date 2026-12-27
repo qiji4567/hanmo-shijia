@@ -104,7 +104,9 @@ func check_wolf_hunt() -> void:
 		saw_flight = saw_flight or wildlife.animals.any(func(a):return a.activity=="躲狼奔逃")
 		if down.is_empty() and not wildlife.carcass.is_empty():
 			down = wildlife.carcass
-			check(wildlife.wolves.any(func(w):return w.body.position.distance_to(down.fallen_at)<1.),"A wolf must make contact before a deer falls")
+			var hip:Vector3=down.fallen_at-.49*down.body.basis.x+Vector3.UP*.923*down.body.scale.y
+			check(wildlife.wolves.any(func(w):return (w.body.transform*w.rig.muzzle_point()).distance_to(hip)<.27),
+				"A wolf muzzle must reach the actual haunch before a deer falls")
 		if wildlife.wolves.all(func(w):return w.activity=="低头分食鹿肉"):
 			shared = true
 			check(wildlife.wolves.all(func(w):return w.body.position.distance_to(down.fallen_at)<1.05),"Both wolves must reach the carcass before eating")

@@ -212,16 +212,12 @@ func build(seed_value:int,metres:float,layout_or_town:Variant={},town_name:Strin
 	woodland(seed_value,town_name)
 
 var street_surfaces: Array[Transform3D] = []
+var paving=preload("res://atlas/street_contact.gd").new()
 
 func street_height_at(x:float,z:float) -> float:
 	var height:=drawn_height_at(x,z)
 	if absf(z+65.)<2.65 and absf(x-river_x(-65.))<39.: height=maxf(height,.08)
-	var point:=Vector3(x,0.,z)
-	for surface in street_surfaces:
-		var local:=surface.affine_inverse()*point
-		if absf(local.x)<=.5 and absf(local.z)<=.5:
-			height=maxf(height,(surface*Vector3(local.x,.5,local.z)).y)
-	return height
+	return paving.height(street_surfaces,x,z,height)
 
 func drawn_height_at(x:float,z:float) -> float:
 	if terrain_vertices.is_empty() or absf(x)>HORIZON_EXTENT or absf(z)>HORIZON_EXTENT:

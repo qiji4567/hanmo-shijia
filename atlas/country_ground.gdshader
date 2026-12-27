@@ -190,14 +190,21 @@ void fragment(){
 	float bare=1.;
 	if(close>.001 && water<.999){
 		// Warp soil scans so stones and bare loam do not form a square grid.
-		vec2 rotated=mat2(vec2(.76,.65),vec2(-.65,.76))*p;
+		mat2 spin=mat2(vec2(.76,.65),vec2(-.65,.76));
+		vec2 rotated=spin*p;
+		// Reduce the map origin before adding the small camera-space part.
+		// Otherwise adjacent pixels share one UV then jump several mm, and
+		// differentiating the height scan leaves dark dashes in the turf.
+		vec2 nearby=eye_ground+eye_offset;
+		vec2 spun=spin*nearby;
+		vec2 origin=spin*detail_origin;
 		float clump=value_noise(rotated*.23)+.31*value_noise(p*.83);
 		float tufts=smoothstep(.37,.87,clump);
 		hollow=smoothstep(.46,.75,.58*value_noise(rotated*.07)+.42*value_noise(p*.16));
-		float luma=dot(texture(grass_scan,rotated/9.1+river_bend).rgb,vec3(.31,.53,.16))*.56
-			+dot(texture(grass_scan,p/3.8).rgb,vec3(.31,.53,.16))*.44;
-		vec3 grit=texture(soil_scan,p/4.15+river_bend).rgb;
-		vec3 dark_soil=texture(loam_scan,rotated/6.3).rgb;
+		float luma=dot(texture(grass_scan,spun/9.1+fract(origin/9.1)+river_bend).rgb,vec3(.31,.53,.16))*.56
+			+dot(texture(grass_scan,nearby/3.8+fract(detail_origin/3.8)).rgb,vec3(.31,.53,.16))*.44;
+		vec3 grit=texture(soil_scan,nearby/4.15+fract(detail_origin/4.15)+river_bend).rgb;
+		vec3 dark_soil=texture(loam_scan,spun/6.3+fract(origin/6.3)).rgb;
 		bare=clamp((.22+.74*hollow+.28*meadow)*(1.-tufts*.82)+shore*.57+dry*.72+rock*.39,0.,1.);
 		vec3 dirt=mix(grit,dark_soil,clamp(hollow*.6+wet*.44,0.,1.));
 		float soil_light=dot(dirt,vec3(.31,.54,.15));
@@ -205,7 +212,7 @@ void fragment(){
 		vec3 herbage=earth*(.58+1.16*luma)*(.87+.26*tufts);
 		herbage=mix(herbage,vec3(.228,.194,.133)*(.7+luma),smoothstep(.47,.83,meadow)*.67);
 		// Keep the individual grass blades tied to the ground colour at eye level.
-		vec3 bed=texture(grass_scan,rotated*.73+river_bend).rgb;
+		vec3 bed=texture(grass_scan,spun*.73+fract(origin*.73)+river_bend).rgb;
 		vec3 undergrowth=mix(vec3(.089,.123,.039),vec3(.216,.241,.084),tufts);
 		undergrowth*=.57+.91*bed+.34*luma;
 		if(season==2) undergrowth*=vec3(1.39,.92,.68);
@@ -234,7 +241,7 @@ void fragment(){
 	}
 	earth=mix(earth,vec3(.47,.399,.27),shore*.42);
 	vec2 map_position=UV*vec2(168.,96.)-vec2(84.,48.);
-	earth=parched_soil(earth,p,impact(drought_zone,map_position),meadow,footprint);
+	earth=parched_soil(earth,eye_offset+mod(eye_ground,64.)+mod(detail_origin,64.),impact(drought_zone,map_position),meadow,footprint);
 	float loss=max(impact(pests_zone,map_position),impact(locust_zone,map_position));
 	earth=mix(earth,vec3(.36,.26,.13),loss*cultivation*blighted_rows(p));
 	float slip=impact(landslide_zone,map_position)*smoothstep(.06,.22,slope)*smoothstep(.48,.78,broad);
@@ -270,7 +277,7 @@ void fragment(){
 	earth=mix(earth,vec3(.075,.122,.13),pool*.68);
 	float flood=impact(flood_zone,map_position)*smoothstep(.19,.55,max(waters.b,waters.g))*(1.-smoothstep(.08,.2,slope))*waters.r;
 	earth=mix(earth,vec3(.20,.19,.105),flood*.82);
-	near_turf(earth,NORMAL,mat3(VIEW_MATRIX),p,footprint,(1.-pack.x)*(1.-pool)*(1.-water)*(1.-flood),1.-bare,soil_scan,grass_scan);
+	near_turf(earth,NORMAL,mat3(VIEW_MATRIX),eye_offset+mod(eye_ground,64.)+mod(detail_origin,64.),footprint,(1.-pack.x)*(1.-pool)*(1.-water)*(1.-flood),1.-bare,soil_scan,grass_scan);
 	vec3 surface=earth;
 	if(water>.001){
 		float drift=value_noise(p*.08)*4.+value_noise(p*.25)*1.7;

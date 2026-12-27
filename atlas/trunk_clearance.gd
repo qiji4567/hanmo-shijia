@@ -49,3 +49,36 @@ func slide(p:Vector3,step:Vector3,space:float) -> Vector3:
 		var allowed:=maxf(0.,distance-trunk.y-space)
 		if v.dot(normal)<-allowed:v+=normal*(-allowed-v.dot(normal))
 	return p+v
+
+# A wolf must fit at the end of its approach, with the chest and muzzle
+# clear along the line to the chosen bite. All points are on the hoof plane.
+func table_clear(point:Vector3,stance:Vector3) -> bool:
+	var ray:=stance-point
+	for tree:Vector3 in around(point):
+		var trunk:=Vector3(tree.x,0.,tree.z)
+		if stance.distance_to(trunk)<tree.y+.62:return false
+		var along:=clampf((trunk-point).dot(ray)/ray.length_squared(),0.,1.54)
+		if trunk.distance_to(point+ray*along)<tree.y+lerpf(.135,.31,minf(1.,along)):return false
+	return true
+
+# Sample each 10 m section at its midpoint. The grid includes six
+# extra metres around each trunk, so even grazing rays at cell edges
+# see the same cylinder. A narrow trunk must obscure the whole target.
+func screened(eye:Vector3,target:Vector3,half_width:float)->bool:
+	if grid.is_empty():return false
+	var ray:=target-eye
+	ray.y=0.
+	var distance:=ray.length()
+	if distance<.01:return false
+	ray/=distance
+	var sections:=ceili(distance/10.)
+	for section in sections:
+		var probe:=eye+ray*(distance*(section+.5)/sections)
+		for tree:Vector3 in around(probe):
+			var dx:=tree.x-eye.x
+			var dz:=tree.z-eye.z
+			var along:=dx*ray.x+dz*ray.z
+			if along<=0. or along>=distance:continue
+			var extent:=half_width*along/distance
+			if absf(dx*ray.z-dz*ray.x)+extent<tree.y:return true
+	return false

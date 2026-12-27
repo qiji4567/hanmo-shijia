@@ -36,5 +36,40 @@ func appearance(id:int) -> Vector3:
 func apply(rig,id:int) -> void:
 	var traits:=appearance(id)
 	var tint:Vector3=TONE.get(region,Vector3.ONE)
+	tint*=preload("res://atlas/country_cervids.gd").TINT[rig.cervid]
 	rig.coat.set_shader_parameter("pelt_tone",tint*(1.+traits.x*.24))
 	rig.coat.set_shader_parameter("mark_scale",Vector2(1.+traits.y*.35,1.+traits.z*.46))
+
+# Art direction for five game habitats. Neither species identity nor AI
+# difficulty depends on the visual variation. The first two wolves are the
+# resident adults and litter indices are local to a particular spring.
+const PACK_TONE:={
+	"河西草甸":Vector3(1.24,1.08,.84),
+	"北地林缘":Vector3(1.03,1.13,1.27),
+	"中原林缘":Vector3(1.00,.99,.96),
+	"江南林地":Vector3(.93,.86,.81),
+	"南岭常绿林":Vector3(.78,.71,.67)
+}
+
+func pack_pair(index:int,year:int) -> Array[Vector3]:
+	var pair:Array[Vector3]=[]
+	for parent in 2:
+		if index<2:
+			var value:=hash([seed_value,"狼",index,parent])
+			pair.append(Vector3(value&255,(value>>8)&255,(value>>16)&255)/127.5-Vector3.ONE)
+		else:
+			var copy:=hash([seed_value,"窝",year,index,parent])&1
+			pair.append(pack_pair(parent,year)[copy])
+	return pair
+
+func dress_pack(member:Dictionary,index:int,year:int) -> void:
+	var identity:=Vector3i(seed_value,index,year if index>=2 else -1)
+	if member.get("coat_key")==identity and member.get("habitat")==region:return
+	var pair:=pack_pair(index,year)
+	var pattern:Vector3=(pair[0]+pair[1])*.5
+	var coat:ShaderMaterial=member.rig.coat
+	var tint:Vector3=PACK_TONE.get(region,Vector3.ONE)
+	coat.set_shader_parameter("pelt_tone",tint*(1.+.18*pattern.x))
+	coat.set_shader_parameter("wolf_family",pattern)
+	member.coat_key=identity
+	member.habitat=region

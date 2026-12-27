@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>汉末世家 · 一日实录</title>
+<style>
+*{box-sizing:border-box}body{background:#101715;color:#eee8db;margin:0 auto;width:min(1400px,93vw);font:16px/1.6 system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;border-bottom:1px solid #49534c;padding:32px 0 20px}
+h1,h2{font:500 30px/1.5 "Songti SC",serif;margin:0;letter-spacing:.12em}
+h2{font-size:24px}span,a{color:#e4bc7d;font-size:14px;text-decoration:none}span{margin-right:18px;font-family:monospace}
+a:hover{text-decoration:underline}p{color:#c2c6b8;font-size:14px;margin:13px 0 24px}
+main{display:grid;gap:32px 24px;grid-template-columns:repeat(auto-fit,minmax(min(460px,100%),1fr));margin-bottom:48px}
+video{width:100%;aspect-ratio:1200/760;background:#090d0b;display:block;border-radius:5px;margin:12px 0;object-fit:contain}
+nav{display:flex;flex-wrap:wrap;gap:10px 24px;margin-bottom:24px}
+nav a:first-child{font-weight:600;color:#f3dcb5}
+</style>
+<header><h1>汉末世家　·　一日实录</h1><a href="13-各地/index.html">第 13 轮 · 三十地实测 ↗</a></header>
+<p>按开发轮次倒序排列。点击播放可以循环观察细节。录像由 Godot 固定步长输出，播放速度不代表实时帧率。</p>
+<p>第 4 轮主地图实测　<a href="街景/洛阳.jpg">洛阳</a>　<a href="街景/河津镇.jpg">河津镇</a>　<a href="街景/柳溪村.jpg">柳溪村</a>　<a href="进度.md">开发记录 ↗</a>　<a href="../index.html">早期对照 ↗</a></p>
+<nav aria-label="实机合辑"><a href="后颈对照127.mp4">建业低头时的后颈蒙皮 ↗</a><a href="袖根对照126.mp4">抬臂时的肩袖连接 ↗</a><a href="先后开窗125.mp4">邯郸两人先后开窗 ↗</a><a href="邯郸双窗124.mp4">邯郸两面窗，同一班次 ↗</a><a href="束发对照123.mp4">束发与盘髻 ↗</a><a href="眼神对照122.mp4">陆子明回答时的视线 ↗</a><a href="虎口对照120.mp4">交趾指缝与虎口蒙皮 ↗</a><a href="衣袖对照117.mp4">洛阳袖口下垂与回弹 ↗</a><a href="店堂采光对照112.mp4">成都店堂里的人物和布巾 ↗</a><a href="对白口型对照111.mp4">按台词变换嘴形 ↗</a><a href="腕部蒙皮对照110.mp4">腕部蒙皮和肤色对照 ↗</a><a href="裤褶对照104.mp4">膝弯与脚踝布褶对照 ↗</a><a href="鞋底铺装对照102.mp4">布履和路砖接触对照 ↗</a><a href="宋宛肩颈对照93.mp4">宋宛肩颈和眼睑对照 ↗</a><a href="玩家走跑对照87.mp4">主角走跑对照 ↗</a><a href="宋宛裙摆对照83.mp4">裙摆改前与改后 ↗</a><a href="陆安步态对照81.mp4">步态改前与改后 ↗</a><a href="人物实录122至127.mp4">连看第 122 至 127 轮 · 视线、客馆双窗与肩颈蒙皮 约 36 秒 ↗</a><a href="人物实录116至121.mp4">连看第 116 至 121 轮 · 亲手合窗、衣袖、手掌和建业点器 约 36 秒 ↗</a><a href="人物实录110至115.mp4">连看第 110 至 115 轮 · 腕部、口型、交谈与长安推窗 约 36 秒 ↗</a><a href="人物实录104至109.mp4">连看第 104 至 109 轮 · 膝弯、客馆劳作和案边交谈 约 36 秒 ↗</a><a href="人物实录98至103.mp4">连看第 98 至 103 轮 · 搭话、赴工、鞋履和市肆脚夫 约 36 秒 ↗</a><a href="人物实录92至97.mp4">连看第 92 至 97 轮 · 巡吏肩颈、衣襟与午饭握勺 约 36 秒 ↗</a><a href="人物实录86至91.mp4">连看第 86 至 91 轮 · 衣裙、洛阳走跑与驿路错车 约 36 秒 ↗</a><a href="人物实录80至85.mp4">连看第 80 至 85 轮 · 檐下交谈、扶担运布与巡吏让行 约 36 秒 ↗</a><a href="人物实录74至79.mp4">连看第 74 至 79 轮 · 城门让行、卸担与檐下晚饭 约 36 秒 ↗</a><a href="人物实录67至73.mp4">连看第 67 至 73 轮 · 十字街、竹筐与驿路车马 约 40 秒 ↗</a><a href="人物实录61至66.mp4">连看第 61 至 66 轮 · 眨眼、发尾、行人借道与门额 约 36 秒 ↗</a><a href="人物实录54至60.mp4">连看第 54 至 60 轮 · 转腕、袖里、驿路与林绣理梭 约 42 秒 ↗</a><a href="人物实录49至53.mp4">连看第 49 至 53 轮 · 柳溪筛谷、牵马与洛阳瓦当 约 30 秒 ↗</a><a href="人物实录44至48.mp4">连看第 44 至 48 轮 · 衣领、托果与驿路行囊 约 30 秒 ↗</a><a href="人物实录39至43.mp4">连看第 39 至 43 轮 · 秋收与集市 约 30 秒 ↗</a><a href="人物实录34至38.mp4">连看第 34 至 38 轮 · 收割与握持 约 30 秒 ↗</a><a href="人物实录29至33.mp4">连看第 29 至 33 轮 · 田间与集市 约 30 秒 ↗</a><a href="人物实录24至28.mp4">连看第 24 至 28 轮 · 人物实录 约 30 秒 ↗</a><a href="人物实录16至23.mp4">连看第 16 至 23 轮 · 人物实录 约 48 秒 ↗</a></nav><main><article><h2><span>128</span>建业里门</h2>
+    <video controls muted playsinline loop preload="none" poster="128-建业里门.png" src="128-建业里门.mp4"></video>
+    <a href="128-建业里门.mp4">查看原片 ↗</a>　<a href="128-建业里门.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>127</span>颈肩蒙皮</h2>
+    <video controls muted playsinline loop preload="none" poster="127-颈肩蒙皮.png" src="127-颈肩蒙皮.mp4"></video>
+    <a href="127-颈肩蒙皮.mp4">查看原片 ↗</a>　<a href="127-颈肩蒙皮.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>126</span>肩袖联动</h2>
+    <video controls muted playsinline loop preload="none" poster="126-肩袖联动.png" src="126-肩袖联动.mp4"></video>
+    <a href="126-肩袖联动.mp4">查看原片 ↗</a>　<a href="126-肩袖联动.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>125</span>陈青禾开窗</h2>
+    <video controls muted playsinline loop preload="none" poster="125-陈青禾开窗.png" src="125-陈青禾开窗.mp4"></video>
+    <a href="125-陈青禾开窗.mp4">查看原片 ↗</a>　<a href="125-陈青禾开窗.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>125</span>李子明开窗</h2>
+    <video controls muted playsinline loop preload="none" poster="125-李子明开窗.png" src="125-李子明开窗.mp4"></video>
+    <a href="125-李子明开窗.mp4">查看原片 ↗</a>　<a href="125-李子明开窗.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>124</span>邯郸对窗</h2>
+    <video controls muted playsinline loop preload="none" poster="124-邯郸对窗.png" src="124-邯郸对窗.mp4"></video>
+    <a href="124-邯郸对窗.mp4">查看原片 ↗</a>　<a href="124-邯郸对窗.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>124</span>邯郸原窗</h2>
+    <video controls muted playsinline loop preload="none" poster="124-邯郸原窗.png" src="124-邯郸原窗.mp4"></video>
+    <a href="124-邯郸原窗.mp4">查看原片 ↗</a>　<a href="124-邯郸原窗.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>123</span>先看后转</h2>
+    <video controls muted playsinline loop preload="none" poster="123-先看后转.png" src="123-先看后转.mp4"></video>
+    <a href="123-先看后转.mp4">查看原片 ↗</a>　<a href="123-先看后转.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>123</span>建业束发</h2>
+    <video controls muted playsinline loop preload="none" poster="123-建业束发.png" src="123-建业束发.mp4"></video>
+    <a href="123-建业束发.mp4">查看原片 ↗</a>　<a href="123-建业束发.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>122</span>建业眼神</h2>
+    <video controls muted playsinline loop preload="none" poster="122-建业眼神.png" src="122-建业眼神.mp4"></video>
+    <a href="122-建业眼神.mp4">查看原片 ↗</a>　<a href="122-建业眼神.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>121</span>建业清点耳杯</h2>
+    <video controls muted playsinline loop preload="none" poster="121-建业清点耳杯.png" src="121-建业清点耳杯.mp4"></video>
+    <a href="121-建业清点耳杯.mp4">查看原片 ↗</a>　<a href="121-建业清点耳杯.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>120</span>掌背连皮</h2>
+    <video controls muted playsinline loop preload="none" poster="120-掌背连皮.png" src="120-掌背连皮.mp4"></video>
+    <a href="120-掌背连皮.mp4">查看原片 ↗</a>　<a href="120-掌背连皮.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>119</span>指腹压巾</h2>
+    <video controls muted playsinline loop preload="none" poster="119-指腹压巾.png" src="119-指腹压巾.mp4"></video>
+    <a href="119-指腹压巾.mp4">查看原片 ↗</a>　<a href="119-指腹压巾.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>118</span>交趾伏案</h2>
+    <video controls muted playsinline loop preload="none" poster="118-交趾伏案.png" src="118-交趾伏案.mp4"></video>
+    <a href="118-交趾伏案.mp4">查看原片 ↗</a>　<a href="118-交趾伏案.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>117</span>宽袖垂落</h2>
+    <video controls muted playsinline loop preload="none" poster="117-宽袖垂落.png" src="117-宽袖垂落.mp4"></video>
+    <a href="117-宽袖垂落.mp4">查看原片 ↗</a>　<a href="117-宽袖垂落.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>116</span>洛阳亲手合窗</h2>
+    <video controls muted playsinline loop preload="none" poster="116-洛阳亲手合窗.png" src="116-洛阳亲手合窗.mp4"></video>
+    <a href="116-洛阳亲手合窗.mp4">查看原片 ↗</a>　<a href="116-洛阳亲手合窗.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>115</span>请店员关窗</h2>
+    <video controls muted playsinline loop preload="none" poster="115-请店员关窗.png" src="115-请店员关窗.mp4"></video>
+    <a href="115-请店员关窗.mp4">查看原片 ↗</a>　<a href="115-请店员关窗.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>114</span>长安推窗</h2>
+    <video controls muted playsinline loop preload="none" poster="114-长安推窗.png" src="114-长安推窗.mp4"></video>
+    <a href="114-长安推窗.mp4">查看原片 ↗</a>　<a href="114-长安推窗.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>113</span>说话换重心</h2>
+    <video controls muted playsinline loop preload="none" poster="113-说话换重心.png" src="113-说话换重心.mp4"></video>
+    <a href="113-说话换重心.mp4">查看原片 ↗</a>　<a href="113-说话换重心.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>112</span>店堂采光</h2>
+    <video controls muted playsinline loop preload="none" poster="112-店堂采光.png" src="112-店堂采光.mp4"></video>
+    <a href="112-店堂采光.mp4">查看原片 ↗</a>　<a href="112-店堂采光.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>111</span>对白口型</h2>
+    <video controls muted playsinline loop preload="none" poster="111-对白口型.png" src="111-对白口型.mp4"></video>
+    <a href="111-对白口型.mp4">查看原片 ↗</a>　<a href="111-对白口型.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>110</span>腕部蒙皮</h2>
+    <video controls muted playsinline loop preload="none" poster="110-腕部蒙皮.png" src="110-腕部蒙皮.mp4"></video>
+    <a href="110-腕部蒙皮.mp4">查看原片 ↗</a>　<a href="110-腕部蒙皮.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>109</span>成都案边搭话</h2>
+    <video controls muted playsinline loop preload="none" poster="109-成都案边搭话.png" src="109-成都案边搭话.mp4"></video>
+    <a href="109-成都案边搭话.mp4">查看原片 ↗</a>　<a href="109-成都案边搭话.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>108</span>成都收巾</h2>
+    <video controls muted playsinline loop preload="none" poster="108-成都收巾.png" src="108-成都收巾.mp4"></video>
+    <a href="108-成都收巾.mp4">查看原片 ↗</a>　<a href="108-成都收巾.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>107</span>扫过砖缝</h2>
+    <video controls muted playsinline loop preload="none" poster="107-扫过砖缝.png" src="107-扫过砖缝.mp4"></video>
+    <a href="107-扫过砖缝.mp4">查看原片 ↗</a>　<a href="107-扫过砖缝.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>106</span>晋阳洒扫门厅</h2>
+    <video controls muted playsinline loop preload="none" poster="106-晋阳洒扫门厅.png" src="106-晋阳洒扫门厅.mp4"></video>
+    <a href="106-晋阳洒扫门厅.mp4">查看原片 ↗</a>　<a href="106-晋阳洒扫门厅.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>105</span>客馆擦案</h2>
+    <video controls muted playsinline loop preload="none" poster="105-客馆擦案.png" src="105-客馆擦案.mp4"></video>
+    <a href="105-客馆擦案.mp4">查看原片 ↗</a>　<a href="105-客馆擦案.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>104</span>膝弯与裤褶</h2>
+    <video controls muted playsinline loop preload="none" poster="104-膝弯与裤褶.png" src="104-膝弯与裤褶.mp4"></video>
+    <a href="104-膝弯与裤褶.mp4">查看原片 ↗</a>　<a href="104-膝弯与裤褶.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>103</span>市肆挑担过街</h2>
+    <video controls muted playsinline loop preload="none" poster="103-市肆挑担过街.png" src="103-市肆挑担过街.mp4"></video>
+    <a href="103-市肆挑担过街.mp4">查看原片 ↗</a>　<a href="103-市肆挑担过街.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>102</span>布履绑带</h2>
+    <video controls muted playsinline loop preload="none" poster="102-布履绑带.png" src="102-布履绑带.mp4"></video>
+    <a href="102-布履绑带.mp4">查看原片 ↗</a>　<a href="102-布履绑带.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>101</span>踏上路砖</h2>
+    <video controls muted playsinline loop preload="none" poster="101-踏上路砖.png" src="101-踏上路砖.mp4"></video>
+    <a href="101-踏上路砖.mp4">查看原片 ↗</a>　<a href="101-踏上路砖.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>100</span>抬跟蹬地</h2>
+    <video controls muted playsinline loop preload="none" poster="100-抬跟蹬地.png" src="100-抬跟蹬地.mp4"></video>
+    <a href="100-抬跟蹬地.mp4">查看原片 ↗</a>　<a href="100-抬跟蹬地.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>99</span>赴工实走</h2>
+    <video controls muted playsinline loop preload="none" poster="99-赴工实走.png" src="99-赴工实走.mp4"></video>
+    <a href="99-赴工实走.mp4">查看原片 ↗</a>　<a href="99-赴工实走.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>98</span>停勺应答</h2>
+    <video controls muted playsinline loop preload="none" poster="98-停勺应答.png" src="98-停勺应答.mp4"></video>
+    <a href="98-停勺应答.mp4">查看原片 ↗</a>　<a href="98-停勺应答.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>97</span>握勺与咀嚼</h2>
+    <video controls muted playsinline loop preload="none" poster="97-握勺与咀嚼.png" src="97-握勺与咀嚼.mp4"></video>
+    <a href="97-握勺与咀嚼.mp4">查看原片 ↗</a>　<a href="97-握勺与咀嚼.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>96</span>放低手肘</h2>
+    <video controls muted playsinline loop preload="none" poster="96-放低手肘.png" src="96-放低手肘.mp4"></video>
+    <a href="96-放低手肘.mp4">查看原片 ↗</a>　<a href="96-放低手肘.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>95</span>何阿蓉午饭</h2>
+    <video controls muted playsinline loop preload="none" poster="95-何阿蓉午饭.png" src="95-何阿蓉午饭.mp4"></video>
+    <a href="95-何阿蓉午饭.mp4">查看原片 ↗</a>　<a href="95-何阿蓉午饭.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>94</span>半臂襦裙</h2>
+    <video controls muted playsinline loop preload="none" poster="94-半臂襦裙.png" src="94-半臂襦裙.mp4"></video>
+    <a href="94-半臂襦裙.mp4">查看原片 ↗</a>　<a href="94-半臂襦裙.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>93</span>巡街面部近景</h2>
+    <video controls muted playsinline loop preload="none" poster="93-巡街面部近景.png" src="93-巡街面部近景.mp4"></video>
+    <a href="93-巡街面部近景.mp4">查看原片 ↗</a>　<a href="93-巡街面部近景.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>92</span>转身时的肩颈</h2>
+    <video controls muted playsinline loop preload="none" poster="92-转身时的肩颈.png" src="92-转身时的肩颈.mp4"></video>
+    <a href="92-转身时的肩颈.mp4">查看原片 ↗</a>　<a href="92-转身时的肩颈.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>91</span>闻车回望</h2>
+    <video controls muted playsinline loop preload="none" poster="91-闻车回望.png" src="91-闻车回望.mp4"></video>
+    <a href="91-闻车回望.mp4">查看原片 ↗</a>　<a href="91-闻车回望.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>90</span>驿路错车</h2>
+    <video controls muted playsinline loop preload="none" poster="90-驿路错车.png" src="90-驿路错车.mp4"></video>
+    <a href="90-驿路错车.mp4">查看原片 ↗</a>　<a href="90-驿路错车.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>89</span>行装与侧缝</h2>
+    <video controls muted playsinline loop preload="none" poster="89-行装与侧缝.png" src="89-行装与侧缝.mp4"></video>
+    <a href="89-行装与侧缝.mp4">查看原片 ↗</a>　<a href="89-行装与侧缝.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>88</span>迎面错身</h2>
+    <video controls muted playsinline loop preload="none" poster="88-迎面错身.png" src="88-迎面错身.mp4"></video>
+    <a href="88-迎面错身.mp4">查看原片 ↗</a>　<a href="88-迎面错身.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>87</span>玩家走跑</h2>
+    <video controls muted playsinline loop preload="none" poster="87-玩家走跑.png" src="87-玩家走跑.mp4"></video>
+    <a href="87-玩家走跑.mp4">查看原片 ↗</a>　<a href="87-玩家走跑.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>86</span>衣裙分层</h2>
+    <video controls muted playsinline loop preload="none" poster="86-衣裙分层.png" src="86-衣裙分层.mp4"></video>
+    <a href="86-衣裙分层.mp4">查看原片 ↗</a>　<a href="86-衣裙分层.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>85</span>循路回望</h2>
+    <video controls muted playsinline loop preload="none" poster="85-循路回望.png" src="85-循路回望.mp4"></video>
+    <a href="85-循路回望.mp4">查看原片 ↗</a>　<a href="85-循路回望.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>84</span>转角让路</h2>
+    <video controls muted playsinline loop preload="none" poster="84-转角让路.png" src="84-转角让路.mp4"></video>
+    <a href="84-转角让路.mp4">查看原片 ↗</a>　<a href="84-转角让路.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>83</span>长裙巡街</h2>
+    <video controls muted playsinline loop preload="none" poster="83-长裙巡街.png" src="83-长裙巡街.mp4"></video>
+    <a href="83-长裙巡街.mp4">查看原片 ↗</a>　<a href="83-长裙巡街.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>82</span>扶担行走</h2>
+    <video controls muted playsinline loop preload="none" poster="82-扶担行走.png" src="82-扶担行走.mp4"></video>
+    <a href="82-扶担行走.mp4">查看原片 ↗</a>　<a href="82-扶担行走.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>81</span>市民步态</h2>
+    <video controls muted playsinline loop preload="none" poster="81-市民步态.png" src="81-市民步态.mp4"></video>
+    <a href="81-市民步态.mp4">查看原片 ↗</a>　<a href="81-市民步态.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>80</span>饭后闲聊</h2>
+    <video controls muted playsinline loop preload="none" poster="80-饭后闲聊.png" src="80-饭后闲聊.mp4"></video>
+    <a href="80-饭后闲聊.mp4">查看原片 ↗</a>　<a href="80-饭后闲聊.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>79</span>端起饭碗</h2>
+    <video controls muted playsinline loop preload="none" poster="79-端起饭碗.png" src="79-端起饭碗.mp4"></video>
+    <a href="79-端起饭碗.mp4">查看原片 ↗</a>　<a href="79-端起饭碗.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>78</span>落座</h2>
+    <video controls muted playsinline loop preload="none" poster="78-落座.png" src="78-落座.mp4"></video>
+    <a href="78-落座.mp4">查看原片 ↗</a>　<a href="78-落座.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>77</span>庭前食案</h2>
+    <video controls muted playsinline loop preload="none" poster="77-庭前食案.png" src="77-庭前食案.mp4"></video>
+    <a href="77-庭前食案.mp4">查看原片 ↗</a>　<a href="77-庭前食案.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>76</span>庭灯</h2>
+    <video controls muted playsinline loop preload="none" poster="76-庭灯.png" src="76-庭灯.mp4"></video>
+    <a href="76-庭灯.mp4">查看原片 ↗</a>　<a href="76-庭灯.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>75</span>卸担</h2>
+    <video controls muted playsinline loop preload="none" poster="75-卸担.png" src="75-卸担.mp4"></video>
+    <a href="75-卸担.mp4">查看原片 ↗</a>　<a href="75-卸担.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>74</span>车马让行</h2>
+    <video controls muted playsinline loop preload="none" poster="74-车马让行.png" src="74-车马让行.mp4"></video>
+    <a href="74-车马让行.mp4">查看原片 ↗</a>　<a href="74-车马让行.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>73</span>车边步行</h2>
+    <video controls muted playsinline loop preload="none" poster="73-车边步行.png" src="73-车边步行.mp4"></video>
+    <a href="73-车边步行.mp4">查看原片 ↗</a>　<a href="73-车边步行.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>72</span>车板</h2>
+    <video controls muted playsinline loop preload="none" poster="72-车板.png" src="72-车板.mp4"></video>
+    <a href="72-车板.mp4">查看原片 ↗</a>　<a href="72-车板.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>71</span>竹筐</h2>
+    <video controls muted playsinline loop preload="none" poster="71-竹筐.png" src="71-竹筐.mp4"></video>
+    <a href="71-竹筐.mp4">查看原片 ↗</a>　<a href="71-竹筐.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>70</span>扶担</h2>
+    <video controls muted playsinline loop preload="none" poster="70-扶担.png" src="70-扶担.mp4"></video>
+    <a href="70-扶担.mp4">查看原片 ↗</a>　<a href="70-扶担.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>69</span>车辙</h2>
+    <video controls muted playsinline loop preload="none" poster="69-车辙.png" src="69-车辙.mp4"></video>
+    <a href="69-车辙.mp4">查看原片 ↗</a>　<a href="69-车辙.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>68</span>轮毂</h2>
+    <video controls muted playsinline loop preload="none" poster="68-轮毂.png" src="68-轮毂.mp4"></video>
+    <a href="68-轮毂.mp4">查看原片 ↗</a>　<a href="68-轮毂.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>67</span>十字街</h2>
+    <video controls muted playsinline loop preload="none" poster="67-十字街.png" src="67-十字街.mp4"></video>
+    <a href="67-十字街.mp4">查看原片 ↗</a>　<a href="67-十字街.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>66</span>门额</h2>
+    <video controls muted playsinline loop preload="none" poster="66-门额.png" src="66-门额.mp4"></video>
+    <a href="66-门额.mp4">查看原片 ↗</a>　<a href="66-门额.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>65</span>洛阳借道</h2>
+    <video controls muted playsinline loop preload="none" poster="65-洛阳借道.png" src="65-洛阳借道.mp4"></video>
+    <a href="65-洛阳借道.mp4">查看原片 ↗</a>　<a href="65-洛阳借道.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>64</span>门前让步</h2>
+    <video controls muted playsinline loop preload="none" poster="64-门前让步.png" src="64-门前让步.mp4"></video>
+    <a href="64-门前让步.mp4">查看原片 ↗</a>　<a href="64-门前让步.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>63</span>发尾</h2>
+    <video controls muted playsinline loop preload="none" poster="63-发尾.png" src="63-发尾.mp4"></video>
+    <a href="63-发尾.mp4">查看原片 ↗</a>　<a href="63-发尾.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>62</span>含笑招呼</h2>
+    <video controls muted playsinline loop preload="none" poster="62-含笑招呼.png" src="62-含笑招呼.mp4"></video>
+    <a href="62-含笑招呼.mp4">查看原片 ↗</a>　<a href="62-含笑招呼.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>61</span>眼睑</h2>
+    <video controls muted playsinline loop preload="none" poster="61-眼睑.png" src="61-眼睑.mp4"></video>
+    <a href="61-眼睑.mp4">查看原片 ↗</a>　<a href="61-眼睑.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>60</span>盘发</h2>
+    <video controls muted playsinline loop preload="none" poster="60-盘发.png" src="60-盘发.mp4"></video>
+    <a href="60-盘发.mp4">查看原片 ↗</a>　<a href="60-盘发.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>59</span>耳坠</h2>
+    <video controls muted playsinline loop preload="none" poster="59-耳坠.png" src="59-耳坠.mp4"></video>
+    <a href="59-耳坠.mp4">查看原片 ↗</a>　<a href="59-耳坠.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>58</span>门前看梭</h2>
+    <video controls muted playsinline loop preload="none" poster="58-门前看梭.png" src="58-门前看梭.mp4"></video>
+    <a href="58-门前看梭.mp4">查看原片 ↗</a>　<a href="58-门前看梭.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>57</span>林绣理梭</h2>
+    <video controls muted playsinline loop preload="none" poster="57-林绣理梭.png" src="57-林绣理梭.mp4"></video>
+    <a href="57-林绣理梭.mp4">查看原片 ↗</a>　<a href="57-林绣理梭.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>56</span>驿路长焦</h2>
+    <video controls muted playsinline loop preload="none" poster="56-驿路长焦.png" src="56-驿路长焦.mp4"></video>
+    <a href="56-驿路长焦.mp4">查看原片 ↗</a>　<a href="56-驿路长焦.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>55</span>袖里</h2>
+    <video controls muted playsinline loop preload="none" poster="55-袖里.png" src="55-袖里.mp4"></video>
+    <a href="55-袖里.mp4">查看原片 ↗</a>　<a href="55-袖里.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>54</span>托箕转腕</h2>
+    <video controls muted playsinline loop preload="none" poster="54-托箕转腕.png" src="54-托箕转腕.mp4"></video>
+    <a href="54-托箕转腕.mp4">查看原片 ↗</a>　<a href="54-托箕转腕.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>53</span>瓦当</h2>
+    <video controls muted playsinline loop preload="none" poster="53-瓦当.png" src="53-瓦当.mp4"></video>
+    <a href="53-瓦当.mp4">查看原片 ↗</a>　<a href="53-瓦当.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>52</span>牵马</h2>
+    <video controls muted playsinline loop preload="none" poster="52-牵马.png" src="52-牵马.mp4"></video>
+    <a href="52-牵马.mp4">查看原片 ↗</a>　<a href="52-牵马.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>51</span>袖口避箕</h2>
+    <video controls muted playsinline loop preload="none" poster="51-袖口避箕.png" src="51-袖口避箕.mp4"></video>
+    <a href="51-袖口避箕.mp4">查看原片 ↗</a>　<a href="51-袖口避箕.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>50</span>林婆点头</h2>
+    <video controls muted playsinline loop preload="none" poster="50-林婆点头.png" src="50-林婆点头.mp4"></video>
+    <a href="50-林婆点头.mp4">查看原片 ↗</a>　<a href="50-林婆点头.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>49</span>扣箕</h2>
+    <video controls muted playsinline loop preload="none" poster="49-扣箕.png" src="49-扣箕.mp4"></video>
+    <a href="49-扣箕.mp4">查看原片 ↗</a>　<a href="49-扣箕.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>48</span>柳溪村早市</h2>
+    <video controls muted playsinline loop preload="none" poster="48-柳溪村早市.png" src="48-柳溪村早市.mp4"></video>
+    <a href="48-柳溪村早市.mp4">查看原片 ↗</a>　<a href="48-柳溪村早市.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>47</span>旅人行囊</h2>
+    <video controls muted playsinline loop preload="none" poster="47-旅人行囊.png" src="47-旅人行囊.mp4"></video>
+    <a href="47-旅人行囊.mp4">查看原片 ↗</a>　<a href="47-旅人行囊.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>46</span>驿路步幅</h2>
+    <video controls muted playsinline loop preload="none" poster="46-驿路步幅.png" src="46-驿路步幅.mp4"></video>
+    <a href="46-驿路步幅.mp4">查看原片 ↗</a>　<a href="46-驿路步幅.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>45</span>托果</h2>
+    <video controls muted playsinline loop preload="none" poster="45-托果.png" src="45-托果.mp4"></video>
+    <a href="45-托果.mp4">查看原片 ↗</a>　<a href="45-托果.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>44</span>衣领与眼睑</h2>
+    <video controls muted playsinline loop preload="none" poster="44-衣领与眼睑.png" src="44-衣领与眼睑.mp4"></video>
+    <a href="44-衣领与眼睑.mp4">查看原片 ↗</a>　<a href="44-衣领与眼睑.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>43</span>神态</h2>
+    <video controls muted playsinline loop preload="none" poster="43-神态.png" src="43-神态.mp4"></video>
+    <a href="43-神态.mp4">查看原片 ↗</a>　<a href="43-神态.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>42</span>洛阳招呼</h2>
+    <video controls muted playsinline loop preload="none" poster="42-洛阳招呼.png" src="42-洛阳招呼.mp4"></video>
+    <a href="42-洛阳招呼.mp4">查看原片 ↗</a>　<a href="42-洛阳招呼.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>41</span>接穗</h2>
+    <video controls muted playsinline loop preload="none" poster="41-接穗.png" src="41-接穗.mp4"></video>
+    <a href="41-接穗.mp4">查看原片 ↗</a>　<a href="41-接穗.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>40</span>割穗留茬</h2>
+    <video controls muted playsinline loop preload="none" poster="40-割穗留茬.png" src="40-割穗留茬.mp4"></video>
+    <a href="40-割穗留茬.mp4">查看原片 ↗</a>　<a href="40-割穗留茬.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>39</span>垄头转身</h2>
+    <video controls muted playsinline loop preload="none" poster="39-垄头转身.png" src="39-垄头转身.mp4"></video>
+    <a href="39-垄头转身.mp4">查看原片 ↗</a>　<a href="39-垄头转身.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>38</span>柳溪秋收</h2>
+    <video controls muted playsinline loop preload="none" poster="38-柳溪秋收.png" src="38-柳溪秋收.mp4"></video>
+    <a href="38-柳溪秋收.mp4">查看原片 ↗</a>　<a href="38-柳溪秋收.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>37</span>握柄</h2>
+    <video controls muted playsinline loop preload="none" poster="37-握柄.png" src="37-握柄.mp4"></video>
+    <a href="37-握柄.mp4">查看原片 ↗</a>　<a href="37-握柄.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>36</span>谷穗</h2>
+    <video controls muted playsinline loop preload="none" poster="36-谷穗.png" src="36-谷穗.mp4"></video>
+    <a href="36-谷穗.mp4">查看原片 ↗</a>　<a href="36-谷穗.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>35</span>提镰</h2>
+    <video controls muted playsinline loop preload="none" poster="35-提镰.png" src="35-提镰.mp4"></video>
+    <a href="35-提镰.mp4">查看原片 ↗</a>　<a href="35-提镰.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>34</span>扶穗</h2>
+    <video controls muted playsinline loop preload="none" poster="34-扶穗.png" src="34-扶穗.mp4"></video>
+    <a href="34-扶穗.mp4">查看原片 ↗</a>　<a href="34-扶穗.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>33</span>果摊</h2>
+    <video controls muted playsinline loop preload="none" poster="33-果摊.png" src="33-果摊.mp4"></video>
+    <a href="33-果摊.mp4">查看原片 ↗</a>　<a href="33-果摊.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>32</span>江浦棚市</h2>
+    <video controls muted playsinline loop preload="none" poster="32-江浦棚市.png" src="32-江浦棚市.mp4"></video>
+    <a href="32-江浦棚市.mp4">查看原片 ↗</a>　<a href="32-江浦棚市.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>31</span>绕案</h2>
+    <video controls muted playsinline loop preload="none" poster="31-绕案.png" src="31-绕案.mp4"></video>
+    <a href="31-绕案.mp4">查看原片 ↗</a>　<a href="31-绕案.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>30</span>转田</h2>
+    <video controls muted playsinline loop preload="none" poster="30-转田.png" src="30-转田.mp4"></video>
+    <a href="30-转田.mp4">查看原片 ↗</a>　<a href="30-转田.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>29</span>拾锄</h2>
+    <video controls muted playsinline loop preload="none" poster="29-拾锄.png" src="29-拾锄.mp4"></video>
+    <a href="29-拾锄.mp4">查看原片 ↗</a>　<a href="29-拾锄.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>28</span>食盒</h2>
+    <video controls muted playsinline loop preload="none" poster="28-食盒.png" src="28-食盒.mp4"></video>
+    <a href="28-食盒.mp4">查看原片 ↗</a>　<a href="28-食盒.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>27</span>提锄</h2>
+    <video controls muted playsinline loop preload="none" poster="27-提锄.png" src="27-提锄.mp4"></video>
+    <a href="27-提锄.mp4">查看原片 ↗</a>　<a href="27-提锄.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>26</span>换田</h2>
+    <video controls muted playsinline loop preload="none" poster="26-换田.png" src="26-换田.mp4"></video>
+    <a href="26-换田.mp4">查看原片 ↗</a>　<a href="26-换田.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>25</span>起身</h2>
+    <video controls muted playsinline loop preload="none" poster="25-起身.png" src="25-起身.mp4"></video>
+    <a href="25-起身.mp4">查看原片 ↗</a>　<a href="25-起身.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>24</span>搁碗</h2>
+    <video controls muted playsinline loop preload="none" poster="24-搁碗.png" src="24-搁碗.mp4"></video>
+    <a href="24-搁碗.mp4">查看原片 ↗</a>　<a href="24-搁碗.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>23</span>碗沿</h2>
+    <video controls muted playsinline loop preload="none" poster="23-碗沿.png" src="23-碗沿.mp4"></video>
+    <a href="23-碗沿.mp4">查看原片 ↗</a>　<a href="23-碗沿.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>22</span>抬眼</h2>
+    <video controls muted playsinline loop preload="none" poster="22-抬眼.png" src="22-抬眼.mp4"></video>
+    <a href="22-抬眼.mp4">查看原片 ↗</a>　<a href="22-抬眼.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>21</span>歇晌</h2>
+    <video controls muted playsinline loop preload="none" poster="21-歇晌.png" src="21-歇晌.mp4"></video>
+    <a href="21-歇晌.mp4">查看原片 ↗</a>　<a href="21-歇晌.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>20</span>晚饭</h2>
+    <video controls muted playsinline loop preload="none" poster="20-晚饭.png" src="20-晚饭.mp4"></video>
+    <a href="20-晚饭.mp4">查看原片 ↗</a>　<a href="20-晚饭.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>19</span>校阅</h2>
+    <video controls muted playsinline loop preload="none" poster="19-校阅.png" src="19-校阅.mp4"></video>
+    <a href="19-校阅.mp4">查看原片 ↗</a>　<a href="19-校阅.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>18</span>宽袖</h2>
+    <video controls muted playsinline loop preload="none" poster="18-宽袖.png" src="18-宽袖.mp4"></video>
+    <a href="18-宽袖.mp4">查看原片 ↗</a>　<a href="18-宽袖.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>17</span>袍摆接地</h2>
+    <video controls muted playsinline loop preload="none" poster="17-袍摆接地.png" src="17-袍摆接地.mp4"></video>
+    <a href="17-袍摆接地.mp4">查看原片 ↗</a>　<a href="17-袍摆接地.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>16</span>跨埂</h2>
+    <video controls muted playsinline loop preload="none" poster="16-跨埂.png" src="16-跨埂.mp4"></video>
+    <a href="16-跨埂.mp4">查看原片 ↗</a>　<a href="16-跨埂.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>15</span>收工</h2>
+    <video controls muted playsinline loop preload="none" poster="15-收工.png" src="15-收工.mp4"></video>
+    <a href="15-收工.mp4">查看原片 ↗</a>　<a href="15-收工.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>14</span>锄地</h2>
+    <video controls muted playsinline loop preload="none" poster="14-锄地.png" src="14-锄地.mp4"></video>
+    <a href="14-锄地.mp4">查看原片 ↗</a>　<a href="14-锄地.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>13</span>三十地街景</h2><a href="13-各地/index.html"><img alt="洛阳街景" style="width:100%;display:block;margin:12px 0;border-radius:5px" src="13-各地/洛阳.jpg">按聚落等级查看 30 张实机截图 ↗</a></article>
+<article><h2><span>12</span>神态</h2>
+    <video controls muted playsinline loop preload="none" poster="12-神态.png" src="12-神态.mp4"></video>
+    <a href="12-神态.mp4">查看原片 ↗</a>　<a href="12-神态.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>11</span>筛谷</h2>
+    <video controls muted playsinline loop preload="none" poster="11-筛谷.png" src="11-筛谷.mp4"></video>
+    <a href="11-筛谷.mp4">查看原片 ↗</a>　<a href="11-筛谷.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>10</span>肩背</h2>
+    <video controls muted playsinline loop preload="none" poster="10-肩背.png" src="10-肩背.mp4"></video>
+    <a href="10-肩背.mp4">查看原片 ↗</a>　<a href="10-肩背.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>09</span>驿路</h2>
+    <video controls muted playsinline loop preload="none" poster="09-驿路.png" src="09-驿路.mp4"></video>
+    <a href="09-驿路.mp4">查看原片 ↗</a>　<a href="09-驿路.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>08</span>衣摆</h2>
+    <video controls muted playsinline loop preload="none" poster="08-衣摆.png" src="08-衣摆.mp4"></video>
+    <a href="08-衣摆.mp4">查看原片 ↗</a>　<a href="08-衣摆.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>07</span>侧让</h2>
+    <video controls muted playsinline loop preload="none" poster="07-侧让.png" src="07-侧让.mp4"></video>
+    <a href="07-侧让.mp4">查看原片 ↗</a>　<a href="07-侧让.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>06</span>相迎</h2>
+    <video controls muted playsinline loop preload="none" poster="06-相迎.png" src="06-相迎.mp4"></video>
+    <a href="06-相迎.mp4">查看原片 ↗</a>　<a href="06-相迎.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>05</span>转身</h2>
+    <video controls muted playsinline loop preload="none" poster="05-转身.png" src="05-转身.mp4"></video>
+    <a href="05-转身.mp4">查看原片 ↗</a>　<a href="05-转身.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>04</span>手指</h2>
+    <video controls muted playsinline loop preload="none" poster="04-手指.png" src="04-手指.mp4"></video>
+    <a href="04-手指.mp4">查看原片 ↗</a>　<a href="04-手指.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>03</span>验货</h2>
+    <video controls muted playsinline loop preload="none" poster="03-验货.png" src="03-验货.mp4"></video>
+    <a href="03-验货.mp4">查看原片 ↗</a>　<a href="03-验货.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>02</span>袖口</h2>
+    <video controls muted playsinline loop preload="none" poster="02-袖口.png" src="02-袖口.mp4"></video>
+    <a href="02-袖口.mp4">查看原片 ↗</a>　<a href="02-袖口.png">原尺寸截帧 ↗</a></article>
+<article><h2><span>01</span>落脚</h2>
+    <video controls muted playsinline loop preload="none" poster="01-落脚.png" src="01-落脚.mp4"></video>
+    <a href="01-落脚.mp4">查看原片 ↗</a>　<a href="01-落脚.png">原尺寸截帧 ↗</a></article></main>
+<script>
+const clips=[...document.querySelectorAll('video')];
+clips.forEach(v=>v.onplay=()=>clips.forEach(o=>{if(o!==v)o.pause()}))
+</script></html>

@@ -12,11 +12,15 @@ uniform bool flowers = false;
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 void vertex(){
 	stem=VERTEX;
-	if(all(lessThan(abs(MODEL_MATRIX[3].xz-meadow_origin-vec2(64.,40.)),vec2(64.,40.)))){
-		VERTEX+=meadow_bend(MODEL_MATRIX,stem,vec2(0.),TIME,snow);
+	vec3 gust=bend_grass(MODEL_MATRIX,stem,TIME,snow);
+	if(all(lessThan(abs(MODEL_MATRIX[3].xz-meadow_origin-vec2(64.,40.)),vec2(64.4,40.4)))){
+		float h=max(stem.y,0.);
+		vec4 marks=meadow_load(MODEL_MATRIX,flowers ? vec2(0.) : UV2,h);
+		VERTEX+=meadow_offset(MODEL_MATRIX,h,marks,gust,snow);
 	}else{
-		VERTEX+=bend_grass(MODEL_MATRIX,stem,TIME,snow);
+		VERTEX+=gust;
 	}
+	VERTEX=meadow_edge(VERTEX,INSTANCE_CUSTOM,MODEL_MATRIX[3].xyz,CAMERA_POSITION_WORLD);
 	NORMAL=normalize(NORMAL+vec3(0.,.8,0.));
 }
 void fragment(){

@@ -2,6 +2,7 @@ extends RefCounted
 ## Only a sighting and the lines the player actually examined go into the travel save.
 ## Village state and scene nodes are sources, never part of a notebook entry.
 const Population = preload("res://atlas/herbivore_population.gd")
+const Cervids=preload("res://atlas/country_cervids.gd")
 const RangeLife = preload("res://atlas/woodland_range.gd")
 const WildlifeHistory = preload("res://atlas/wildlife_history.gd")
 const Fauna = preload("res://atlas/fauna_stories.gd")
@@ -150,7 +151,7 @@ func remember_hunt(deer: Dictionary, town: String) -> void:
 	history.entries = town_history(town)
 	history.hour = deer.died*24
 	history.entries.pack = {"hour":history.hour,"prey":-1,"meat":0.,
-		"fullness":.7 if deer.died-deer.born<Population.YEAR else 1.}
+		"fullness":Population.deer_meal(deer_populations[town],deer,Cervids.settlement(town))}
 	history.record("鹿",deer.id,"林缘的狼赶上了这只鹿，鹿群散入林间。")
 	for i in 2:
 		history.record("狼",i,"在林缘捕到%s，狼群分食了猎物。" % history.deer_name(deer.id))
@@ -185,7 +186,8 @@ static func valid_histories(histories: Variant, latest: int, populations := {}) 
 				if not pack is Dictionary or not pack.get("hour") is int or pack.hour < 0 or pack.hour > latest: return false
 				if pack.has("provided_day"):
 					if not pack.provided_day is int or pack.provided_day<0 or pack.provided_day>floori(pack.hour/24.):return false
-					if not populations.has(town) or pack.provided_day>populations[town].range_state.last_hunt:return false
+					var territory:Dictionary=populations.get(town,{}).get("range_state",{})
+					if pack.provided_day>territory.get("last_hunt",-1):return false
 				if not pack.get("prey") is int or pack.prey < -1 or pack.prey >= deer_count: return false
 				if pack.prey >= 0 and (not residents.get("fallen") is Dictionary or not residents.fallen.has(pack.prey)): return false
 				for field in ["meat","fullness"]:

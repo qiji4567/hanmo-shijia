@@ -34,7 +34,8 @@ float weave_mark(vec2 p) {
 }
 
 void vertex() {
-	VERTEX += cloth_offset(VERTEX, UV, MODEL_MATRIX) * (1.0 - wetness * 0.42);
+	float loose_fraction = UV2.x > 0.5 ? UV2.y : 1.0;
+	VERTEX += cloth_offset(VERTEX, UV, MODEL_MATRIX) * (1.0 - wetness * 0.42) * loose_fraction;
 }
 
 void fragment() {
@@ -72,16 +73,55 @@ void fragment() {
 		float yarn_tone = clamp(.64 + .95 * (yarn - .46) + .16 * (fleck - .5), .4, 1.32);
 		ALBEDO = dyed * yarn_tone * clamp(.8 + 1.05 * drape, .48, 1.38);
 		if (silk) ALBEDO = mix(ALBEDO, dyed * (0.92 + 0.22 * yarn), .4);
-		height = (yarn - .5) * .00022 * thread_lod + (fleck - .5) * .0001 * thread_lod + drape * .0042;
+		// Tension creases fan out from the sash. Use the woven coordinates
+		// so the creases stay attached to the deforming panel and seams.
+		float a = UV.x * TAU;
+		float hem = (1. - smoothstep(.85, 1., UV.y))*smoothstep(.02,.29, UV.y);
+		float tuck = exp(-pow((UV.y-.973)*7.,2.));
+		float elbow = exp(-pow((UV.y+.248)*10.,2.));
+		float w = a*6.+1.28*sin(a*2.+.5)+UV.y*3.9+.25*cos(9.*UV.y+a);
+		float fan = cos(w) + .53 * sin(2.*w+.98) + .23 * cos(3.*w+.6);
+		float crease = sin(UV.y*75.+sin(a*3.)*2.9+1.65*cos(a*2.+UV.y*14.));
+		float shoulder = smoothstep(1.0,1.27,UV.y)*(1.-smoothstep(1.3,1.38,UV.y));
+		float diagonal = cos(62.*UV.y+6.*sin(a-.9)+.7*cos(a*3.));
+		float tension = .65*crease*(.72*elbow+tuck)+.46*diagonal*shoulder;
+		ALBEDO *= clamp(.91+hem*.074*fan+.11*tension, .64, 1.12);
+		height = (hem*.0026*fan+tension*.0027) + (yarn - .5) * .00022 * thread_lod + (fleck - .5) * .0001 * thread_lod + drape * .0042;
 		AO = clamp(.74 + .28 * (drape + .58) + .06 * (yarn - .5), .62, 1.0);
-		ROUGHNESS = (silk ? .31 : .74) + .16 * (1.0 - yarn) * thread_lod - (silk ? .06 : .03) * drape;
+		ROUGHNESS = (silk ? .52 : .79) + .16 * (1.0 - yarn) * thread_lod - (silk ? .06 : .03) * drape;
+		if (UV2.x>1.1 && UV2.x<1.4) {
+			float join=stroke(UV.x+.011*sin(UV.y*8.),.005);
+			float gathered=sin(UV.y*96.+3.2*cos(a+.44)+1.33*sin(4.*a+.27));
+			float forearm=smoothstep(.086,.26,-UV.y);
+			float pleat=(.55*crease+.45*gathered)*forearm;
+			ALBEDO*=1.-.21*join+.136*pleat;
+			height+=.00078*join+.00233*pleat;
+			AO=clamp(AO+.071*pleat-.096*join,.57,1.);
+		}
+		// Trousers use their own seam in the pattern, independent of robe dye.
+		if (UV2.x > 1.5) {
+			float leg_edge = UV.y + .524;
+			float fold_width = max(fwidth(UV.y), .001);
+			float cuff = 1. - smoothstep(.009, .010 + fold_width, abs(leg_edge));
+			float seam = stroke(UV.x * 2. + .025 * sin(12. * UV.y), .008);
+			float lightness = dot(ALBEDO, vec3(.299, .587, .114));
+			ALBEDO = mix(ALBEDO, vec3(lightness) * vec3(1.06, 1., .92), .53);
+			ALBEDO *= .94 - .24 * cuff - .15 * seam;
+			ALBEDO += vec3(.046, .038, .027) * seam * stroke(155. * UV.y, .23) * detail;
+			height += cuff * .0013 + .00065 * seam;
+			ROUGHNESS = .87 + .08 * yarn;
+		}
 	}
 	vec3 dpdx=dFdx(VERTEX), dpdy=dFdy(VERTEX);
 	vec3 u=cross(dpdy,NORMAL), v=cross(NORMAL,dpdx);
 	float det=dot(dpdx,u);
 	NORMAL=normalize(abs(det)*NORMAL-sign(det)*(dFdx(height)*u+dFdy(height)*v)+NORMAL*.0000001);
+	if (!FRONT_FACING && UV2.x>1.1 && UV2.x<1.4) {
+		ALBEDO*=binding?.56:.35;
+		AO*=.62;
+	}
 	ALBEDO *= 1.0 - wetness * 0.20;
 	ROUGHNESS = mix(ROUGHNESS, max(ROUGHNESS - 0.22, 0.28), wetness);
-	SPECULAR=silk?.31:.16;
+	SPECULAR=silk?.235:.16;
 	SPECULAR = mix(SPECULAR, SPECULAR + 0.12, wetness);
 }

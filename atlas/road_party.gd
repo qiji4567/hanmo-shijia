@@ -1,6 +1,7 @@
 extends Node3D
 
 # Shared by the national-route drilldown and the district gate. Forward is +Z.
+const DONKEY_SCALE:=.83
 const People = preload("res://atlas/country_life.gd")
 const Builder = preload("res://atlas/local_mesh_builder.gd")
 const DraftRig = preload("res://atlas/draft_rig.gd")
@@ -11,14 +12,18 @@ static var cargo_shapes := {}
 var person_legs: Array[MeshInstance3D] = []
 var person_arms: Array[MeshInstance3D] = []
 var hooves: Array[MeshInstance3D] = []
+const RunningGear=preload("res://atlas/cart_running_gear.gd")
+var carriage:RunningGear
 var wheels: Array[MeshInstance3D] = []
 var load_bags: MeshInstance3D
 var capacity := 12
 var neck: Node3D
 var driver: Node3D
 var detailed: Node3D
+var traveler_key:=-1
+var pack
+var lead
 var clock:=0.
-var stride_angle:=0.
 var walking:=false
 var draft: DraftRig
 var far_animal: MeshInstance3D
@@ -30,15 +35,18 @@ var ground_metres:=0.
 var draft_activity := ""
 var coat_season:=0
 var coat_wetness:=0.
+var coat_wind:=Vector2.ZERO
 
 func exposure(season:int,weather:Dictionary) -> void:
 	coat_season=clampi(weather.get("foliage_season",season),0,3)
+	coat_wind=weather.get("wind",Vector2.ZERO)
 	coat_wetness=clampf(weather.get("wetness",0.),0.,1.)
-	if draft and draft.visible:draft.weather_coat(coat_season,coat_wetness)
+	if draft and draft.visible:draft.weather_coat(coat_season,coat_wetness,coat_wind)
 
 func _update_equid(dt:float, distance_squared:float) -> void:
 	var cutoff := 39. if draft and draft.visible else 35.
 	var near := distance_squared<cutoff*cutoff
+	if not near and carriage:carriage.transform=Transform3D.IDENTITY
 	if near and not draft:
 		draft = DraftRig.new()
 		far_animal.get_parent().add_child(draft)
@@ -52,7 +60,7 @@ func _update_equid(dt:float, distance_squared:float) -> void:
 		neck.visible = not near
 		for hoof in hooves: hoof.visible = not near
 	if near:
-		if entering:draft.weather_coat(coat_season,coat_wetness)
+		if entering:draft.weather_coat(coat_season,coat_wetness,coat_wind)
 		var travelled:=global_position.distance_to(last_location)
 		var jump:=entering or travelled>4. or absf(draft_metres-last_route_mark)>4.
 		if jump:
@@ -60,7 +68,11 @@ func _update_equid(dt:float, distance_squared:float) -> void:
 		elif walking:
 			# Regional projection and calendar kilometres have different
 			# scales. A planted foot follows the displacement of the cart.
-			ground_metres+=travelled if travelled>.00001 else draft_metres-last_route_mark
+			# Stride is solved in the horizontal plane. Feeding the vertical
+			# climb into this distance makes planted soles creep downhill.
+			var delta:=global_position-last_location
+			ground_metres+=Vector2(delta.x,delta.z).length() if travelled>.00001 else draft_metres-last_route_mark
+		carriage.settle(wheels,road_height,jump,walking,draft_metres)
 		last_route_mark=draft_metres
 		last_location=global_position
 		draft.pull(0. if jump else dt,ground_metres,walking,draft_activity,road_height)
@@ -75,25 +87,54 @@ func _process(dt:float):
 	if not driver or not is_visible_in_tree(): return
 	var camera=get_viewport().get_camera_3d()
 	if camera==null:return
-	if neck: _update_equid(dt,global_position.distance_squared_to(camera.global_position))
-	var close=global_position.distance_squared_to(camera.global_position)<28.*28.
+	var distance2=preload("res://luoyang/actor_view.gd").distance2(camera,global_position)
+	# Delay only the first build. The route clock and the lightweight pose
+	# keep advancing behind us. Allow room for the cart and pre-load just
+	# outside the picture. Already rigged parties retain normal hysteresis.
+	if not detailed and not draft and distance2>49. and distance2<(1225. if neck else 784.):
+		var centre:=global_position+Vector3.UP*1.3
+		var margin:=6. if neck else 3.
+		for plane:Plane in camera.get_frustum():
+			if plane.distance_to(centre)>margin:return
+	if neck:_update_equid(dt,distance2)
+	var cutoff=32. if detailed!=null and detailed.visible else 28.
+	var close=distance2<cutoff*cutoff
 	if close and detailed==null:
 		detailed=preload("res://luoyang/person.gd").new()
 		add_child(detailed)
-		var style=0 if neck else [1,3,4][posmod(roundi(position.z),3)]
-		detailed.build(style,roundi(position.x*111.+position.z),false)
+		var seed_id=traveler_key if traveler_key>=0 else roundi(position.x*111.+position.z)
+		var style=0 if neck else [1,3,4][posmod(seed_id,3)]
+		detailed.build(style,seed_id,false)
+		if not neck and traveler_key>=0 and traveler_key%5!=0:
+			pack=preload("res://luoyang/travel_pack.gd").new()
+			detailed.add_child(pack)
+			pack.fit(traveler_key,People.fabric)
+			detailed.activity="trail_pack"
+		if neck:
+			lead=preload("res://atlas/travel_lead.gd").new()
+			add_child(lead)
 		detailed.position=driver.position
 		detailed.ground_height=road_height
 	driver.visible=not close
 	if detailed==null:return
+	if lead and not close:lead.hide()
+	if not close and detailed.visible:
+		detailed.last_ground=Vector3.INF
+		detailed.last_yaw=INF
+		detailed.support.fill(false)
 	detailed.visible=close
 	if close:
 		clock+=dt
 		if neck:
 			var here=detailed.global_position
 			detailed.position.y=clampf(road_height(here.x,here.z)-global_position.y,-.3,.3)
-		var step_angle=stride_angle/maxf(.1,detailed.global_basis.z.length())
-		detailed.pose(clock,step_angle,1. if walking else 0.,0.,0.,Vector2(.57,0.) if neck else Vector2.ZERO)
+			lead.take(self)
+		# Walk the driver's actual lane around a curve. The calendar's km
+		# mark may be at a different scale from the projected road here.
+		var arms=Vector2(.57,0.) if neck else Vector2.ZERO
+		detailed.follow(clock,detailed.global_position,0.,arms,walking,0.,true)
+		if pack:pack.move(detailed,dt)
+		if lead:lead.fit(self,dt)
 
 
 static func _equid(donkey:bool) -> ArrayMesh:
@@ -156,17 +197,7 @@ static func _make_shapes() -> void:
 	b.tube(Vector3(0,-.45,-.025),Vector3(0,-.82,.014),.060,.047,Color("#655044"))
 	b.ellipsoid(Vector3(0,-.84,.035),Vector3(.073,.064,.095),LEATHER)
 	shapes.leg = b.finish()
-	b = Builder.new()
-	for side in [-1.,1.]:
-		b.tube(Vector3(side*.36,.99,.47),Vector3(side*.52,.53,-2.49),.037,.051,WOOD)
-		for z in [-2.5,-1.25]:
-			b.tube(Vector3(side*.52,.56,z),Vector3(side*.52,1.04,z),.034,.032,WOOD)
-		b.tube(Vector3(side*.52,1.01,-2.51),Vector3(side*.52,1.01,-1.23),.031,.031,WOOD)
-	for i in 9:
-		var x := (i-4)*.121
-		b.tube(Vector3(x,.59,-2.57),Vector3(x,.59,-1.18),.087,.087,WOOD,4)
-	b.tube(Vector3(-.67,.39,-1.92),Vector3(.67,.39,-1.92),.058,.058,LEATHER)
-	shapes.cart = b.finish()
+	shapes.cart = RunningGear.deck()
 	b = Builder.new()
 	for z in [-1.49,-2.10]:
 		for x in [-.23,.23]:
@@ -236,7 +267,8 @@ func _piece(parent:Node3D,mesh:Mesh,at:=Vector3.ZERO) -> MeshInstance3D:
 	part.position = at
 	return part
 
-func build(kind:String) -> void:
+func build(kind:String,manifest_id:String="") -> void:
+	if not manifest_id.is_empty():traveler_key=manifest_id.hash()
 	capacity = 24 if kind=="马车" else 12
 	People.setup_models()
 	_make_shapes()
@@ -253,7 +285,7 @@ func build(kind:String) -> void:
 	human.position = Vector3(.74,0,.43)
 	var tack := Node3D.new()
 	add_child(tack)
-	if kind=="驴车": tack.scale = Vector3.ONE*.83
+	if kind=="驴车": tack.scale = Vector3.ONE*DONKEY_SCALE
 	donkey = kind=="驴车"
 	far_animal = _piece(tack,shapes[kind])
 	neck = Node3D.new()
@@ -263,16 +295,16 @@ func build(kind:String) -> void:
 	for z in [-.50,.49]:
 		for x in [-.19,.19]:
 			hooves.append(_piece(tack,shapes.leg,Vector3(x,.90,z)))
-	_piece(tack,shapes.cart)
-	load_bags = _piece(tack,shapes.bags)
+	carriage=RunningGear.new()
+	tack.add_child(carriage)
+	_piece(carriage,shapes.cart).material_override=RunningGear.finish_timber()
+	load_bags = _piece(carriage,shapes.bags)
 	for side in [-1.,1.]:
-		var wheel := _piece(tack,People.models.wheel,Vector3(side*.61,.39,-1.92))
-		wheel.scale = Vector3.ONE*1.07
+		var wheel := _piece(carriage,RunningGear.rim(),RunningGear.AXLE+Vector3.RIGHT*side*RunningGear.TRACK*.5)
 		wheels.append(wheel)
 
 func pose(metres:float,moving:bool,loaded:bool,animal_activity: String = "") -> void:
 	walking=moving
-	stride_angle=metres*PI/.526
 	if neck:
 		draft_metres = metres
 		draft_activity = animal_activity
@@ -284,5 +316,6 @@ func pose(metres:float,moving:bool,loaded:bool,animal_activity: String = "") -> 
 		person_arms[i].rotation.x = (-step if i==0 else step)*.65
 	for i in hooves.size():
 		hooves[i].rotation.x = step if i in [0,3] else -step
-	for wheel in wheels: wheel.rotation.x = fmod(metres/.37,TAU)
+	if not draft or not draft.visible:
+		for wheel in wheels: wheel.rotation.x = fmod(metres/(RunningGear.RADIUS*(DONKEY_SCALE if donkey else 1.)),TAU)
 	if load_bags: load_bags.visible = loaded

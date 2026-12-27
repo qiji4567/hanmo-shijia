@@ -4,6 +4,7 @@ signal days_requested(days: int)
 signal stop_requested
 signal place_changed
 
+const Cervids=preload("res://atlas/country_cervids.gd")
 const Population = preload("res://atlas/herbivore_population.gd")
 var get_population: Callable
 var locations := OptionButton.new()
@@ -58,11 +59,11 @@ func _ready() -> void:
 	ranges.hide_root = true
 	ranges.column_titles_visible = true
 	ranges.select_mode = Tree.SELECT_ROW
-	var fields := ["聚落","栖息地","鹿群","幼鹿","草叶","虚弱","幼狼","窝粮","累计捕食"]
+	var fields := ["聚落","栖息地","鹿群","幼鹿","草叶","虚弱","幼狼","窝粮","累计捕食","鹿种"]
 	ranges.columns = fields.size()
 	for i in fields.size():
 		ranges.set_column_title(i,fields[i])
-		ranges.set_column_expand_ratio(i, [12,17,9,9,10,9,9,10,13][i])
+		ranges.set_column_expand_ratio(i, [12,17,9,9,10,9,9,10,13,11][i])
 	ranges.column_title_clicked.connect(_sort_ranges)
 	ranges.item_activated.connect(func():
 		var item := ranges.get_selected()
@@ -139,8 +140,8 @@ func refresh() -> void:
 		founders,pop.animals.size()-founders,losses,pop.animals.size()-live-losses]
 	if pop.has("range_state"):
 		var state: Dictionary = pop.range_state
-		summary.text += "\n%s　草叶余量 %d%% · 虚弱 %d 只　｜　成狼 2 匹 · 幼狼 %d 只 · 狼窝储食 %d%%" % [
-			state.habitat,state.food,thin,state.pups,state.reserves]
+		summary.text += "\n%s · %s　草叶余量 %d%% · 虚弱 %d 只　｜　成狼 2 匹 · 幼狼 %d 只 · 狼窝储食 %d%%" % [
+			state.habitat,Cervids.LABEL[Cervids.settlement(town)],state.food,thin,state.pups,state.reserves]
 	var recent := PackedStringArray()
 	for i in range(pop.events.size()-1,maxi(-1,pop.events.size()-7),-1):
 		var event: Dictionary = pop.events[i]
@@ -194,7 +195,7 @@ func _refresh_ranges() -> void:
 		yearlings += young
 		pups += state.pups
 		killed += losses
-		records.append([town,state.habitat,living,young,state.food,weak,state.pups,state.reserves,losses,i])
+		records.append([town,state.habitat,living,young,state.food,weak,state.pups,state.reserves,losses,Cervids.LABEL[Cervids.settlement(town)],i])
 	if sort_field>=0:
 		records.sort_custom(func(a:Array,b:Array):
 			if a[sort_field]==b[sort_field]: return a[-1]<b[-1]

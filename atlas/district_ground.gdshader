@@ -8,6 +8,7 @@ uniform sampler2D loam : source_color, repeat_enable, filter_linear_mipmap_aniso
 #include "res://atlas/ground_weather.gdshaderinc"
 #include "res://atlas/near_turf.gdshaderinc"
 #include "res://atlas/hazard_ground.gdshaderinc"
+#define DISTRICT_FOOTSTEPS
 #include "res://atlas/meadow_contact.gdshaderinc"
 uniform float snow;
 uniform float rain_rate;

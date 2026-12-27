@@ -71,15 +71,29 @@ func articulate(j:int,grip:float,spread:float):
 	turn(thumb,Vector3(-.75+.95*grip,0.,-side*(.27+.69*grip)))
 	turn(thumb+1,Vector3(.69*grip,0.,side*.23))
 
+# In the tray frame the thumb crosses the binding from above while
+# the four remaining fingers support the conical underside.
+func cradle(j:int,blend:float):
+	var side=j*2-1
+	for digit in 5:
+		var b=digit_base(j,digit)
+		var angles=[[.16,.52],[.185,.552],[.234,.595],[.194,.551],[1.81,-1.65]][digit]
+		for link in 2:
+			var q=Quaternion(Vector3.BACK,-side*angles[link])
+			set_bone_pose_rotation(b+link,get_bone_pose_rotation(b+link).slerp(q,blend))
+
 # Flex each finger around a 40 mm shaft. The thumb crosses the front
 # and the first knuckles stay open enough to clear the timber.
-func wrap_handle(weight:float):
+func wrap_handle(weight:float,cord:=false,hand:=0):
 	for i in 5:
-		var first=digit_base(0,i)
+		var first=digit_base(hand,i)
 		var flex:float=[.032,.08,.12,.08,.86][i]
 		var distal:float=[.69,1.08,1.34,1.12,-.12][i]
+		if cord:
+			flex=[.36,.478,.535,.478,.63][i]
+			distal=[1.28,1.48,1.55,1.48,-.38][i]
 		for j in 2:
-			var q=Quaternion(Vector3.BACK,flex if j==0 else distal)
+			var q=Quaternion(Vector3.BACK,(1.-2.*hand)*(flex if j==0 else distal))
 			set_bone_pose_rotation(first+j,get_bone_pose_rotation(first+j).slerp(q,weight))
 
 # Build joined rings with rounded fingertips and two blended joints per digit.
@@ -91,44 +105,61 @@ func hand_mesh(base:int,side:int)->ArrayMesh:
 	var weights=PackedFloat32Array()
 	var triangles=PackedInt32Array()
 	var hand=rest_points[base+3]
-	var segments=12
+	var segments=16
 	for digit in range(-1,FINGER_COUNT):
 		var palm=digit<0
 		var start=hand if palm else hand+knuckle(digit,side)
-		var rings=[[-.019,.023,.031],[.008,.021,.034],[.034,.023,.042],[.059,.019,.042],[.076,.015,.039],[.086,.007,.036]]
+		# Continuous forearm and palm. The first ring is inside the sleeve,
+		# well past the opening even when the hem lags behind the wrist.
+		var rings=[[-.184,.039,.044],[-.122,.034,.04],[-.077,.028,.035],
+			[-.045,.025,.032],[-.026,.024,.031],[-.012,.023,.032],
+			[0.,.023,.033],[.012,.022,.035],[.023,.023,.039],
+			[.034,.023,.042],[.059,.019,.042],[.076,.015,.039],[.086,.007,.036]]
 		var digit_id=digit_base(0 if side<0 else 1,digit)
 		if not palm:
 			var r=.0116 if digit==4 else (.0083 if digit==0 else .0097)
 			var l=FINGER_LENGTH[digit]
-			rings=[[-.009,r,r],[.007,r*1.07,r],[.36*l,r*.92,r],[.52*l,r,r],[.62*l,r*.92,r*.94],[.79*l,r*.86,r*.9],[.91*l,r*.84,r*.88],[.978*l,r*.5,r*.55],[l,.0001,.0001]]
+			rings=[[-.009,r,r],[.007,r*1.07,r],[.31*l,r*.92,r],
+				[.415*l,r*.97,r],[.485*l,r*1.05,r],[.545*l,r*1.03,r],
+				[.62*l,r*.92,r*.94],[.73*l,r*.86,r*.91],[.82*l,r*.88,r*.92],
+				[.91*l,r*.815,r*.86],[.96*l,r*.64,r*.69],[.989*l,r*.38,r*.39],[l,.0001,.0001]]
+			if digit==4:
+				rings[0]=[-.015,.014,.016]
+				rings[1]=[.004,.016,.015]
+				rings[2]=[.018,.013,.013]
 		for row in rings.size():
 			var z=rings[row]
 			for k in segments:
 				var a=TAU*k/segments
 				var axis=Vector3(cos(a),0.,sin(a))
 				verts.append(start+Vector3(z[1]*axis.x,-z[0],z[2]*axis.z))
-				normals.append((axis+Vector3.DOWN*(1. if row==rings.size()-1 else 0.)).normalized())
+				var ahead=rings[mini(row+1,rings.size()-1)]
+				var behind=rings[maxi(0,row-1)]
+				var slope=((behind[1]-ahead[1])*axis.x*axis.x+(behind[2]-ahead[2])*axis.z*axis.z)/maxf(.00001,ahead[0]-behind[0])
+				normals.append((Vector3(axis.x,0.,axis.z*z[1]/z[2])+Vector3.DOWN*slope).normalized())
 				var color=Color("c88a68") if palm else Color("c28264")
-				if not palm and row in [5,6,7] and side*axis.x>.68:color=Color("dda391")
+				if palm:color=color.darkened([.94,.85,.67,.46,.31,.24,.2,.15,.095,.068,.0,.065,.18][row])
+				elif row in [0,1,4,6]:color=color.darkened(.12 if row<2 else .055)
+				if not palm and row in [7,8,9,10] and side*axis.x>.68:color=Color("d39b83")
 				colors.append(color.srgb_to_linear())
 				var first=base+2
 				var second=base+3
-				var w=smoothstep(-.018,.022,z[0])
+				var w=smoothstep(-.036,.031,z[0])
 				if not palm:
 					if row<3:
 						first=base+3
 						second=digit_id
-						w=smoothstep(-.008,.016,z[0])
+						w=smoothstep(-.012,.022,z[0])
 					else:
 						first=digit_id
 						second=digit_id+1
-						w=smoothstep(.36,.63,z[0]/FINGER_LENGTH[digit])
+						w=smoothstep(.325,.71,z[0]/FINGER_LENGTH[digit])
 				bones.append_array(PackedInt32Array([first,second,0,0]))
 				weights.append_array(PackedFloat32Array([1.-w,w,0.,0.]))
 				if row>0:
 					var n=verts.size()-1
 					var m=n+1 if k<segments-1 else n-segments+1
-					triangles.append_array(PackedInt32Array([n-segments,m-segments,n,m-segments,m,n]))
+					triangles.append_array(PackedInt32Array([n-segments,n,m-segments,m-segments,n,m]))
 	var data=[]
 	data.resize(Mesh.ARRAY_MAX)
 	data[Mesh.ARRAY_VERTEX]=verts
@@ -154,6 +185,10 @@ func wear(source:Mesh,key:String,colors:Dictionary,base:int,side:int=0):
 		var mesh=ArrayMesh.new()
 		for i in source.get_surface_count():
 			var a=source.surface_get_arrays(i)
+			if kind=="Tunic" and source.surface_get_material(i).resource_name=="Silk":
+				preload("res://luoyang/lapel.gd").extend(a)
+			var border=a[Mesh.ARRAY_VERTEX].size()
+			if kind=="Cuff":preload("res://luoyang/cuff_lining.gd").extend(a)
 			var v:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
 			var n:PackedVector3Array=a[Mesh.ARRAY_NORMAL]
 			var cloth_mask=PackedVector2Array()
@@ -189,6 +224,8 @@ func wear(source:Mesh,key:String,colors:Dictionary,base:int,side:int=0):
 						else:
 							var depth=-p.y
 							var influence=smoothstep(.018,.155,depth)*(1.-.72*smoothstep(.188,.261,depth))
+							# The lining is held against the arm towards its inner end.
+							if k>=border:influence*=lerpf(.43,1.,smoothstep(.202,.259,depth))
 							cloth_mask[k]=Vector2(influence,depth)
 							p.y-=.303
 						first=base+1

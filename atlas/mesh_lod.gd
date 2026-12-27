@@ -14,6 +14,54 @@ const CLOSE_LEAVE := 228.
 const MULTI_END := 920.
 const MULTI_MARGIN := 48.
 
+# One index per district. Additions are classified at the next present(),
+# after constructors have assigned their tags and visibility ranges.
+class DetailIndex:
+	var district:Node
+	var watched:={}
+	var batches:={}
+	var pending:={}
+	var last_mode:Variant=null
+
+	func _init(parent:Node):
+		district=parent
+		for node in parent.find_children("*","GeometryInstance3D",true,false):
+			added(node)
+		var tree:=parent.get_tree()
+		tree.node_added.connect(added)
+		tree.node_removed.connect(removed)
+		parent.tree_exiting.connect(detach,CONNECT_ONE_SHOT)
+
+	func detach():
+		var tree:=district.get_tree()
+		tree.node_added.disconnect(added)
+		tree.node_removed.disconnect(removed)
+		district.remove_meta("district_detail_index")
+
+	func added(node:Node):
+		if (node is MeshInstance3D or node is MultiMeshInstance3D) and district.is_ancestor_of(node):
+			pending[node]=true
+
+	func removed(node:Node):
+		if node is MeshInstance3D:
+			watched.erase(node)
+			pending.erase(node)
+		elif node is MultiMeshInstance3D:
+			batches.erase(node)
+			pending.erase(node)
+
+	func collect()->bool:
+		var changed:=false
+		for node:Node in pending:
+			if node is MultiMeshInstance3D:
+				if node.visibility_range_end<=0. or node.has_meta("runtime_lod"):
+					batches[node]=true
+					changed=true
+			elif node.has_meta("slice_lod") or node.has_meta("walker_lod"):
+				watched[node]=int(node.get_meta("slice_lod",node.get_meta("walker_lod",0)))
+		pending.clear()
+		return changed
+
 static func present(root:Node, close_view:bool, camera:Camera3D=null) -> void:
 	if root == null: return
 	var hold_close := close_view
@@ -23,18 +71,33 @@ static func present(root:Node, close_view:bool, camera:Camera3D=null) -> void:
 		elif root.get("radius") != null:
 			hold_close = float(root.radius) < CLOSE_LEAVE
 	root.set_meta("lod_close", hold_close)
-	present_multimesh(root, hold_close)
+	var index:DetailIndex
+	if root.has_meta("district_detail_index"):
+		index=root.get_meta("district_detail_index")
+	else:
+		index=DetailIndex.new(root)
+		root.set_meta("district_detail_index",index)
+	if index.collect() or index.last_mode!=hold_close:
+		present_multimesh(index.batches,hold_close)
+		index.last_mode=hold_close
 	if camera == null: return
 	var eye := camera.global_position
-	for node in root.find_children("*", "MeshInstance3D", true, false):
-		var mesh := node as MeshInstance3D
-		if not mesh.has_meta("slice_lod") and not mesh.has_meta("walker_lod"):
-			continue
-		var lod := int(mesh.get_meta("slice_lod", mesh.get_meta("walker_lod", 0)))
+	for mesh:MeshInstance3D in index.watched:
+		var lod:int=index.watched[mesh]
 		var previous := int(mesh.get_meta("lod_band", 0))
 		var band := choose_band(eye.distance_to(mesh.global_position), previous)
-		mesh.set_meta("lod_band", band)
+		if band!=previous:mesh.set_meta("lod_band", band)
 		mesh.visible = band <= lod
+
+# In a downward field view most of the shadow atlas used to land far
+# beyond the herd. Restore long shadows as the camera levels or pulls back.
+static func shadow_reach(radius:float, elevation:float, field:bool, walking:bool, tracking:bool)->float:
+	if tracking:return 48.
+	if walking:return 145.
+	var far:=clampf(140.+radius*.94,160.,1250.)
+	if not field:return far
+	var coverage:=minf(far, maxf(48.,19.+2.*radius))
+	return lerpf(far,coverage,smoothstep(.08,.22,elevation))
 
 static func choose_band(distance:float, previous:int) -> int:
 	if previous <= 0:
@@ -66,9 +129,8 @@ static func batch_span(group:MultiMeshInstance3D) -> float:
 		group.set_meta("batch_span", span)
 	return span
 
-static func present_multimesh(root:Node, close_view:bool) -> void:
-	for node in root.find_children("*", "MultiMeshInstance3D", true, false):
-		var group := node as MultiMeshInstance3D
+static func present_multimesh(batches:Dictionary, close_view:bool) -> void:
+	for group:MultiMeshInstance3D in batches:
 		if group.visibility_range_end > 0. and not group.has_meta("runtime_lod"):
 			continue
 		# City-wide architecture batches keep every wall and hall in one MultiMesh.

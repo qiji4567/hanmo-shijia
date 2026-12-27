@@ -128,6 +128,12 @@ func dress(parent:Node3D,f:Transform3D,site:Dictionary,h:float,fixtures:Dictiona
 	for side:float in [-1.,1.]:
 		var wall:Transform3D=f*a._frame(side*(w*.5-.22),0.,-.35,-side*.5*PI)
 		a._box("stone",wall,Vector3(0,.20,0),Vector3(d-.95,.40,.18))
+		# Leave clearance for both rails and the outward travel of the leaves.
+		if site.id=="guesthouse":
+			a._box("timber",wall,Vector3(0,2.52,0),Vector3(d-.9,.12,.18))
+			for at:float in [-d*.5+.62,d*.5-1.51]:
+				a._box("timber",wall,Vector3(side*(at+.35),h*.43,.03),Vector3(.17,h*.86,.18))
+			continue
 		a._box("timber",wall,Vector3(0,1.80,0),Vector3(d-.9,.12,.18))
 		for along:float in [-.25,0.,.25]:
 			a._box("timber",wall,Vector3(along*d,h*.43,.03),Vector3(.17,h*.86,.18))

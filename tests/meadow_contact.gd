@@ -26,7 +26,7 @@ func run() -> void:
 		peck = peck or rig.get_bone_global_pose(Wader.SKULL).origin.y < head.y-.04
 		assert(rig.get_bone_global_pose(Wader.LEGS).origin.is_equal_approx(feet))
 	assert(peck)
-	assert(rig.get_bone_count()==10 and rig.binds.get_bind_count()==10)
+	assert(rig.get_bone_count()==28 and rig.binds.get_bind_count()==28)
 	var grazed := false
 	for value:Vector2 in tracks.cells.values():
 		if value.y>.2: grazed=true

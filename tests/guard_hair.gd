@@ -22,7 +22,9 @@ func check(rig:Rig):
 	var light_ends:=0
 	var dark_ends:=0
 	var shades:PackedColorArray=data[Mesh.ARRAY_COLOR]
-	for i in range(0,points.size(),3):
+	var i:=0
+	var bent:=0
+	while i<points.size():
 		assert(zones[i].y in [6.,7.] and normals[i].is_normalized())
 		var total:=0.
 		var links:=0
@@ -42,10 +44,22 @@ func check(rig:Rig):
 			if root_point.x>.815 and span<.022:muzzle+=1
 			if shades[i+2].r>shades[i].r+.04:light_ends+=1
 			if shades[i+2].r<shades[i].r-.04:dark_ends+=1
+		var curved:=i+3<points.size() and shades[i+3].a>.1
+		if curved:
+			bent+=1
+			assert(absf(shades[i+3].a-.53)<.01 and shades[i+4].a==shades[i+3].a)
+			for k in 4:
+				for j in [3,4]:
+					assert(bones[4*(i+j)+k]==bones[4*i+k])
+					assert(weights[4*(i+j)+k]==weights[4*i+k])
+			var mid:Vector3=(points[i+3]+points[i+4])*.5
+			assert((mid-root_point.lerp(points[i+2],.53)).dot(normals[i])>.001)
+		i+=5 if curved else 3
+	assert(bent>0 and i==points.size())
 	if rig.wolf:
 		assert(ruff>70 and muzzle>70 and light_ends>500 and dark_ends>500)
 	assert(blended>1000 and longest<.095)
-	print("Hair triangles ",points.size()/3," blended ",blended," longest ",longest)
+	print("Bent strands ",bent," blended ",blended," longest ",longest)
 	return longest
 
 func run():
@@ -58,6 +72,9 @@ func run():
 		if rig is Draft: rig.fit(kind=="驴",.17)
 		else: rig.build(kind=="狼",kind=="鹿",.17)
 		lengths.append(check(rig))
+		if kind=="狼":
+			rig.set_appearance(false,true)
+			check(rig)
 		if kind=="鹿":
 			var old:=rig.guard.mesh
 			rig.set_appearance(false,true)

@@ -70,7 +70,10 @@ func run():
 				pivoting+=1
 				worst_turn=maxf(worst_turn,absf(wrapf(actor.rotation.y-last_yaw,-PI,PI)))
 			last_yaw=actor.rotation.y
-			assert(tool.is_visible_in_tree())
+			assert(tool.is_visible_in_tree() and b.haft_active)
+			assert(tool.get_node("Sickle").visible==sickle)
+			var shaft=b.sleeves[0].materials[0].get_shader_parameter("haft_end")
+			assert(b.to_global(shaft).distance_to(tool.to_global(Vector3.FORWARD*(.322 if sickle else .93)))<.001)
 			if r.finish_time<=(3.078 if sickle else 3.23):assert(tool.global_transform.is_equal_approx(rest_pose))
 			if r.finish_time>=(3.041 if sickle else 3.18):
 				grabbed+=1

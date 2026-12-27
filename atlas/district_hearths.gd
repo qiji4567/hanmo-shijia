@@ -1,5 +1,6 @@
 extends Node3D
 
+const PorchLamp = preload("res://atlas/porch_lamp.gd")
 const GLOW = preload("res://atlas/hearth_glow.gdshader")
 const VillageStreet = preload("res://atlas/village_street.gd")
 var sites: Array[Dictionary] = []
@@ -32,7 +33,7 @@ func build(architecture, people) -> void:
 	wick.radial_segments = 6
 	wick.rings = 3
 	panes = batch(BoxMesh.new(),sites.size()*2,false)
-	flames = batch(wick,sites.size(),true)
+	flames = batch(wick,sites.size()*2,true)
 	for i in sites.size():
 		var site := sites[i]
 		for j in 2: panes.set_instance_transform(i*2+j,site.panes[j])
@@ -42,6 +43,10 @@ func build(architecture, people) -> void:
 		site.strength = 0.
 		set_door(i,0.)
 		site.assigned = folk.street_evening.households.has(site.porch.origin)
+		if site.assigned:
+			var flame := PorchLamp.place(self,site,folk.land)
+			flames.set_instance_transform(i+sites.size(),flame)
+			site.supper_wick = flame.origin
 		if world != null:
 			for house in VillageStreet.HOUSE_ROOMS:
 				var room: String = VillageStreet.HOUSE_ROOMS[house]
@@ -148,6 +153,8 @@ func present(dt: float, hour: float, eye: Vector3, wind: Vector2) -> void:
 	var lit: Array[int] = []
 	var cooking: Array[int] = []
 	var distances := PackedFloat32Array()
+	var supper := -1
+	var nearest := 14.*14.
 	for i in sites.size():
 		var site := sites[i]
 		var p: float = site.phase
@@ -164,6 +171,12 @@ func present(dt: float, hour: float, eye: Vector3, wind: Vector2) -> void:
 		var color := Color(strength,p,0)
 		for j in 2: panes.set_instance_custom_data(i*2+j,color)
 		flames.set_instance_custom_data(i,color)
+		if site.assigned:
+			flames.set_instance_custom_data(i+sites.size(),color)
+			var near := eye.distance_squared_to(site.supper_wick)
+			if strength > .025 and near < nearest:
+				nearest = near
+				supper = i
 		site.strength = strength
 		var opens := false
 		for pos in passing:
@@ -183,10 +196,27 @@ func present(dt: float, hour: float, eye: Vector3, wind: Vector2) -> void:
 	cooking.sort_custom(func(a:int,b:int): return distances[a]<distances[b])
 	for i in lamps.size():
 		var light := lamps[i]
+		# Reuse the last of four lights for the nearest occupied supper.
+		var local := i == lamps.size()-1 and supper >= 0
+		light.shadow_enabled = local
+		if local:
+			var site := sites[supper]
+			light.visible = true
+			light.position = site.supper_wick
+			light.light_energy = 1.43*site.strength*(1.-smoothstep(9.,14.,sqrt(nearest)))
+			light.light_color = Color("#ffc181")
+			light.omni_attenuation = 1.24
+			light.omni_range = 5.8
+			light.shadow_bias = .032
+			light.shadow_normal_bias = .41
+			continue
 		light.visible = i < lit.size()
 		if light.visible:
 			var site := sites[lit[i]]
 			light.position = site.wick + site.porch.basis.z * .24
+			light.light_color = Color("#ffb568")
+			light.omni_range = 8.
+			light.omni_attenuation = 1.12
 			light.light_energy = 1.55*site.strength
 	for i in plumes.size():
 		var plume := plumes[i]

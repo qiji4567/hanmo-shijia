@@ -9,8 +9,41 @@ var walking := 0.
 var dip := 0.
 var sleep := 0.
 var last_metres := INF
+var crest_follow:=Vector2.ZERO
+var mane_lag:=Vector2.ZERO
+var nasal_flare:=0.
+
+const Hair=preload("res://atlas/guard_hair.gd")
+
+# Both cart types can enter view during a single wildlife shot. Build
+# their shared coat buffers while the map generator lays out the roads.
+static func start_coats()->Array:
+	var jobs:=[]
+	for ass in [false,true]:
+		if not shapes.has(ass):
+			var template=new()
+			template._fit_body(ass,0.)
+			template.free()
+		var source:Mesh=shapes[ass]
+		if Hair.library.has(source):continue
+		var brush:=Hair.new()
+		var build:=brush.comb.bind(source.surface_get_arrays(0),"驴" if ass else "马")
+		var task:=WorkerThreadPool.add_task(build,false,"Draft coat")
+		jobs.append({"source":source,"brush":brush,"task":task})
+	return jobs
+
+static func finish_coats(jobs:Array)->void:
+	for job in jobs:
+		WorkerThreadPool.wait_for_task_completion(job.task)
+		if not Hair.library.has(job.source):
+			Hair.library[job.source]=job.brush.finish()
+	jobs.clear()
 
 func fit(is_donkey:bool, phase:float) -> void:
+	_fit_body(is_donkey,phase)
+	attach_hair("驴" if donkey else "马")
+
+func _fit_body(is_donkey:bool, phase:float) -> void:
 	name = "DraftRig"
 	donkey = is_donkey
 	offset = phase
@@ -48,7 +81,6 @@ func fit(is_donkey:bool, phase:float) -> void:
 		shapes[donkey] = Equid.new().equid(points,donkey)
 	animal.mesh = shapes[donkey]
 	add_child(animal)
-	attach_hair("驴" if donkey else "马")
 
 # The tack is scaled and the skeleton faces across its local frame. Sample
 # each moving hoof after both transforms, including the direction of travel.
@@ -56,7 +88,9 @@ func sole_offset(height_at:Callable,x:float,z:float,_rest:float) -> float:
 	var at:=to_global(Vector3(x+.074,0.,z))
 	var y:float=height_at.call(at.x,at.z)
 	var delta:=(y-at.y)/maxf(.001,global_basis.y.length())
-	return clampf(delta,-.074,.14) if is_finite(delta) else 0.
+	# The forefoot shares downhill reach with the shoulder. The solver
+	# still limits the remaining extension of each leg to 74 mm.
+	return clampf(delta,-.118,.14) if is_finite(delta) else 0.
 
 func pull(dt:float, metres:float, moving:bool, activity:String,road:Callable=Callable()) -> void:
 	var drink := activity=="饮水"
@@ -75,6 +109,12 @@ func pull(dt:float, metres:float, moving:bool, activity:String,road:Callable=Cal
 	step = fposmod(metres/(stride*(.83 if donkey else 1.))+offset/TAU,1.)
 	var beat := TAU*step
 	var breath := sin(t*1.63+.21*sin(t))
+	# Air intake leads the peak expansion of the rib cage. Reduce the
+	# excursion during sleep and while the muzzle is in water.
+	var intake:=smoothstep(-.86,.93,sin(t*1.63+.21*sin(t)+.38))
+	nasal_flare=(.0011+.0048*intake)*(.72+.47*walking)*(1.-.52*sleep)
+	if drink:nasal_flare*=1.-.69*down
+	coat.set_shader_parameter("nasal_flare",nasal_flare)
 	var lift := walking*(-.038+.023*cos(2.*beat))
 	set_bone_pose_position(PELVIS,points[PELVIS]+Vector3.UP*lift)
 	set_bone_pose_scale(RIBS,Vector3(1.,1.+.009*breath,1.+.018*breath))
@@ -84,6 +124,12 @@ func pull(dt:float, metres:float, moving:bool, activity:String,road:Callable=Cal
 	var bite := sin(t*(3.2 if drink else 7.4)+sin(t*.8))
 	var browse := -.006*float(drink)+.015*bite+(.006 if not drink else 0.)
 	var angle := lerpf(nod-.32*sleep,(-1.77 if donkey else -1.565)+browse,down)
+	# Lag the loose tips behind head turns and nods. The poll remains
+	# skinned to the same rings even after a camera cut or route jump.
+	var target:=Vector2(angle+nod*.26,pan)
+	crest_follow=target if snap else crest_follow.lerp(target,1.-exp(-dt*(15. if donkey else 8.)))
+	mane_lag=(crest_follow-target).limit_length(.17)
+	coat.set_shader_parameter("mane_lag",mane_lag)
 	_rotate(NECK,Vector3(0.,pan*.37,angle))
 	_rotate(NAPE,Vector3(0.,pan*.34,lerpf(nod*.26,-.08,down)))
 	_rotate(HEAD,Vector3(.028*breath,pan*.29,lerpf(-.075*sleep-nod*.5,.725+.025*bite,down)))
@@ -102,5 +148,11 @@ func pull(dt:float, metres:float, moving:bool, activity:String,road:Callable=Cal
 		blend=1. if reset else 1.-exp(-dt*34.)
 		last_ground=here
 	for i in 4:
-		_leg(i,walking,0.,lift,0.,stride,false,road,blend)
-	coat.set_shader_parameter("blink",maxf(.65*sleep,pow(maxf(0.,cos(t*1.35)),105.)))
+		_leg(i,walking,0.,lift,0.,stride,false,road,blend,0.,true)
+	var head_axes:=_head_chain(HEAD).basis
+	coat.set_shader_parameter("head_up",head_axes.y)
+	coat.set_shader_parameter("head_side",head_axes.z)
+	# A brisk closure, brief contact and a slower reopening.
+	var phase:=fposmod(t+.25,TAU/1.35)-.25
+	var blink:=smoothstep(-.112,-.018,phase)*(1.-smoothstep(.036,.204,phase))
+	coat.set_shader_parameter("blink",maxf(.90*sleep,blink))

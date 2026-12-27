@@ -1,6 +1,9 @@
 extends RefCounted
 ## All coordinates here are metres in the building frame. The open front is +Z.
+const Shutter=preload("res://atlas/guest_shutter.gd")
 const KNEADING_BOARD_Y:=1.002
+const GUEST_TABLE_Y:=.60
+const GUEST_TABLE_SIZE:=Vector2(2.65,.51)
 
 static func fixtures(site:Dictionary)->Dictionary:
 	var w:float=site.size.x
@@ -12,7 +15,9 @@ static func fixtures(site:Dictionary)->Dictionary:
 		"market": return {"left":Vector2(-.28*w,.6),"right":Vector2(.28*w,.6)}
 		"workshop": return {"bench":Vector2(-.22*w,-.60),"timber":Vector2(.30*w,-.65)}
 		"office": return {"desk":Vector2(0.,-d*.5+1.52)}
-		"guesthouse": return {"desk":Vector2(.24*w,-.88),"bench":Vector2(-.29*w,.95)}
+		"guesthouse": return {"desk":Vector2(.24*w,-.88),"bench":Vector2(-.29*w,.95),
+			"shutter":Vector2(w*.5-Shutter.INSET,Shutter.Z),
+			"opposite":Vector2(-w*.5+Shutter.INSET,Shutter.OTHER_Z)}
 		"music": return {"zither":Vector2(-.5,-.165*d),"drum":Vector2(w*.21,-.17*d)}
 		"guard": return {"drum":Vector2(-.31*w,-.4)}
 		"school": return {"left":Vector2(-.24*w,.45),"right":Vector2(.24*w,.45)}
@@ -56,7 +61,15 @@ static func choose(site:Dictionary,job:Dictionary,taken:Array)->Dictionary:
 				slots.append({"station":f.jar+Vector2(0,.86),"look":f.jar,"tag":"jar"})
 			"guesthouse":
 				if role in ["账房","掌柜"]: bench_slots(slots,f.desk,"desk",[-.61,.61])
-				if role in ["洒扫人","值房人"]: bench_slots(slots,f.bench,"bench",[-.71,.71])
+				if role=="洒扫人" and job.stage==0:
+					slots.append({"station":f.shutter-Vector2.RIGHT*Shutter.STANCE,"look":f.shutter,"tag":"shutter"})
+					slots.append({"station":f.opposite+Vector2.RIGHT*Shutter.STANCE,"look":f.opposite,"tag":"shutter","opposite":true})
+				if role=="洒扫人" and job.stage==1:
+					# The inbound stroke must clear the tables and door posts.
+					bench_slots(slots,Vector2(.0,d*.5-.86),"hall",[.0,1.92,-1.92],-1.)
+				if role in ["洒扫人","值房人"]:
+					bench_slots(slots,f.bench,"bench",[-.71,.71])
+					bench_slots(slots,f.bench-Vector2(.0,1.75),"bench",[-.71,.71])
 				bench_slots(slots,Vector2(0,d*.5-.52),"reception",[-1.25,1.25,0,-3.,3.],-1.)
 				bench_slots(slots,f.desk,"desk",[-.61,.61],-1.)
 			"market","school":
@@ -85,9 +98,11 @@ static func choose(site:Dictionary,job:Dictionary,taken:Array)->Dictionary:
 			if spot.station.y < d*.5:
 				var aisle:=0.
 				if site.id=="office" and spot.station.y<f.desk.y: aisle=-w*.30
+				elif spot.tag=="shutter": aisle=spot.station.x
 				elif spot.tag=="oven" and spot.station.x<f.oven.x-1.: aisle=spot.station.x
 				if aisle!=0.: arrival.append(world(site,Vector2(aisle,d*.5+.6)))
 				arrival.append(world(site,Vector2(aisle,spot.station.y)))
 			arrival.append(p)
-			return {"position":p,"facing":p.direction_to(look),"look":look,"arrival":arrival,"fixture":spot.tag}
+			return {"position":p,"facing":p.direction_to(look),"look":look,"arrival":arrival,
+				"fixture":spot.tag,"opposite":spot.get("opposite",false)}
 	return {}

@@ -96,7 +96,8 @@ func run() -> void:
 			"View switch affected driver, wheels or cargo")
 		check(rig.last_season==3 and rig.last_wet==7 and rig.guard.material_override==rig.coat,
 			"Regional winter and rain did not reach the near animal")
-		party.exposure(1,{"wetness":1.})
+		party.exposure(1,{"wetness":1.,"wind":Vector2(4.,-2.)})
+		check(rig.coat.get_shader_parameter("coat_wind")==Vector2(4.,-2.),"Draft coat lost crosswind")
 		check(rig.coat.get_shader_parameter("winter")==0. and rig.coat.get_shader_parameter("soaked")==1.,
 			"The active coat did not follow seasonal change")
 		inspect_skin(rig)
@@ -108,7 +109,7 @@ func run() -> void:
 			"Far geometry failed to return")
 		party.exposure(0,{"wetness":0.})
 		party._update_equid(.05,23.*23.)
-		check(rig.last_season==0 and rig.last_wet==0,"Old wet coat survived reentry")
+		check(rig.last_season==0 and rig.last_wet==0 and rig.last_wind==Vector2.ZERO,"Old wet coat survived reentry")
 		check(party.draft==rig,"Replaced an existing skeleton")
 		if kind=="马车":
 			horse = rig.animal.mesh

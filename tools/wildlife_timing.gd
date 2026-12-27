@@ -44,4 +44,8 @@ func run():
 	await view("林缘",60)
 	d.select_view(8)
 	await view("草甸",60)
+	if OS.has_environment("HANMO_WALLS"):
+		for pair in [[0,"南门"],[1,"市街"],[4,"全城"],[7,"回到林缘"]]:
+			d.select_view(pair[0])
+			await view(pair[1],30)
 	quit()

@@ -5,11 +5,12 @@ const CityLayout = preload("res://atlas/city_layout.gd")
 const Jobs = preload("res://atlas/city_jobs.gd")
 const Workstations = preload("res://atlas/city_workstations.gd")
 var people:Array=[]
+var foot_traffic=preload("res://atlas/pedestrian_routes.gd").new()
 var ball:=SphereMesh.new()
 var box:=BoxMesh.new()
 const Wardrobe = preload("res://atlas/wardrobe.gd")
 const Workwear = preload("res://atlas/resident_workwear.gd")
-const HanRig = preload("res://atlas/han_rig.gd")
+const ResidentStride = preload("res://atlas/resident_stride.gd")
 var settlement_name := ""
 var settlement_rank:=Places.Rank.COUNTY
 var world_seed := 190
@@ -38,6 +39,8 @@ var duty_lantern:MeshInstance3D
 var conversation_index:=-1
 var conversation_position:=Vector3.ZERO
 var conversation_until:=0.
+var conversation_start:=-INF
+var conversation_text:=""
 var wind:=Vector2(1.6,0.35)
 var wetness:=0.
 
@@ -214,6 +217,18 @@ func dress_actor(i:int,record:Dictionary)->Array:
 		piece(figure.arms[1],box,"reed",Vector3(0,-.51,-.068),Vector3(.093,.12,.015))
 	figure.actor.set_meta("resident_index",i)
 	add_child(figure.actor)
+	var window_key="opposite_shutter" if record.get("opposite",false) else "guest_shutter"
+	if record.get("fixture","")=="shutter" and land.has_meta(window_key):
+		record.shutter=land.get_meta(window_key)
+		record.shutter.staffed=true
+		record.shutter.attendant=i
+	if record.job.role=="洒扫人" and record.get("fixture","")=="bench":
+		var middle:Vector2=record.site.building
+		record.table_y=land.height_at(middle.x,middle.y)+Workstations.GUEST_TABLE_Y
+		if land.has_meta("guest_table_material"):record.table_finish=land.get_meta("guest_table_material")
+		if record.job.stage==4:
+			record.inventory=preload("res://atlas/guest_inventory.gd").new()
+			record.inventory.fit(self,figure.actor,record)
 	if record.get("fixture","")=="knead" and record.job.role=="饼师":
 		var centre:Vector2=record.site.building
 		record.board_y=land.height_at(centre.x,centre.y)+Workstations.KNEADING_BOARD_Y
@@ -490,11 +505,16 @@ func assign_resident(i:int,layout:Dictionary) -> Dictionary:
 	var standing:String=["本地居户","迁居坊户","寄居客户"][rng.randi_range(0,2)]
 	return {"job":job,"profile":profile,"identity":"%s · %s%s"%[standing,job.role,job.duty],"site":site,"station":station,
 		"home":"第%d户民居"%household,"home_position":world_point(door),"work_position":world_point(station),
-		"commute":path_data(commute),"duty_path":path_data(duty),"facing":spot.facing,"fixture":spot.fixture,
+		"commute":path_data(commute),"duty_path":path_data(duty),"facing":spot.facing,"fixture":spot.fixture,"opposite":spot.opposite,
 		"look":spot.look,"phase":rng.randf_range(0.0,7.0)}
 
+func height_at(x:float,z:float)->float:
+	if land.has_method("street_height_at") and not land.street_surfaces.is_empty():
+		return land.street_height_at(x,z)
+	return land.height_at(x,z)
+
 func world_point(p:Vector2) -> Vector3:
-	return Vector3(p.x,land.height_at(p.x,p.y),p.y)
+	return Vector3(p.x,height_at(p.x,p.y),p.y)
 
 static func path_data(points:PackedVector2Array) -> Dictionary:
 	var lengths:=PackedFloat32Array([0.0])
@@ -540,9 +560,11 @@ func talk_to(i:int,listener_position:Variant=null)->Dictionary:
 	if listener_position is Vector3:
 		conversation_index=i
 		conversation_position=listener_position
+		conversation_start=current_time
 		conversation_until=current_time+4.5
 	if state.age<=2:
 		reply.text=["啊……","唔，唔。","呀！","咿……"][state.voice%4]
+		if listener_position is Vector3:conversation_text=reply.text
 		return reply
 	if state.job_id==0:
 		var family:=""
@@ -566,6 +588,7 @@ func talk_to(i:int,listener_position:Variant=null)->Dictionary:
 	if state.age<8: greeting=["你来啦！","嗯……","你看！","我知道啦！"][state.voice%4]
 	reply.text=greeting+reply.text
 	if state.job_id==0: reply.text+=INTERESTS[state.interest][1]
+	if listener_position is Vector3:conversation_text=reply.text
 	return reply
 
 func population_size()->int:
@@ -717,7 +740,7 @@ func make_resident(i:int,role:String,outfit:int,profile_override:Dictionary={}) 
 	var torso:=MeshInstance3D.new()
 	torso.name="Torso"
 	var torso_mesh:=CapsuleMesh.new()
-	torso_mesh.radius=.118
+	torso_mesh.radius=.086
 	torso_mesh.height=.52
 	torso_mesh.radial_segments=12
 	torso_mesh.rings=6
@@ -725,17 +748,6 @@ func make_resident(i:int,role:String,outfit:int,profile_override:Dictionary={}) 
 	torso.material_override=Wardrobe.solid(complexion)
 	torso.position=Vector3(0,1.12,0)
 	actor.add_child(torso)
-	var neck:=MeshInstance3D.new()
-	neck.name="Neck"
-	var neck_mesh:=CapsuleMesh.new()
-	neck_mesh.radius=.048
-	neck_mesh.height=.16
-	neck_mesh.radial_segments=10
-	neck_mesh.rings=4
-	neck.mesh=neck_mesh
-	neck.material_override=Wardrobe.solid(complexion)
-	neck.position=Vector3(0,1.42,0)
-	actor.add_child(neck)
 	Workwear.dress_worker(actor,head,role,person.form)
 	var legs := []
 	var arms := []
@@ -758,6 +770,7 @@ func make_resident(i:int,role:String,outfit:int,profile_override:Dictionary={}) 
 	if role=="农人" or role=="渡工":
 		Workwear.straw_hat(head)
 	elif role=="脚夫":
+		var cargo_start:=actor.get_child_count()
 		var pole=piece(actor,box,"sash",Vector3(-.16,1.37,0),Vector3(.037,.034,1.34))
 		var hamper:=preload("res://atlas/shop_fittings.gd").hamper_mesh()
 		for side in [-1.,1.]:
@@ -767,6 +780,7 @@ func make_resident(i:int,role:String,outfit:int,profile_override:Dictionary={}) 
 					base+Vector3(hook*.15,.255,0),.013,.013)
 			piece(actor,hamper,"wicker",base,Vector3(.35,.27,.36))
 			piece(actor,ball,"hemp",base+Vector3.UP*.24,Vector3(.26,.13,.27))
+		actor.set_meta("burden",actor.get_children().slice(cargo_start))
 	elif role in ["书吏","乡啬夫","县令","郡守","州牧","京县令"]:
 		Workwear.clerk_cap(head)
 		piece(arms[1],box,"reed",Vector3(.02,-.44,-.09),Vector3(.15,.22,.055))
@@ -785,10 +799,11 @@ func make_resident(i:int,role:String,outfit:int,profile_override:Dictionary={}) 
 	elif role=="药商":
 		piece(arms[0],ball,"hemp",Vector3(0,-.46,-.08),Vector3(.21,.055,.21))
 	elif role in ["更夫","巡吏"]:
-		piece(arms[1],box,"reed",Vector3(0,-.51,-.06),Vector3(.046,.28,.055))
+		piece(arms[1],box,"reed",Vector3(0,-.51,-.06),Vector3(.046,.28,.055)).name="DutyStaff"
 	elif role=="洒扫人":
-		piece(arms[1],box,"reed",Vector3(0,-.70,-.07),Vector3(.026,.66,.026))
-		piece(arms[1],ball,"hemp",Vector3(0,-1.03,-.07),Vector3(.20,.19,.06))
+		var shaft=piece(arms[1],box,"reed",Vector3(0,-.70,-.07),Vector3(.026,.66,.026))
+		var brush=piece(arms[1],ball,"hemp",Vector3(0,-1.03,-.07),Vector3(.20,.19,.06))
+		actor.set_meta("simple_broom",[shaft,brush])
 	var lantern:MeshInstance3D
 	if role in ["更夫","巡吏"]:
 		lantern=piece(arms[0],box,"hemp",Vector3(0,-.62,-.08),Vector3(.16,.23,.16))
@@ -800,6 +815,7 @@ func make_resident(i:int,role:String,outfit:int,profile_override:Dictionary={}) 
 		lantern.name="值更灯"
 	var bowl:=piece(arms[0],ball,"madder",Vector3(.02,-.46,-.08),Vector3(.13,.055,.13))
 	bowl.name="MealBowl"
+	actor.set_meta("meal_bowl",bowl)
 	bowl.hide()
 	return {"actor":actor,"legs":legs,"arms":arms,"lantern":lantern,"bowl":bowl}
 
@@ -817,17 +833,47 @@ func wear(i:int,outfit:int) -> Error:
 		if not person.is_empty(): Wardrobe.apply(person[0],person[4],outfit)
 	return saved
 
+# The shift uses half a simulated hour for either commute. Limit only the
+# close-view clock, so the original route fraction still locates the actor.
+static func commute_rate(record:Dictionary,state:Dictionary,at:Vector3,normal:float)->float:
+	if state.status not in ["赴工","收工归舍"]:return normal
+	var range_sq=state.position.distance_squared_to(at) if at.is_finite() else .0
+	if range_sq>=36.*36.:return normal
+	var speed=1.21+.07*sin(float(record.phase))
+	if state.get("dining",false):speed*=.77
+	speed*=1.-.18*smoothstep(50.,78.,float(state.age))
+	var rate=minf(normal,.5*speed/maxf(.1,record.commute.length))
+	# Ease back to the usual street clock away from an observed commuter.
+	return lerpf(rate,normal,smoothstep(16.,36.,sqrt(range_sq)))
+
+func street_rate(watched:int,at:Vector3,normal:float)->float:
+	if watched>=0:
+		if watched<people.size():return commute_rate(assignments[watched],states[watched],Vector3.INF,normal)
+		if local_people.has(watched):
+			var local=local_people[watched]
+			return commute_rate(local.record,local.state,Vector3.INF,normal)
+		return normal
+	if not at.is_finite():return normal
+	var rate=normal
+	for i in people.size():
+		rate=minf(rate,commute_rate(assignments[i],states[i],at,normal))
+	for local in local_people.values():
+		rate=minf(rate,commute_rate(local.record,local.state,at,normal))
+	return rate
+
 func animate(t:float,hour:float=10.)->void:
 	current_time=t
 	current_hour=hour
 	var camera:=get_viewport().get_camera_3d() if is_inside_tree() else null
-	for i in people.size():
-		evaluate_resident(assignments[i],states[i],people[i],t,hour,camera)
 	if not visible_homes.is_empty() and not stream_queue.is_empty():
 		var id:=stream_queue[0]
 		stream_queue.remove_at(0)
 		var record:=streamed_assignment(id)
 		local_people[id]={"record":record,"state":snapshot(id,record),"figure":dress_actor(id,record)}
+	foot_traffic.build(assignments,local_people,t,hour)
+	foot_traffic.pass_player(t,land)
+	for i in people.size():
+		evaluate_resident(assignments[i],states[i],people[i],t,hour,camera)
 	for entry:Dictionary in local_people.values():
 		evaluate_resident(entry.record,entry.state,entry.figure,t,hour,camera)
 
@@ -839,6 +885,7 @@ func evaluate_resident(record:Dictionary,state:Dictionary,a:Array,t:float,hour:f
 	var position2:Vector2=record.station
 	var action:String=job.action
 	var walking:=false
+	var look:=Vector2.ZERO
 	var visiting:bool=job.id==0
 	var domestic:bool=record.get("household_life",false)
 	if visiting:
@@ -856,22 +903,17 @@ func evaluate_resident(record:Dictionary,state:Dictionary,a:Array,t:float,hour:f
 		position2=Vector2(record.home_position.x,record.home_position.z)
 		action="在家安歇"
 	var Census = preload("res://atlas/census.gd")
-	if Census.eating(hour) and status not in ["休息","当值"] and job.role not in ["摊主","更夫","巡吏"]:
-		action="正在用"+Census.meal_name(hour)
-		walking=false
-	elif job.motion in ["carry","patrol"]:
-		var path:Dictionary=record.duty_path
-		var length:float=path.length
-		var progress:=fposmod((t+record.phase)*(.98+.075*job.duty_index),maxf(.001,(length+3.)*2.))
-		var returning:=progress>=length+3.
-		var step:=fposmod(progress,length+3.)
-		var distance:float=length-minf(step,length) if returning else minf(step,length)
-		position2=along(path,distance)
-		direction=(along(path,distance+.3)-along(path,distance-.3)).normalized()*(-1 if returning else 1)
-		walking=step<length
+	var eating:bool=Census.eating(hour) and status not in ["休息","当值"] and job.role not in ["摊主","更夫","巡吏"]
+	if status=="当值" and job.motion in ["carry","patrol"]:
+		var route=foot_traffic.plans.get(state.index)
+		if route==null:route=foot_traffic.duty(record,t)
+		position2=route.position
+		direction=route.direction
+		walking=route.walking
+		look=route.forward
 		if walking: action="巡街" if job.motion=="patrol" else "沿街运送"+str(job.product)
 		else: action="驻足查验" if job.motion=="patrol" else "清点交货"
-	elif visiting and not domestic and state.age<60:
+	elif visiting and not eating and not domestic and state.age<60:
 		var stroll:=sin((t+record.phase)*.53)
 		var tangent:=Vector2(direction.y,-direction.x)
 		position2+=tangent*stroll*.53
@@ -901,9 +943,11 @@ func evaluate_resident(record:Dictionary,state:Dictionary,a:Array,t:float,hour:f
 		elif job.duty_index==2 and batch_phase<.25:
 			action="示范"+str(job.action)+"并分派工作"
 			motion="teach"
-	if Census.eating(hour) and status not in ["休息","当值"] and job.role not in ["摊主","更夫","巡吏"]:
+	if eating:
 		action="正在用"+Census.meal_name(hour)
-		walking=false
+		# Eating occupies the arms. Plant and swing the legs whenever the
+		# original scheduled position has actually moved along the lane.
+		walking=walking and point.distance_squared_to(state.get("position",point))>.00000001
 		motion="eat"
 	if not a.is_empty():
 		var actor:Node3D=a[0]
@@ -915,23 +959,78 @@ func evaluate_resident(record:Dictionary,state:Dictionary,a:Array,t:float,hour:f
 		actor.rotation.x-=float(actor.get_meta("elder_bend",0.))
 		if record.lantern: record.lantern.visible=status=="当值" and (hour>=19. or hour<6.)
 		if actor.visible: gesture(a,job,motion,t+record.phase,walking)
-		var bowl:MeshInstance3D=actor.get_node_or_null("MealBowl")
-		if bowl==null and a[4].size()>0:
-			bowl=(a[4][0] as Node3D).get_node_or_null("MealBowl")
-		if bowl!=null: bowl.visible=actor.visible and motion=="eat"
-		if actor.visible and camera!=null and point.distance_squared_to(camera.position)<90.*90.:
-			HanRig.ensure_resident_detail(actor)
-			HanRig.drive_resident(actor,t+record.phase,walking)
+		var dining=actor.visible and motion=="eat" and state.age>=5
+		var addressed:bool=actor.visible and state.index==conversation_index and t>=conversation_start and t<conversation_until
+		var meal=actor.get_meta("meal_motion") if actor.has_meta("meal_motion") else null
+		if dining:
+			if not meal:
+				meal=preload("res://atlas/resident_meal.gd").new()
+				meal.bind(a,record.profile)
+				actor.set_meta("meal_motion",meal)
+			meal.advance(t+record.phase,record.profile,addressed)
+		var reply=actor.get_meta("reply_motion") if actor.has_meta("reply_motion") else null
+		if addressed and not reply:
+			reply=preload("res://atlas/resident_reply.gd").new()
+			actor.set_meta("reply_motion",reply)
+		if reply:
+			if addressed:reply.say(conversation_text,record.profile.voice,conversation_start)
+			reply.follow(t,conversation_until if addressed else t,conversation_position,actor,record.profile.voice,meal.ready_delay if dining else .0)
+			if not addressed and (reply.weight==0. or not actor.visible):
+				var last_face=actor.get_meta("head").get_node_or_null("Face")
+				if last_face:
+					Wardrobe.set_motion(last_face,&"lip_round",.0)
+					Wardrobe.set_motion(last_face,&"dental",.0)
+				actor.remove_meta("reply_motion")
+				reply=null
+		var stride_driver=actor.get_meta("stride_driver",null) if actor.has_meta("stride_driver") else null
+		var radius=32. if stride_driver!=null and stride_driver.enabled else 27.
+		var near:bool=actor.visible and camera!=null and point.distance_squared_to(camera.position)<radius*radius
+		var can_clean:bool=(job.stage in [2,3] and record.has("table_y")) or (job.stage==1 and fixture=="hall") or record.has("inventory")
+		if fixture=="shutter" and is_instance_valid(record.get("shutter")):
+			record.shutter.staffed=status=="当值"
+			can_clean=true
+		var chore:bool=near and status=="当值" and motion=="sweep" and can_clean
+		var cleaner=actor.get_meta("housekeeping") if actor.has_meta("housekeeping") else null
+		if cleaner and not chore:
+			cleaner.stop(stride_driver)
+			if cleaner.airing and is_instance_valid(record.get("shutter")):record.shutter.occupied=false
+		if near and not actor.get_meta("seated",false) and motion!="play" and (walking or chore or dining or reply!=null or (stride_driver!=null and stride_driver.strength>.001)):
+			if stride_driver==null:
+				stride_driver=ResidentStride.new()
+				stride_driver.fit(a)
+				actor.set_meta("stride_driver",stride_driver)
+			stride_driver.reply_twist=reply.shoulder if reply and (dining or visiting) else .0
+			if chore:
+				if not cleaner:
+					cleaner=preload("res://atlas/resident_housekeeping.gd").new()
+					actor.set_meta("housekeeping",cleaner)
+				actor.rotation.x=.0
+				cleaner.prepare(actor,record,stride_driver,t,reply)
+			stride_driver.drive(a,t,walking,self,look)
+		elif stride_driver!=null:stride_driver.relax()
+		if a[5]=="脚夫":
+			var carrying:bool=actor.visible and motion!="eat" and not actor.get_meta("seated",false)
+			var nearby:bool=carrying and camera!=null and point.distance_squared_to(camera.position)<radius*radius
+			preload("res://atlas/citizen_load.gd").present(a,t,carrying,nearby,stride_driver,job.product)
+		elif a[5] in ["巡吏","更夫"]:
+			var on_watch:bool=actor.visible and motion!="eat" and status=="当值"
+			var in_view:bool=camera!=null and point.distance_squared_to(camera.position)<radius*radius
+			preload("res://atlas/resident_watch.gd").present(a,in_view,on_watch,stride_driver,t)
+		if meal:
+			meal.set_meal(a,dining,dining and stride_driver!=null and stride_driver.enabled)
+			if meal.near:meal.pose(a,t+record.phase,record.profile,stride_driver,reply)
+		if a[5]=="洒扫人":
+			for tool in actor.get_meta("simple_broom"):
+				tool.visible=not chore and motion=="sweep" and job.stage==1 and status=="当值"
+			if chore:cleaner.pose(a,stride_driver,t,record)
+		if reply and not (meal and meal.near):reply.glance(actor.get_meta("head"))
 		var face:MeshInstance3D=actor.get_meta("head").get_node_or_null("Face")
 		if face!=null:
-			var talking:bool=actor.visible and state.index==conversation_index and t<conversation_until
-			preload("res://atlas/resident_head.gd").express(face,record.profile,talking)
-		if actor.visible and state.index==conversation_index and t<conversation_until:
-			var to_listener:=conversation_position-point
-			var desired:=atan2(-to_listener.x,-to_listener.z)
-			var glance:=wrapf(desired-actor.rotation.y,-PI,PI)
-			if visiting and not walking: actor.rotation.y=desired
-			else: (actor.get_meta("head") as Node3D).rotation.y=clampf(glance,-.68,.68)
+			preload("res://atlas/resident_head.gd").express(face,record.profile,false,reply.weight if reply else .0)
+			if reply:
+				Wardrobe.set_motion(face,&"speech",reply.opening)
+				Wardrobe.set_motion(face,&"lip_round",reply.rounded)
+				Wardrobe.set_motion(face,&"dental",reply.dental)
 		if record.has("board_y"):
 			var at_board:bool=actor.visible and status=="当值" and motion in ["knead","slice"]
 			var press:=.5+.5*sin((t+float(record.phase))*(1.2+.06*job.target+.12*job.duty_index+.09*job.stage))
@@ -946,7 +1045,29 @@ func evaluate_resident(record:Dictionary,state:Dictionary,a:Array,t:float,hour:f
 					dough.rotation.y=actor.rotation.y
 					dough.scale=Vector3(.269+.034*press,thickness,.179+.045*press)
 		if actor.visible:
-			Wardrobe.sync_sleeves(a[4])
+			if camera!=null and point.distance_squared_to(camera.position)<21.*21.:
+				var head=actor.get_meta("head")
+				head.get_meta("nape").follow(head)
+				if face!=null:
+					var down=meal.downward if meal!=null and meal.near else .0
+					if chore:down=.0 if reply and reply.watching else cleaner.eye_down
+					var gaze:=Vector3.INF
+					if reply and reply.watching:gaze=to_global(conversation_position+Vector3.UP*preload("res://atlas/map_camera.gd").EYE_HEIGHT)
+					elif chore:gaze=cleaner.gaze_target(actor,record)
+					preload("res://atlas/resident_eyes.gd").present(face,t,reply.eye if reply else .0,down,gaze)
+			elif face!=null:
+				preload("res://atlas/resident_eyes.gd").release(face)
+				var collar=actor.get_node_or_null("Neck")
+				if collar and collar.bridge:collar.bridge.disable(collar)
+			var at_hand:=camera!=null and point.distance_squared_to(camera.position)<7.5*7.5
+			var top:=Vector4.ZERO
+			if at_hand and chore and record.has("table_y"):
+				# The clerk works inside one bay. The only exposed edge in
+				# reach of the wrists is the one facing the worker.
+				var toward:=-actor.global_basis.z.normalized()
+				var lip:=toward.dot(actor.global_position)+.78-Workstations.GUEST_TABLE_SIZE.y*.5
+				top=Vector4(toward.x,toward.z,lip,actor.global_position.y+record.table_y-actor.position.y)
+			Wardrobe.sync_sleeves(a[4],t,at_hand,top)
 			var stride:=1.15 if walking else 0.
 			var work:=0. if walking else (.72 if motion in ["knead","slice","rinse","sweep","strike"] else .18)
 			Wardrobe.drive_cloth(actor,a[4],stride,t+float(record.phase),work,a[3])
@@ -954,6 +1075,7 @@ func evaluate_resident(record:Dictionary,state:Dictionary,a:Array,t:float,hour:f
 	# starts the next shift's counter; pausing or seeking the clock is idempotent.
 	var done:=floori(phase.fraction*job.target) if status=="当值" else (0 if status=="赴工" else int(job.target))
 	state.position=point
+	state.dining=eating
 	state.action=action
 	state.status=status
 	state.quantity=done
@@ -967,6 +1089,7 @@ func gesture(person:Array,job:Dictionary,motion:String,t:float,walking:bool)->vo
 	var head:Node3D=person[0].get_meta("head")
 	var looking_down:=not walking and motion in ["knead","slice","rinse","write","stitch","weave","play","eat"]
 	var seated:bool=person[0].get_meta("seated",false)
+	head.rotation.z=0.
 	head.rotation.x=(-.225+.039*cos(t*rate)) if looking_down else -.035+.022*sin(t*1.6)
 	head.rotation.y=.035*sin(t*.74) if looking_down else .11*sin(t*.56)
 	for j in 2:
@@ -975,7 +1098,7 @@ func gesture(person:Array,job:Dictionary,motion:String,t:float,walking:bool)->vo
 		var elbow:Node3D=arm.get_meta("elbow")
 		var wrist:Node3D=arm.get_meta("wrist")
 		elbow.rotation=Vector3(.13,0.,0.)
-		wrist.rotation=Vector3.ZERO
+		wrist.basis=Basis.IDENTITY
 		arm.rotation.y=0.
 		arm.rotation.z=(-1. if j==0 else 1.)*(.035+.012*wave)
 		var leg:Node3D=person[3][j]
@@ -987,7 +1110,7 @@ func gesture(person:Array,job:Dictionary,motion:String,t:float,walking:bool)->vo
 			arm.rotation.x=.14+.10*sin(t*1.9+j)
 			elbow.rotation.x=.68
 			continue
-		if walking:
+		if walking and motion!="eat":
 			arm.rotation.x=-step*.21
 			elbow.rotation.x=.25-.12*step
 			continue

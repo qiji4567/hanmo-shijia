@@ -11,16 +11,30 @@ uniform int part = 0;
 uniform float hair_style = 0.;
 uniform float hair_grey = 0.;
 uniform float speech = 0.;
+uniform float lip_round = 0.;
+uniform float dental = 0.;
 uniform float smile = 0.;
 uniform float frown = 0.;
 uniform float surprise = 0.;
+uniform float lid_drop = 0.;
+uniform float pursuit = 0.;
+uniform float gaze_down = 0.;
+uniform float bite_open = 0.;
+uniform float inset_eyes = 0.;
 #else
 instance uniform float hair_style = 0.;
 instance uniform float hair_grey = 0.;
 instance uniform float speech = 0.;
+instance uniform float lip_round = 0.;
+instance uniform float dental = 0.;
 instance uniform float smile = 0.;
 instance uniform float frown = 0.;
 instance uniform float surprise = 0.;
+instance uniform float lid_drop = 0.;
+instance uniform float pursuit = 0.;
+instance uniform float gaze_down = 0.;
+instance uniform float bite_open = 0.;
+instance uniform float inset_eyes = 0.;
 #endif
 
 varying vec3 head;
@@ -34,22 +48,33 @@ void vertex(){
 	blink_w = 0.;
 	jaw_w = 0.;
 	if (part == 0) {
-		float blink_cycle = fract(TIME*0.27 + VERTEX.x*1.7 + VERTEX.y*0.9);
-		blink_w = smoothstep(0.00,0.035,blink_cycle)*(1.0-smoothstep(0.055,0.095,blink_cycle));
-		jaw_w = speech*(0.45+0.55*abs(sin(TIME*13.5)));
+		blink_w = lid_drop*(1.-inset_eyes);
+		jaw_w = max(bite_open,speech);
 		float front = smoothstep(.010,.052,-VERTEX.z);
 		float lateral = abs(VERTEX.x);
 		float eye_x = (lateral-.035)/.022;
 		float eye_y = VERTEX.y-levels.y;
+		float inset=(1.-smoothstep(.012,.021,abs(lateral-.035)))*(1.-smoothstep(.004,.0113,abs(eye_y)));
+		VERTEX.z+=front*inset_eyes*inset*.0037;
 		float upper_lid = exp(-eye_x*eye_x-pow((eye_y-.007)/.011,2.))*front*smoothstep(-.006,.005,eye_y);
 		float lower_lid = exp(-eye_x*eye_x-pow((eye_y+.006)/.009,2.))*front*smoothstep(.005,-.008,eye_y);
-		VERTEX.y -= blink_w*.0145*upper_lid;
-		VERTEX.y += blink_w*.0065*lower_lid;
-		VERTEX.z -= blink_w*.0024*(upper_lid+lower_lid);
-		float mouth = exp(-pow(VERTEX.x/.026,2.)-pow((VERTEX.y-levels.w)/.015,2.))*front;
-		float lower_mouth = mouth*(1.-smoothstep(levels.w-.001,levels.w+.011,VERTEX.y));
-		VERTEX.y -= jaw_w*.015*lower_mouth;
-		VERTEX.z += jaw_w*.0035*lower_mouth;
+		VERTEX.y -= blink_w*.0062*upper_lid;
+		VERTEX.y += blink_w*.0021*lower_lid;
+		VERTEX.z -= blink_w*.0010*(upper_lid+lower_lid);
+		// Split lip rims follow different arcs. The recessed strip shares
+		// their border vertices, including at the stationary commissures.
+		float height_lip = rest.y - levels.w;
+		float span = (1. - smoothstep(.009,.024,lateral)) * front;
+		float rim = span * (1. - smoothstep(.001,.023,abs(height_lip)));
+		float lower_jaw = smoothstep(.0002,.016,-height_lip) * front
+			* (1. - smoothstep(.022,.078,lateral)) * smoothstep(-.46,.0,UV2.y);
+		VERTEX.y += jaw_w * (rim * mix(.0035,-.0155,UV2.x) - lower_jaw*.007);
+		VERTEX.z += jaw_w * (rim * (.002*UV2.x + UV2.y*sin(PI*UV2.x)*.010) + lower_jaw*.0045);
+		float surround = front * (1.-smoothstep(.014,.040,lateral))
+			* (1.-smoothstep(.002,.020,abs(height_lip)));
+		VERTEX.x -= lip_round * rest.x * surround * .33;
+		VERTEX.z -= lip_round * surround * .0047;
+		VERTEX.y += dental * rim * UV2.x * .0006;
 		float corner = exp(-pow((lateral-.022)/.011,2.)-pow((VERTEX.y-levels.w)/.013,2.))*front;
 		VERTEX.y += smile*.008*corner;
 		VERTEX.x += sign(VERTEX.x)*smile*.0034*corner;
@@ -57,7 +82,6 @@ void vertex(){
 		float brow = exp(-eye_x*eye_x-pow((eye_y-.022)/.012,2.))*front;
 		VERTEX.y -= frown*.0065*brow;
 		VERTEX.y += surprise*.009*brow;
-		VERTEX.y += jaw_w*.0015*mouth;
 	}
 }
 
@@ -105,16 +129,18 @@ vec2 skin_sample(vec3 p){
 }
 
 float hair_at_root(float y, float u){
-	float a = u*TAU;
-	float phase = u+.41*y*sin(a+.46*hair_style);
-	float local_length = .0018*sin(phase*TAU*23.+.8)+.0016*sin(phase*TAU*59.+1.2)+.0011*sin(phase*TAU*97.);
-	float height = y-hairline(a)+local_length;
-	float thread = smoothstep(-.43,.85,sin(phase*TAU*113.));
-	float reach = -mix(.002,.006,thread)-(1.-smoothstep(.11,.39,abs(sin(a))))*.005;
-	float antialias = max(fwidth(height),.001);
-	float fine = 1.-smoothstep(.22,.64,fwidth(phase)*113.);
-	float density = mix(.71,mix(.40,1.,thread),fine);
-	return smoothstep(reach-antialias,.006+antialias,height)*mix(density,1.,smoothstep(.001,.010,height));
+	float a=u*TAU;
+	float phase=u+.27*y*sin(a+.46*hair_style);
+	float height=y-hairline(a);
+	float around=phase*TAU;
+	float tufts=.64*sin(around*45.+.7)+.46*sin(around*71.+1.9);
+	float fine=1.-smoothstep(.22,.75,fwidth(phase)*222.);
+	float fibres=.79*sin(around*217.+tufts)+.5*sin(around*143.-tufts);
+	float reach=.0047+.0013*tufts+.0016*min(.8,fibres)*fine;
+	reach+=(1.-smoothstep(.11,.39,abs(sin(a))))*.006;
+	float aa=clamp(fwidth(height),.00042,.004);
+	float layer=smoothstep(-reach-aa,.002+aa,height);
+	return layer*mix(.81,1.,clamp(layer+fibres*.59*fine,.0,1.));
 }
 
 void fragment(){
@@ -137,9 +163,13 @@ void fragment(){
 		float cheek = min(lateral,.057)+.021*(1.-exp(-max(lateral-.057,0.)/.023));
 		float jaw = 1.-smoothstep(levels.w-.022,levels.w+.031,y);
 		cheek -= .55*jaw*max(cheek-.034,0.);
+		float socket_x=(lateral-.035)/.0162;
+		float socket_y=(y-levels.y)/.0078;
+		float socket=exp(-socket_x*socket_x-socket_y*socket_y);
+		cheek+=.00345*sign(head.x)*pursuit*socket*(1.-inset_eyes);
 		float iris = head.x > 0. ? eyes.x : eyes.z;
 		float u = mix(eyes.y,iris,cheek/.035);
-		float v = portrait_height(y);
+		float v = portrait_height(y) - .0135*gaze_down*socket*(1.-inset_eyes);
 		float nearer_ear = 1.58+.21*cos(head.z*24.+head.y*16.)-.21*jaw;
 		float side_u = mix(eyes.y,iris,nearer_ear);
 		float side_v = mix(v,cheek_y,.20)+.021*sin(head.z*30.+lateral*12.);
@@ -151,7 +181,7 @@ void fragment(){
 		vec2 face_uv = vec2(u,v);
 		vec3 portrait = texture(faces, face_uv).rgb;
 		vec3 soft = textureLod(faces, face_uv, 3.1).rgb;
-		vec3 crisp = clamp(portrait + (portrait - soft) * .62, vec3(0.0), vec3(1.0));
+		vec3 crisp = clamp(portrait + (portrait - soft) * .24, vec3(0.0), vec3(1.0));
 		vec3 grade = clamp(skin/max(reference,vec3(.08)),vec3(.52),vec3(1.62));
 		float chin = smoothstep(-.115,-.090,y);
 		float temples = 1.-smoothstep(.045,.082,lateral)*smoothstep(.036,.085,y);
@@ -159,7 +189,7 @@ void fragment(){
 		float focus = front*chin*temples*jaw_edge;
 		ALBEDO = mix(ALBEDO, crisp*grade, focus);
 		float root = hair_at_root(y,UV.x);
-		vec3 root_color = mix(vec3(.021,.014,.011),vec3(.133,.123,.110),hair_grey*.76);
+		vec3 root_color = mix(vec3(.107,.094,.091),vec3(.295,.278,.249),hair_grey*.76);
 		ALBEDO = mix(ALBEDO,root_color,root);
 		float tzone = exp(-pow(head.x/.025,2.))*smoothstep(-.070,.0,y)*front;
 		float lids = exp(-pow((lateral-.035)/.026,2.)-pow((y-levels.y)/.010,2.))*front;
@@ -170,14 +200,53 @@ void fragment(){
 		SPECULAR += .055*tzone+.085*lids;
 		float eye = exp(-pow((lateral-.035)/.016,2.)-pow((y-levels.y)/.011,2.));
 		float lip = exp(-pow(head.x/.024,2.)-pow((y-levels.w)/.010,2.));
-		ALBEDO *= 1.0 - lids*blink*.72 - eye*blink*.55;
-		ALBEDO = mix(ALBEDO, ALBEDO*vec3(.42,.18,.16), lip*talk*.85);
+		float eyelid_span = 1.-smoothstep(.66,1.26,abs(socket_x));
+		float arc = y-levels.y-.0022+.0063*blink+.0036*socket_x*socket_x;
+		float covered = eyelid_span*(1.-smoothstep(.005,.011,abs(y-levels.y)))*front;
+		float fold = 1.-smoothstep(.00032,.0014+fwidth(y),abs(arc));
+		vec3 lid_skin = mix(skin*vec3(.84,.68,.61),skin*vec3(.42,.29,.20),fold);
+		ALBEDO = mix(ALBEDO,lid_skin,covered*smoothstep(.09,.91,blink));
+		ALBEDO *= 1.0-.12*lids*blink;
+		float throat = max(.0,UV2.y) * (1. - smoothstep(.018,.025,lateral));
+		// Recessed upper incisors and a moving tongue seen through the split lip.
+		float edge = .24+.25*dental-.12*max(lip_round,0.);
+		float tooth = abs(fract(lateral/.0068)-.5);
+		float groove = smoothstep(.36,.5,tooth);
+		float enamel = (1.-smoothstep(edge-.06,edge+.10,UV2.x+groove*.075))
+			* smoothstep(.035,.20,talk) * (1.-smoothstep(.011,.020,lateral));
+		float tongue = smoothstep(.51-.26*dental,.93-.23*dental,UV2.x)
+			* (1.-smoothstep(.010,.024,lateral));
+		vec3 inner = mix(vec3(.051,.012,.010),vec3(.34,.085,.074),tongue);
+		vec3 ivory = vec3(.62,.49,.37) * (1.-.22*groove);
+		ALBEDO = mix(ALBEDO,mix(inner,ivory,enamel*.84),throat);
+		SPECULAR *= 1. - throat*(.74-.40*tongue);
+		ROUGHNESS = mix(ROUGHNESS,.31,throat*tongue);
 		ALBEDO = mix(ALBEDO, ALBEDO*vec3(1.04,.96,.94), smile*lip*.35);
 		pores = front*(1.-eye);
 		fuzz = front*(1.-smoothstep(.2,.8,eye))*(1.-lip*.7);
 		float cornea = exp(-pow((lateral-.035)/.007,2.)-pow((y-levels.y)/.0045,2.))*front;
-		ROUGHNESS = mix(ROUGHNESS, .16, cornea);
+		cornea *= 1.-blink;
+		ROUGHNESS = mix(ROUGHNESS, .23, cornea);
 		SPECULAR = mix(SPECULAR, .62, cornea);
+		if(UV2.y<.0){
+			float height=1.+UV2.y;
+			float a=UV.x*TAU;
+			float rear=sin(a);
+			float collar=1.-smoothstep(.17,.47,height);
+			float ridge=abs(cos(a))-(.37+.58*height);
+			float tendon=exp(-pow(ridge/.16,2.))*(1.-smoothstep(.08,.57,rear));
+			float under=smoothstep(.44,.84,height)*(1.-smoothstep(-.77,.30,rear));
+			float throat_light=exp(-pow((height-.53)/.13,2.)-pow(cos(a)/.29,2.))*max(.0,-rear);
+			float side=smoothstep(.54,.76,height);
+			float occlusion=.945-.27*collar-.28*under+.061*tendon+.043*throat_light;
+			vec3 base=skin*occlusion*vec3(1.03,.971,.94);
+			base*=mix(vec3(1.),side_ratio,.23+.23*side);
+			float mix_neck=1.-smoothstep(.81,.997,height);
+			ALBEDO=mix(ALBEDO,base,mix_neck);
+			AO=1.-mix_neck*(.32*under+.35*collar);
+			pores=max(pores,mix_neck*.82);
+			fuzz=max(fuzz,mix_neck*.46);
+		}
 	} else if (part == 1) {
 		float bowl = exp(-pow((UV.x-.44)/.27,2.)-pow((UV.y-.49)/.36,2.));
 		vec3 ear_tex = texture(faces,vec2(cheek_x.x,cheek_y)+(UV-.5)*vec2(.020,.067)).rgb;
@@ -190,7 +259,18 @@ void fragment(){
 		pores = .85;
 		fuzz = .4;
 	} else {
-		ALBEDO = skin*mix(.89,.98,smoothstep(.19,.86,UV.y));
+		float collar = 1.-smoothstep(.29,.48,UV.y);
+		float h = smoothstep(-.019,.072,y);
+		float neck_front = 1.-smoothstep(.006,.041,head.z);
+		float tendon = abs(cos(UV.x*TAU))-(.38+.56*h);
+		float ridge = exp(-pow(tendon/.15,2.))*neck_front;
+		float groove = exp(-pow((tendon+.18)/.12,2.))*neck_front;
+		float larynx = exp(-pow((y-.007)/.011,2.)-pow(lateral/.015,2.))*neck_front;
+		float under_jaw = smoothstep(.40,.76,UV.y-.039*abs(cos(UV.x*TAU)));
+		float occlusion = .91-.27*collar-.36*under_jaw;
+		ALBEDO = skin*(occlusion+.084*ridge-.078*groove+.053*larynx);
+		ALBEDO *= mix(vec3(1.),vec3(1.09,.95,.92),.32*under_jaw);
+		AO = 1.-.41*collar-.46*under_jaw;
 	}
 	vec2 micro = skin_sample(head);
 	float lod = 1.0 - smoothstep(.00022, .0015, length(fwidth(head)));
@@ -209,5 +289,9 @@ void fragment(){
 	SSS_STRENGTH = part == 1 ? .26 : .16;
 	SSS_TRANSMITTANCE_COLOR = vec4(.95, .38, .28, 1.0);
 #endif
-	BACKLIGHT=vec3(.055,.022,.014);
+	// The reference sheets already contain soft lighting. Compress the
+	// light cheek values so they keep colour in direct afternoon sun.
+	ALBEDO *= vec3(.91,.905,.89)/(vec3(1.)+.175*ALBEDO);
+	SPECULAR *= .79;
+	BACKLIGHT=vec3(.038,.017,.010);
 }

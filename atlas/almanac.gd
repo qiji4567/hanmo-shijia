@@ -151,6 +151,12 @@ static func show_sky(environment:Environment,sky:Dictionary,cloud:float,flash:fl
 	surface.set_shader_parameter("storm_flash",flash)
 	surface.set_shader_parameter("bolt_azimuth",bolt_azimuth)
 
+# The upper sky still scatters light after direct sun leaves the ground.
+# Use local solar altitude across the campaign, including dawn and polar days.
+static func twilight_fill(elevation_y:float,cloud:float)->float:
+	var twilight:=smoothstep(-.258,-.057,elevation_y)*(1.-smoothstep(-.057,.205,elevation_y))
+	return twilight*lerpf(.196,.128,clampf(cloud,0.,1.))
+
 static func illuminate(environment:Environment,light:DirectionalLight3D,sky:Dictionary,cloud:float,flash:float=0.,bolt_azimuth:float=0.) -> void:
 	show_sky(environment,sky,cloud,flash,bolt_azimuth)
 	var solar:Vector3 = sky.sun_dir
@@ -165,8 +171,9 @@ static func illuminate(environment:Environment,light:DirectionalLight3D,sky:Dict
 	var warm := Color("#ffb070").lerp(Color("#fff6e8"),smoothstep(0.04,0.52,solar.y))
 	light.light_color = Color("#a7bcdf").lerp(warm,daylight)
 	var skylight := Color("#c3d3e6").lerp(Color("#d2d9dc"),cloud)
-	environment.ambient_light_color = Color("#a0b3d2").lerp(skylight,daylight)
-	environment.ambient_light_energy = lerpf(0.23 + moonlight * 0.07,0.40 + cloud*.16,daylight)+flash
+	var fill:=twilight_fill(solar.y,cloud)
+	environment.ambient_light_color = Color("#a0b3d2").lerp(skylight,daylight).lerp(Color("#d2cde1"),fill*2.35)
+	environment.ambient_light_energy = lerpf(0.23 + moonlight * 0.07,0.40 + cloud*.16,daylight)+fill+flash
 	var dusk := 1.0 - smoothstep(0.0,0.22,absf(solar.y))
 	environment.fog_light_color = Color("#364761").lerp(Color("#95a9b7"),daylight).lerp(Color("#c48a6a"),dusk*.48)
 	environment.fog_sun_scatter = (.06 + .22*dusk)*daylight*(1.-cloud)

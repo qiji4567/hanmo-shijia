@@ -129,6 +129,22 @@ func inspect_pup(adult:Rig) -> void:
 		"Expected a shorter pup muzzle and brush")
 	var adult_data := adult_mesh.surface_get_arrays(0)
 	var young_data := young_mesh.surface_get_arrays(0)
+	var root_count:=[0,0,0,0]
+	var joints:PackedInt32Array=young_data[Mesh.ARRAY_BONES]
+	var weights:PackedFloat32Array=young_data[Mesh.ARRAY_WEIGHTS]
+	var tags:PackedVector2Array=young_data[Mesh.ARRAY_TEX_UV2]
+	var widest:=0.
+	for vertex in tags.size():
+		if absf(tags[vertex].y-1.25)>.01:continue
+		var link:=4*vertex
+		if joints[link]>=Rig.LEGS:continue
+		var leg:=int((joints[link+1]-Rig.LEGS)/Rig.JOINTS)
+		check(joints[link]==(Rig.RIBS if leg<2 else Rig.PELVIS),"Upper leg follows the wrong trunk bone")
+		if weights[link]<.6:continue
+		root_count[leg]+=1
+		widest=maxf(widest,absf(young_data[Mesh.ARRAY_VERTEX][vertex].z))
+	print("Pup upper leg anchors ",root_count," max radius from midline ",widest)
+	check(root_count.min()>=36 and widest<.145,"Upper leg root may protrude through the pup coat")
 	for bone in [Rig.HEAD,Rig.LEGS+3]:
 		var widths := []
 		for arrays in [adult_data,young_data]:

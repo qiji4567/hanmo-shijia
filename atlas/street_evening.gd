@@ -1,6 +1,7 @@
 extends RefCounted
 ## The hour decides when a job ends. Feet, handwork and the walk home run
 ## on elapsed scene seconds, including when the player stops the atlas clock.
+const Porter=preload("res://atlas/porter_rest.gd")
 const Crop := preload("res://atlas/field_crop.gd")
 var field_state := Crop.DEFAULT.duplicate()
 var plot_count:=1
@@ -80,6 +81,12 @@ func _clear_supper(r:Dictionary):
 	if r.position.distance_squared_to(target)>3.4*3.4:return
 	r.checked_stands=true
 	if r.points[-1].distance_to(target)>.03:return
+	if r.has("stand"):
+		var route=preload("res://atlas/porch_arrival.gd").new().plan(r,routines,routes)
+		if not route.is_empty():
+			r.points=route
+			r.leg=0
+		return
 	for other in routines:
 		if not other.has("stand") or not other.stand.visible or other.row[0]==r.row[0]:continue
 		var at:Vector3=other.stand.position
@@ -164,6 +171,7 @@ func _duty(r: Dictionary, i: int, dt: float, watch: bool) -> void:
 	r.position = start.lerp(end,fraction if forward else 1.-fraction)
 	if distance > .01:
 		var direction := (end-start) * (1. if forward else -1.)
+		r.lane_velocity=direction.normalized()*speed if r.walking else Vector3.ZERO
 		var turn := clampf(1.-(half_cycle-progress)/TURN_SECONDS,0.,1.)
 		var side := -1. if i%2 else 1.
 		r.pivot = side*turn
@@ -338,7 +346,7 @@ func _doorstep(r: Dictionary, i: int, hour: float) -> void:
 	r.sitting = i%3==0
 	r.eating = r.sitting and evening and age < 11.
 	r.folding = i%3==1 and age < 4.
-	actor.rotation.y = r.home.basis.get_euler().y + PI + (.45 if i%2 else -.45)
+	actor.rotation.y = r.stand.rotation.y+PI if r.has("stand") else r.home.basis.get_euler().y + PI + (.45 if i%2 else -.45)
 	if r.eating:
 		r.action = "坐在檐下捧碗吃饭" if age < 9. else "把空碗搁在食案上"
 	elif r.folding: r.action = "在自家门前收叠包布"
@@ -346,6 +354,7 @@ func _doorstep(r: Dictionary, i: int, hour: float) -> void:
 	elif not evening: r.action = "在门边等天亮出工"
 	else:
 		r.action = "坐在门边听更" if r.sitting else "在檐下歇脚"
+		if r.sitting:return
 		for other in routines:
 			if other.stage != "porch" or other.row[0] == actor or other.home.origin != r.home.origin: continue
 			var toward: Vector3 = other.position - r.position
@@ -443,6 +452,7 @@ func present(t: float, hour: float, on_shift: Callable, ground, camera: Camera3D
 		var row: Array = r.row
 		r.pivot = 0.
 		r.pivot_arc=PI
+		var was_returning:bool=r.stage=="homeward" and not first
 		var duty: bool = on_shift.call(row[5],hour)
 		var watch: bool = row[5] == "更夫" and duty
 		var farmer: bool = row[5] == "农人"
@@ -457,6 +467,9 @@ func present(t: float, hour: float, on_shift: Callable, ground, camera: Camera3D
 				"homeward": r.action = "从院中走回自家门前"
 		else:
 			_tick(r,i,t,dt,hour,duty,watch,first)
+		if r.load_prop!=null:
+			if first:r.erase("last_heading")
+			Porter.prepare(r,ground,was_returning)
 		var actor: Node3D = row[0]
 		var point: Vector3 = r.position
 		if farmer:
@@ -470,9 +483,11 @@ func present(t: float, hour: float, on_shift: Callable, ground, camera: Camera3D
 		var on_porch: bool = r.stage == "porch"
 		var eating: bool = r.eating
 		var packing: bool = r.stage == "packing" or r.folding
-		point.y = ground.height_at(point.x,point.z)
-		if farmer:
-			point.y+=preload("res://atlas/district_farmsteads.gd").lift(Vector2(point.x,point.z),plot_count)
+		if farmer and ground.has_method("field_height"):
+			point.y=ground.field_height(point.x,point.z)
+		else:
+			point.y=ground.height_at(point.x,point.z)
+			if farmer:point.y+=preload("res://atlas/district_farmsteads.gd").lift(Vector2(point.x,point.z),plot_count)
 		var bend_target := 1.0 if r.sitting else 0.0
 		r.bend = bend_target if first else move_toward(r.bend,bend_target,dt*1.19)
 		point.y -= .23*r.bend
@@ -483,13 +498,22 @@ func present(t: float, hour: float, on_shift: Callable, ground, camera: Camera3D
 		actor.set_meta("doorway",r.stage in ["entering","leaving","waking"])
 		actor.set_meta("evening_stage",r.stage)
 		if r.bundle != null: r.bundle.hide()
-		if r.meal != null: r.meal.hide()
-		if r.has("stand"):r.stand.hide()
+		if r.meal != null:
+			r.meal.hide()
+			if r.has("stand"):
+				# The evening bowl is already waiting before the guest arrives.
+				# The same top-level prop is then lifted and returned.
+				r.taking=r.porch_time-(Porter.END if r.has("rack") else 0.) if r.eating and on_porch else -1.
+				if (hour>=16. or hour<4.) and r.stage in ["packing","homeward","porch","entering"]:
+					r.meal.global_transform=Transform3D(r.stand.global_basis.orthonormalized(),actor.get_parent().to_global(r.dish_spot))
+					r.meal.show()
 		if r.has("lunch_case"):
 			r.lunch_case.cup.visible=r.get("left_bowl",false)
 			if not r.eating and not r.lunch_case.cup.visible:r.lunch_case.hide()
 		if not actor.visible: continue
-		if r.load_prop != null: r.load_prop.visible = not on_porch and r.stage != "entering"
+		if r.load_prop != null:
+			r.load_prop.visible = r.stage not in ["entering","waking","leaving"]
+			if not r.get("visual",{}).get("active",false):Porter.coarse(r)
 		for side in 2:
 			var stride := sin(t*5.3+i+PI*side) if r.walking else 0.
 			row[3][side].rotation.x = lerpf(stride*.31,.76,r.bend)
@@ -507,6 +531,12 @@ func present(t: float, hour: float, on_shift: Callable, ground, camera: Camera3D
 		if r.meal != null:
 			var bowl: Node3D = r.meal
 			if r.get("left_bowl",false):continue
+			if r.has("stand"):
+				if r.taking>=0. and r.porch_time<10.17 and not r.get("visual",{}).get("active",false):
+					var arm=row[4][0].to_global(Vector3(-.02,-.50,-.05))
+					var take=smoothstep(1.56,2.39,r.taking)*(1.-smoothstep(9.,10.17,r.porch_time))
+					bowl.global_position=bowl.global_position.lerp(arm,take)
+				continue
 			bowl.visible = r.sitting and (r.eating or hour >= 16. or hour < 4.)
 			if bowl.visible:
 				var hand: Vector3 = row[4][0].to_global(Vector3(-.02,-.50,-.05))
@@ -521,10 +551,6 @@ func present(t: float, hour: float, on_shift: Callable, ground, camera: Camera3D
 					parcel.show()
 					rest=r.dish_spot
 					bowl.global_basis=parcel.global_basis.orthonormalized()
-				if r.has("stand") and on_porch:
-					r.stand.show()
-					rest=r.dish_spot
-					bowl.global_basis=r.stand.global_basis.orthonormalized()
 				bowl.global_position = hand.lerp(actor.get_parent().to_global(rest),smoothstep(9.,10.17,r.porch_time))
 
 func _place_bundle(r: Dictionary, i: int, actor: Node3D) -> void:

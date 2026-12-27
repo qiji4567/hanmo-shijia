@@ -107,6 +107,16 @@ static func eligible_prey(pop: Dictionary, deer: Dictionary) -> bool:
 	if age<NEWBORN_DAYS: return false
 	return not (age<360 and deer.mother in [1,2] and pop.animals[deer.mother].alive)
 
+# Both the calendar and live wolves favour the same vulnerable individuals.
+static func prey_weight(pop:Dictionary,deer:Dictionary) -> int:
+	var age: int = pop.day-deer.born
+	var weight := 1
+	if age<360 or age>=3240: weight += 4
+	if deer.sick: weight += 8
+	if deer.condition<65: weight += 6
+	if age<360 and deer.mother>=0 and pop.animals[deer.mother].alive: weight = ceili(.6*weight)
+	return weight
+
 static func hunt(pop: Dictionary, living: Array) -> int:
 	if not ready_to_hunt(pop): return -1
 	var state: Dictionary = pop.range_state
@@ -114,12 +124,7 @@ static func hunt(pop: Dictionary, living: Array) -> int:
 	var candidates := []
 	for deer: Dictionary in living:
 		if not eligible_prey(pop,deer): continue
-		var age: int = pop.day-deer.born
-		var weight := 1
-		if age<360 or age>=3240: weight += 4
-		if deer.sick: weight += 8
-		if deer.condition<65: weight += 6
-		if age<360 and deer.mother>=0 and pop.animals[deer.mother].alive: weight = ceili(.6*weight)
+		var weight := prey_weight(pop,deer)
 		total += weight
 		candidates.append([deer.id,total])
 	if total==0: return -1

@@ -111,6 +111,26 @@ func update(dt:float,world:Transform3D,pose:Node3D,mat:ShaderMaterial,bend:float
 	project_ground(world,pose,mat,distance_sq)
 	for i in range(N,points.size()):
 		var p=points[i]
+		if pose.seated>0.:
+			# The rear panel is caught by the cushion. The front travels out
+			# over the thighs and folds down at the knees. Keep the moving
+			# lattice alive underneath so its velocity survives standing up.
+			var s=float(i/N)/ROWS
+			var az=TAU*(i%N)/N
+			var turn=smoothstep(.0,.58,s)
+			var front=smoothstep(-.32,.6,cos(az))
+			var fall=smoothstep(.47,1.,s)
+			var rear_z=-.116-.057*turn-.104*fall
+			var front_z=.111+.393*turn-.045*fall
+			var depth=lerpf(rear_z,front_z,.5+.5*cos(az))
+			var side=(.148+.103*turn+.016*fall)*sin(az)
+			var drop=lerpf(.194-.039*fall,(.572-hem*.78)*fall,front)
+			var y=1.021-drop-.028*turn+.03*front*sin(PI*s)
+			var slack=clampf(p.x-rest[i].x,-.04,.04)*.46*s
+			var lap=Vector3(side+slack,y,depth)
+			if depth<.09 and absf(side)<.248:lap.y=maxf(lap.y,.811)
+			p=p.lerp(lap,pose.seated)
+			p.y=maxf(p.y,local.origin.y+.034)
 		if pose.kneel>0.:
 			# Shape the free cloth over the folded thighs at render time.
 			# Keep the running simulation intact so rising never adds an impulse.

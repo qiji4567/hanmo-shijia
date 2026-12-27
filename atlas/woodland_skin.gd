@@ -1,7 +1,11 @@
 extends RefCounted
-## Sections are specified in metres in the animal's rest space. Each carries
-## two adjacent bone IDs and a continuous weight around the joint.
+## Sections are specified in metres in the animal's rest space. Flank
+## vertices may also carry the near upper leg in their third channel.
 const WITHERS := 26
+const UPPER_LEG:=[10,14,18,22]
+const HOOF_CENTER:=Vector3(.043,-.064,0.)
+const HOOF_RADIUS:=Vector3(.046,.026,.015)
+var trunk_end:=0
 var vertices := PackedVector3Array()
 var normals := PackedVector3Array()
 var uv := PackedVector2Array()
@@ -14,12 +18,14 @@ var p := PackedVector3Array()
 var canine := false
 var pup := false
 var fawn := false
+var cervid := 0
 var back := Color("#6e3f27")
 var flank := Color("#985530")
 var cream := Color("#ead4af")
 var dark := Color("#36261f")
 
-func make(points:PackedVector3Array,wolf:bool,stag:bool,young_wolf:bool=false,young_deer:bool=false) -> ArrayMesh:
+func make(points:PackedVector3Array,wolf:bool,stag:bool,young_wolf:bool=false,young_deer:bool=false, breed:=0) -> ArrayMesh:
+	cervid=breed
 	p = points
 	canine = wolf
 	pup = wolf and young_wolf
@@ -38,6 +44,7 @@ func make(points:PackedVector3Array,wolf:bool,stag:bool,young_wolf:bool=false,yo
 			flank = Color("#887466")
 			cream = Color("#c9b39d")
 	_body()
+	trunk_end=vertices.size()
 	_face(stag)
 	_tail()
 	for i in 4: _leg(i)
@@ -52,7 +59,10 @@ func make(points:PackedVector3Array,wolf:bool,stag:bool,young_wolf:bool=false,yo
 	data[Mesh.ARRAY_WEIGHTS] = weights
 	data[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
+	# Keep the cylindrical shin UV and the continuous coat coordinates.
+	data[Mesh.ARRAY_CUSTOM0]=vertices.to_byte_array().to_float32_array()
+	var format:=Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data,[],{},format)
 	return mesh
 
 func _vertex(at:Vector3,tint:Color,blend:Vector3,zone:float) -> void:
@@ -130,7 +140,8 @@ func _body() -> void:
 		[.691,1.479,.135,.106,.16,3,4,.86],[.751,1.482,.124,.101,-.12,4,4,0.],
 		[.797,1.476,.095,.083,-.28,4,4,0.],[.836,1.459,.076,.068,-.39,4,4,0.],
 		[.913,1.423,.066,.062,-.39,4,4,0.],[.981,1.391,.055,.059,-.39,4,4,0.],
-		[1.021,1.381,.041,.051,-.33,4,4,0.],[1.04,1.373,.02,.037,-.33,4,4,0.]]
+		# Taper inside the nose pad before its recessed nostril floor.
+		[1.016,1.381,.039,.047,-.33,4,4,0.],[1.026,1.376,.018,.024,-.33,4,4,0.]]
 	if canine:
 		sections = [
 			[-.68,.701,.052,.048,0.,0,0,0.],[-.632,.698,.137,.121,0.,0,0,0.],
@@ -160,6 +171,15 @@ func _body() -> void:
 			ring[1] -= .022*belly
 			ring[2] += .033*belly
 			ring[3] += .027*belly
+	if cervid!=0:
+		for ring in sections:
+			var shoulder:=smoothstep(.04,.29,ring[0])*(1.-smoothstep(.45,.65,ring[0]))
+			if cervid==2:
+				ring[2]*=1.+.16*shoulder
+				ring[3]*=1.06+.19*shoulder
+			else:
+				ring[3]*=.91
+				ring[2]*=1.-.12*shoulder
 	if fawn:
 		# A shorter muzzle, wider forehead and shallower chest leave the
 		# legs proportionally long. Preserve the hoof and neck pivots.
@@ -194,52 +214,185 @@ func _trunk_ring(ring:Array,blend:Vector3) -> void:
 	var side:=flank if canine else flank.darkened(.16*smoothstep(.24,.51,ring[0]))
 	var crown:=back.darkened(.21) if ring[0]>.81 else back
 	_section(Vector3(ring[0],ring[1],0.),axis,ring[2],ring[3],blend,crown,side,cream,28,2.)
+	if ring[0]>=-.65 and ring[0]<=.41:_couple_flank(28,1.)
+
+func _couple_flank(sides:int,size:float)->void:
+	# A thin layer of hide moves over the shoulder blade and haunch.
+	# Stay on one flank, leave the spine, throat and midriff on the trunk.
+	for j in range(vertices.size()-sides,vertices.size()):
+		var at:=vertices[j]
+		var hind:=at.x<-.1
+		var leg:int=UPPER_LEG[(2 if hind else 0)+(1 if at.z>0. else 0)]
+		var origin:=p[leg]
+		var drop:=origin.y-at.y
+		var centre:=origin.x+drop*(.46 if hind else -.31)
+		var mask:=1.-smoothstep(.038,.192 if hind else .165,absf(at.x-centre)/size)
+		mask*=smoothstep(.055,.14,absf(at.z)/size)*smoothstep(-.127,.105,drop/size)
+		mask*=1.-smoothstep(.19,.347,drop/size)
+		if mask<.001:continue
+		var pull:=mask*(.205 if hind else .166)*(.68 if pup or fawn else 1.)
+		vertices[j].z+=signf(at.z)*mask*(.012 if hind else .009)
+		var index:=j*4
+		weights[index]*=1.-pull
+		weights[index+1]*=1.-pull
+		bones[index+2]=leg
+		weights[index+2]=pull
+
+static func eye_center(wolf:bool,young:bool,breed:int)->Vector3:
+	if wolf:
+		return Vector3(.754,1.011,.132) if young else Vector3(.758,1.011,.109)
+	var at:=Vector3(.778,1.495,.105) if young else Vector3(.786,1.495,.089)
+	at.z*=1.06 if breed==2 else (.91 if breed!=0 else 1.)
+	return at
+
+static func eye_slope(wolf:bool,young:bool)->float:
+	return (.47 if young else .38) if wolf else (.34 if young else .29)
+
+static func eye_radii(wolf:bool,young:bool)->Vector3:
+	var radii:=Vector3(.032,.020,.016) if wolf else Vector3(.034,.020,.016)
+	return radii*1.06 if young else radii
+
+# Two strips sit over the eye. The outer rim is fixed to the brow, the
+# inner edges share one curved seam when closed. UV stores lid travel
+# in the head frame, so even a grazing animal closes along its own up axis.
+func _eyelids(eye:Vector3,side:float,skin:Color,rim:Color,radii:Vector3,tag:float)->void:
+	var ratio:=radii/Vector3(.041,.024,.021)
+	var top:=vertices.size()
+	for upper in [true,false]:
+		for j in 25:
+			var x:=sin((j/24.-.5)*PI)
+			var arch:=sqrt(maxf(0.,1.-x*x))
+			var seam:=-.005*arch-.003*x
+			var gap:=(.021 if upper else -.009)*arch
+			for k in 5:
+				var v:float=[0.,.13,.38,.74,1.][k]
+				var y:=lerpf(seam+gap,(.034 if upper else -.031)*arch-.003*x,v)
+				var z:=.006+.009*(1.-arch)*(1.-arch)*(1.-v)+arch*((.020 if upper else .022)*(1.-v*v)-.005*v*v+.004*sin(PI*v))
+				var at:=eye+ratio*Vector3((.033+.019*v)*x,y,side*z)
+				var shade:=rim.lerp(skin,smoothstep(.015,.37,v))
+				shade.a=.5+y*12.*ratio.y
+				_vertex(at,shade,Vector3(4.,4.,0.),tag)
+				# Preserve the rest-space sample as the eyelid moves.
+				uv2[-1].x=at.x
+				uv[-1]=Vector2(-gap*ratio.y,side*ratio.z*(.006 if upper else .004)*arch)*(1.-v)
+				normals.append(Vector3(x*.61,(.59 if upper else -.5)*v,side).normalized())
+				if k==0 or j==0:continue
+				var n:=vertices.size()-1
+				indices.append_array(PackedInt32Array([n-6,n-1,n,n-6,n,n-5,n,n-1,n-6,n-5,n,n-6]))
+
+	# Tapered upper lashes share both the starting point and motion
+	# of the leading edge, including at full closure.
+	for j in range(3,22):
+		var edge:=top+j*5
+		var root:=vertices[edge]
+		var travel:=uv[edge]
+		var tip:=root+ratio*Vector3(.00036*(j-12),.002+.002*sin(j*1.7),side*(.008+.003*cos(4.*j)))
+		var n:=vertices.size()
+		for at in [root-Vector3.RIGHT*.00073,root+Vector3.RIGHT*.00073,tip]:
+			_vertex(at,rim.darkened(.35),Vector3(4.,4.,0.),tag)
+			uv2[-1].x=at.x
+			uv[-1]=travel-Vector2(.005*ratio.y if at==tip else 0.,0.)
+			normals.append(Vector3.BACK*side)
+		indices.append_array(PackedInt32Array([n,n+1,n+2,n+2,n+1,n]))
+
+# Shape each nasal wing and its recessed opening on a single skin. Alpha
+# controls how far the rim moves with the chest, zero at the muzzle seam.
+func _nose(center:Vector3) -> void:
+	var start:=vertices.size()
+	const SIDES:=36
+	for i in 23:
+		var angle:=lerpf(-1.525,1.525,i/22.)
+		var forward:=sin(angle)
+		for j in SIDES:
+			var roll:=TAU*j/SIDES
+			var v:=cos(roll)*cos(angle)
+			var w:=sin(roll)*cos(angle)
+			var azimuth:=atan2(absf(w),forward)
+			var along:=(azimuth-(.85 if canine else 1.02))/.49
+			var height:=(v-.14+.16*along)/(.31 if canine else .42)
+			# The lateral slit narrows towards the cheek. Roll the upper
+			# lip outward, leaving the lower margin flatter than the roof.
+			var radius:=Vector2(along,height*(1.+.42*along)).length()
+			var hollow:=1.-smoothstep(.47,1.08,radius)
+			var rim:=1.-smoothstep(.0,.51,absf(radius-1.16))
+			var depth:=1.-.32*hollow+(.042+.058*smoothstep(-.5,.85,height))*rim
+			var groove:=(1.-smoothstep(.0,.12,absf(w)))*smoothstep(.48,.92,forward)*(1.-smoothstep(.0,.47,v))
+			var at:=Vector3(.035*forward*depth-.0038*groove-.005+.004*v,
+				.031*v+.003-.004*w*w+.002*rim*height,.055*w*depth*(1.+.30*v))
+			var tint:=Color("#2b211e").lerp(Color("#41332e"),.66*rim+.27*smoothstep(.24,.85,v))
+			tint=tint.lerp(Color("#080605"),maxf(hollow,groove*.78))
+			tint.a=smoothstep(.16,.84,radius)*(1.-smoothstep(1.14,1.94,radius))
+			_vertex(center+at,tint,Vector3(4,4,0.),3.)
+			# Relative coordinates shared by the four muzzle lengths.
+			uv[-1]=Vector2(forward*.035,v*.031)
+	_stitch(start,SIDES)
 
 func _face(stag:bool) -> void:
 	var nose := Vector3(.977,.966,0.) if canine else Vector3(1.033,1.382,0.)
 	if fawn: nose=Vector3(.963,1.398,0.)
 	if pup: nose = Vector3(.898,.968,0.)
-	_oval(nose,Vector3(.037,.031,.054),Color("#231b19"),4,3.,14)
+	_nose(nose)
 	var jaw_end := nose+Vector3(-.034,-.056,0.)
 	var jaw_start := p[5]+Vector3(-.025,.002,0.)
 	var axis := (jaw_end-jaw_start).normalized()
 	var start := vertices.size()
-	for i in 7:
-		var u := i/6.
-		var radius := [.043,.064,.055,.044,.036,.026,.011]
-		_section(jaw_start.lerp(jaw_end,u),axis,radius[i],radius[i]+.014,
-			Vector3(4,5,smoothstep(0.,.4,u)),dark,cream,cream,12)
-	_stitch(start,12)
+	if canine:
+		for i in 7:
+			var u:=i/6.
+			var radius:=[.043,.064,.055,.044,.036,.026,.011]
+			_section(jaw_start.lerp(jaw_end,u),axis,radius[i],radius[i]+.014,
+				Vector3(4,5,smoothstep(0.,.4,u)),dark,cream,cream,12)
+		_stitch(start,12)
+	else:
+		# Curve the chin up beneath the nose and roll the darker lip
+		# over the edge. A nearly closed final ring avoids a flat cap.
+		var lip:=Color("#392b27")
+		var profile:=[
+			[0.,.043,.057],[.16,.061,.071],[.32,.054,.064],[.49,.043,.054],
+			[.64,.036,.048],[.76,.032,.043],[.84,.03,.041],[.9,.028,.038],
+			[.95,.024,.032],[.987,.018,.023],[1.011,.011,.014],[1.023,.004,.006],
+			[1.025,.001,.001]]
+		for ring in profile:
+			var u:float=ring[0]
+			var curl:=smoothstep(.76,1.03,u)
+			var centre:=jaw_start.lerp(jaw_end,u)+Vector3.UP*(.009*u+.011*curl)
+			var tangent:=axis.rotated(Vector3.BACK,.37*curl)
+			var chin:=cream.lerp(lip,smoothstep(.94,1.035,u))
+			var rim:=cream.lerp(lip,.82*smoothstep(.83,1.,u))
+			_section(centre,tangent,ring[1],ring[2],Vector3(4,5,smoothstep(0.,.48,u)),lip,rim,chin,20)
+		_stitch(start,20)
 	for i in 2:
 		var side := -1. if i==0 else 1.
-		_oval(nose+Vector3(.022,.005,side*.031),Vector3(.011,.008,.009),Color("#110e0c"),4)
-		var eye := Vector3(.758,1.011,side*.109) if canine else Vector3(.786,1.495,side*.089)
-		if fawn: eye=Vector3(.778,1.495,side*.105)
-		if pup: eye = Vector3(.754,1.011,side*.132)
+		var eye:=eye_center(canine,pup or fawn,cervid)
+		eye.z*=side
+		var radii:=eye_radii(canine,pup or fawn)
 		_oval(eye+Vector3(-.009,.006,-.011*side),Vector3(.043,.024,.013),back.darkened(.13),4,1.)
-		_oval(eye,Vector3(.033,.019,.012),dark,4,4.)
-		_oval(eye+Vector3(.003,0.,.005*side),Vector3(.021,.013,.009),
-			Color("#975d29") if canine else Color("#422515"),4,4.)
-		_oval(eye+Vector3(.005,0.,.012*side),Vector3(.011,.010,.004),Color("#16100e"),4,4.)
-		_oval(eye+Vector3(.012,.006,.016*side),Vector3(.003,.0024,.0018),Color("#fff6e3"),4,4.)
-		# Eyelid rims taper into the cheek and the inner canthus.
-		for sign_y in [-1.,1.]:
-			var rim:=[]
-			var widths:=[]
-			for j in 11:
-				var u:=j/10.
-				var curve:=sin(u*PI)
-				rim.append(eye+Vector3(-.035+.068*u,.017*sign_y*curve+.006*(.5-u),side*(.012*curve-.015*u)))
-				widths.append(.001+.0028*curve)
-			_pipe(rim,widths,dark.darkened(.40) if sign_y>0. else back,4,6)
-		var tear:=eye+Vector3(.019,-.008,-.005*side)
-		_pipe([tear,tear+Vector3(.019,-.012,-.011*side),tear+Vector3(.036,-.024,-.022*side)],
-			[.005,.004,.0008],back.darkened(.24),4)
-		for j in 5:
-			var sideburn:=nose+Vector3(-.066-.009*(j%3),-.017-.005*(j%2),(.064+.002*(j%3))*side)
-			var reach:=Vector3(.052-.024*j,-.029+.011*j,side*(.064+.013*sin(2.3*j)))
-			_oval(sideburn,Vector3(.0028,.0022,.0025),back,4,0.,6)
-			_pipe([sideburn,sideburn+reach*.46+Vector3.UP*.006,sideburn+reach],[.00085,.00057,.00006],cream.darkened(.33),4,4)
+		var first:=vertices.size()
+		_oval(eye,radii,dark,4,4.,20)
+		for j in range(first,vertices.size()):
+			var relative:Vector3=(vertices[j]-eye)/radii
+			uv[j]=Vector2(relative.x,relative.y)
+		_eyelids(eye,side,back.lerp(flank,.24),dark.darkened(.51),radii,4.5)
+		# The face narrows towards the muzzle. Shear both surfaces together
+		# so the eyelid cannot sink into the cheek at the outer corner.
+		var slope:=side*eye_slope(canine,pup or fawn)
+		for j in range(first,vertices.size()):
+			vertices[j].z-=slope*(vertices[j].x-eye.x)
+			normals[j]=(normals[j]+Vector3.RIGHT*slope*normals[j].z).normalized()
+		# Sample the actual cheek triangles. A fixed side offset leaves
+		# whisker roots floating beside the shorter calf and roe muzzles.
+		for j in 7:
+			var row:=trunk_end-(3 if canine else 4)*28
+			var arc:=7+j%3
+			var k:=row+(arc if side>0. else 27-arc)
+			var t:=.16+.118*j
+			var base:=vertices[k].lerp(vertices[k+28],t)
+			base+=(vertices[k+1]-vertices[k])*(.42*(1.-t))
+			var reach:=Vector3(.039-.014*j,-.038+.011*j,side*(.062+.014*sin(2.3*j)))
+			var tip:=base+reach
+			_oval(base,Vector3(.0017,.0013,.0016),back.darkened(.27),4,0.,6)
+			_pipe([base,base+reach*.33+Vector3.UP*.004,base+reach*.71+Vector3.UP*.005,tip],
+				[.00053,.00038,.00022,.00004],cream.darkened(.34),4,4)
 		var ear_base := p[6+i]
 		var delta := Vector3(-.044,.156,side*.045) if canine else Vector3(-.075,.158,side*.159)
 		if pup:
@@ -275,18 +428,86 @@ func _ear_cup(i:int, at:Vector3, delta:Vector3, side:float) -> void:
 			_vertex(point,tint,Vector3(4,6+i,smoothstep(0.,.38,t)),.25)
 	_stitch(ear,24)
 
+# Transport the cross section along the beam, keeping the fluting continuous
+# around bends. Each tine starts inside its parent and ends in a polished tip.
+func _beam(path:Array, widths:Array, main:=false) -> void:
+	var start:=vertices.size()
+	var sides:=16 if main else 10
+	var steps:=(path.size()-1)*4
+	var normal:=Vector3.BACK
+	var length:=0.
+	var last:Vector3=path[0]
+	for k in steps+1:
+		var i:=mini(k/4,path.size()-2)
+		var t:=k*.25-i
+		var a:Vector3=path[i]
+		var b:Vector3=path[i+1]
+		var prev:Vector3=path[i-1] if i>0 else a*2.-b
+		var next:Vector3=path[i+2] if i+2<path.size() else b*2.-a
+		var at:=a.cubic_interpolate(b,prev,next,t)
+		var tangent:=(a.cubic_interpolate(b,prev,next,t+.002)-a.cubic_interpolate(b,prev,next,t-.002)).normalized()
+		normal=normal.slide(tangent).normalized()
+		var up:=normal.cross(tangent)
+		length+=at.distance_to(last)
+		last=at
+		var radius:=lerpf(widths[i],widths[i+1],t)
+		var polish:=1.-smoothstep(.003,.017,radius)
+		var tint:=Color("#62422b").lerp(Color("#ad8459"),.36+.53*smoothstep(0.,.24,length))
+		tint=tint.lerp(Color("#e8d2a6"),polish)
+		for j in sides:
+			var theta:=TAU*j/sides
+			var flute:=cos(6.*theta+.28*sin(length*18.))+.56*sin(3.*theta+length*9.)
+			var cross_section:=up*cos(theta)+normal*sin(theta)
+			var r:=radius*(1.+.042*flute*(1.-polish))
+			_vertex(at+cross_section*r,tint.darkened((1.6-flute)*.075),Vector3(4,4,0.),-1.)
+			uv[-1]=Vector2(cos(theta),sin(theta))
+			uv2[-1].x=length
+	_stitch(start,sides)
+
 func _antlers(side:float) -> void:
-	var root := p[4]+Vector3(.056,.105,.041*side)
-	var a := root+Vector3(-.045,.145,.066*side)
-	var b := a+Vector3(-.137,.115,.062*side)
-	var c := b+Vector3(-.115,.059,.041*side)
-	var ivory := Color("#c6a87f")
-	_pipe([root,a,b,c,c+Vector3(-.038,.098,.034*side),c+Vector3(-.024,.189,.015*side)],
-		[.029,.022,.021,.017,.012,.002],ivory,4)
-	_oval(root+Vector3(0.,.026,0.),Vector3(.034,.013,.034),back,4)
-	_pipe([a,a+Vector3(.073,.066,.002*side),a+Vector3(.123,.18,-.017*side)],[.017,.012,.002],ivory,4)
-	_pipe([b,b+Vector3(.044,.089,-.015*side),b+Vector3(.058,.216,-.042*side)],[.018,.012,.002],ivory,4)
-	_pipe([c,c+Vector3(-.11,.063,.01*side),c+Vector3(-.159,.154,.019*side)],[.015,.009,.002],ivory,4)
+	var root:=p[4]+Vector3(.056,.105,.041*side)
+	var burr:float=[.031,.022,.039][cervid]
+	# A short knobbly coronet sits above each pedicle.
+	var axis:=Vector3(-.14,1.,.36*side).normalized()
+	var start:=vertices.size()
+	for j in 5:
+		var r:float=burr*[.84,1.12,1.22,1.12,.84][j]
+		var center:=root+axis*(.009+.18*burr*j)
+		_section(center,axis,r,r,Vector3(4,4,0.),Color("#b58e6a"),Color("#976f4e"),Color("#876046"),24,0.)
+		for k in 24:
+			var n:=vertices.size()-24+k
+			var ridge:=cos(k*2.62+j*.31)
+			vertices[n]=center+(vertices[n]-center)*(1.+.12*ridge)+axis*burr*.072*sin(k*1.57)
+			colors[n]=colors[n].lightened(.08*ridge)
+	_stitch(start,24)
+	if cervid==1:
+		var base:=root+Vector3(-.023,.119,.031*side)
+		var fork:=base+Vector3(-.032,.098,.016*side)
+		_beam([root,base,fork,fork+Vector3(.012,.116,-.008*side)],[.021,.016,.011,.001],true)
+		_beam([base,base+Vector3(.044,.046,.012*side),base+Vector3(.058,.105,.016*side)],[.014,.009,.001])
+		_beam([fork,fork+Vector3(-.048,.033,.009*side),fork+Vector3(-.068,.084,.011*side)],[.011,.007,.001])
+		return
+	if cervid==2:
+		var brow:=root+Vector3(-.014,.107,.051*side)
+		var stem:=root+Vector3(-.062,.207,.137*side)
+		var beam:=root+Vector3(-.235,.377,.298*side)
+		var crown:=root+Vector3(-.411,.588+.016*side,.346*side)
+		_beam([root,brow,stem,beam,crown,crown+Vector3(-.093,.147,-.064*side)],
+			[.038,.034,.031,.026,.021,.0015],true)
+		_beam([brow,brow+Vector3(.117,.038,.009*side),brow+Vector3(.206,.154,-.042*side)],[.024,.016,.0015])
+		_beam([stem,stem+Vector3(.085,.063,.046*side),stem+Vector3(.131,.156,.055*side)],[.021,.012,.0015])
+		_beam([beam,beam+Vector3(.112,.097,.041*side),beam+Vector3(.153,.231,-.018*side)],[.023,.014,.0015])
+		_beam([crown,crown+Vector3(.052,.073,.018*side),crown+Vector3(.069,.161,-.015*side)],[.018,.012,.0015])
+		_beam([crown,crown+Vector3(-.086,.027,.049*side),crown+Vector3(-.163,.103,.078*side)],[.017,.011,.0015])
+		return
+	var a:=root+Vector3(-.045,.145,.066*side)
+	var b:=a+Vector3(-.137,.115,.062*side)
+	var c:=b+Vector3(-.115,.059,.041*side)
+	_beam([root,a,b,c,c+Vector3(-.038,.098,.034*side),c+Vector3(-.024,.189,.015*side)],
+		[.029,.022,.021,.017,.012,.001],true)
+	_beam([a,a+Vector3(.073,.066,.002*side),a+Vector3(.123,.18,-.017*side)],[.019,.012,.001])
+	_beam([b,b+Vector3(.044,.089,-.015*side),b+Vector3(.058,.216,-.042*side)],[.019,.012,.001])
+	_beam([c,c+Vector3(-.11,.063,.01*side),c+Vector3(-.159,.154,.019*side)],[.017,.009,.001])
 
 func _tail() -> void:
 	var start := vertices.size()
@@ -294,6 +515,7 @@ func _tail() -> void:
 		var t := j/8.
 		var delta := Vector3(-.578,-.519,0.) if canine else Vector3(-.158,-.119,0.)
 		if pup: delta *= .72
+		if cervid==1: delta*=.33
 		var radius:float = [.051,.065,.082,.094,.102,.095,.073,.05,.006][j]
 		var at := p[8]+delta*t+Vector3(0.,-.047*sin(t*PI) if canine else .025*sin(t*PI),0.)
 		if not canine: radius *= .62
@@ -301,24 +523,66 @@ func _tail() -> void:
 			dark if canine and t>.68 else flank,dark if canine else cream,12)
 	_stitch(start,12)
 
+# Transfer the local coat colour and light gradient across the intersection
+# of the two surfaces. This runs once per shared skin in bind space.
+func _blend_root(index:int,origin:Vector3,sides:=28,size:=1.)->void:
+	var at:=vertices[index]
+	var drop:=origin.y-at.y
+	var blend:=1.-smoothstep(.17,.355,drop/size)
+	if blend<=0.:return
+	var tint:=Color(0.,0.,0.,0.)
+	var slope:=Vector3.ZERO
+	var sum:=0.
+	# Only sample the matching side of the animal.
+	for row in range(0,trunk_end,sides):
+		if absf(vertices[row+(sides>>2)].x-at.x)>.158*size:continue
+		for col in range(3,(sides>>1)+1):
+			var k:=row+(col if at.z>0. else sides-col)
+			var d2:=at.distance_squared_to(vertices[k])/(size*size)
+			if d2>.026:continue
+			var weight:=1./(.001+d2)
+			weight*=weight
+			tint+=colors[k]*weight
+			slope+=normals[k]*weight
+			sum+=weight
+	if sum<=0.:return
+	var lateral:=smoothstep(.043,.127,absf(at.z)/size)
+	var amount:=blend*(.64+.36*lateral)
+	colors[index]=colors[index].lerp(tint/sum,amount)
+	normals[index]=normals[index].lerp(slope.normalized(),amount*.89).normalized()
+
+# Round the centre line near the two main leg joints without shortening
+# either bone. The paired support rings on either side take the curvature.
+func _limb_centre(base:int,n:int,u:float)->Vector3:
+	var at:=p[n].lerp(p[n+1],u)
+	var joint:=n+1 if u>.5 else n
+	if joint<=base or joint>=base+3:return at
+	var band:=.18 if joint==base+1 else .154
+	var distance:=absf(n+u-joint)
+	if distance>=band:return at
+	var t:=1.-distance/band
+	return at+(p[joint-1]+p[joint+1]-2.*p[joint])*(.25*band*t*t)
+
 func _leg(i:int) -> void:
-	var base := 10+i*4
+	var base:int=UPPER_LEG[i]
 	var hind := i>=2
 	var start := vertices.size()
 	# Blend the fleshy shoulder into the torso; narrow tendons at the hock.
 	var sections := [[0,-.41,.021,0,base,.0],[0,-.21,.101,0,base,.09],
 		[0,.0,.137,0,base,.26],[0,.25,.126,0,base,.61],[0,.51,.106,0,base,.94],
-		[0,.81,.075,base,base+1,.16],[0,1.,.056,base,base+1,.50],
+		[0,.81,.075,base,base+1,.16],[0,.91,.064,base,base+1,.30],
+		[0,1.,.059,base,base+1,.50],[1,.092,.057,base,base+1,.69],
 		[1,.21,.055,base,base+1,.84],[1,.47,.047,base+1,base+2,.0],
-		[1,.76,.033,base+1,base+2,.09],[1,1.,.038,base+1,base+2,.5],
+		[1,.76,.033,base+1,base+2,.09],[1,.923,.037,base+1,base+2,.28],
+		[1,1.,.038,base+1,base+2,.5],[2,.076,.035,base+1,base+2,.73],
 		[2,.18,.029,base+1,base+2,.91],[2,.57,.022,base+2,base+3,.0],
 		[2,.87,.024,base+2,base+3,.14],[2,1.,.029,base+2,base+3,.52],
 		[2,1.16,.024,base+2,base+3,.92]]
 	for ring in sections:
 		var n:int = base+ring[0]
-		var at := p[n].lerp(p[n+1],ring[1])
+		var at := _limb_centre(base,n,ring[1])
 		var r:float = ring[2]
-		if hind and n<base+2: r *= 1.24
+		if hind:r*=1.+.24*(1.-smoothstep(1.91,2.23,ring[0]+ring[1]))
 		if canine and n>=base+1: r *= 1.24
 		if pup: r *= 1.15
 		var w := r*(.60 if n==base else .81)
@@ -327,18 +591,69 @@ func _leg(i:int) -> void:
 		var color := flank.lerp(cream,smoothstep(.42,2.16,shade)*.69)
 		if not canine:
 			color=color.lerp(cream,.52*smoothstep(.34,.86,shade)*(1.-smoothstep(.86,1.65,shade)))
-		if canine and n==base: color = color.darkened(.19*(1.-ring[1]))
-		_section(at,Vector3.DOWN,r,w,Vector3(ring[3],ring[4],ring[5]),color,color,color.darkened(.21),12)
+		if canine:
+			color=color.darkened(.19*maxf(0.,1.-shade)+.29*smoothstep(.39,1.62,shade))
+			if n==base+2:
+				var heel:=smoothstep(.54,1.,ring[1])
+				r*=1.+.25*heel
+				w*=1.+.29*heel
+		# Keep the short nap aligned down the limb through elbow and hock
+		# flexion. Carry distance along the leg and a seamless circular pair.
+		var bind:=Vector3(ring[3],ring[4],ring[5])
+		if pup and n==base:
+			# Tuck the upper rings below the pelt. Let the foreleg's
+			# root follow the ribs through a bow, and the haunch follow
+			# the pelvis. Preserve the full elbow and stifle girth.
+			var emerge:=smoothstep(.0,.72,shade)
+			at.z*=lerpf(.62,1.,emerge)
+			w*=lerpf(.65,1.,emerge)
+			r*=lerpf(.74,1.,emerge)
+			if ring[3]==0:
+				bind.x=0. if hind else 1.
+				bind.z=smoothstep(-.17,.58,shade)
+			color=color.lerp(back,.66*(1.-emerge))
+		elif n==base:
+			# Narrow the buried end before it reaches the ribs. Match the
+			# lighter belly at the elbow without bleaching the outer thigh.
+			var emerge:=smoothstep(.02,.81,shade)
+			var inset:=.72 if fawn or cervid==1 else .84
+			at.z*=lerpf(inset,1.,emerge)
+			w*=lerpf(.73,1.,emerge)
+			r*=lerpf(.79,1.,emerge)
+			if ring[3]==0:
+				bind.x=0. if hind else 1.
+				bind.z=smoothstep(-.19,.58,shade)
+			if not canine:
+				var pale:=smoothstep(.02,.29 if hind else .275,p[base].y-at.y)
+				color=flank.lerp(cream,pale*(.63 if hind else .78))
+		_section(at,Vector3.DOWN,r,w,bind,color,color,color.darkened(.21),12,1.25)
+		for j in 12:
+			var theta:=TAU*j/12.+i*.73
+			uv[-12+j]=Vector2(.30*shade,.052*cos(theta))
+			uv2[-12+j].x=.052*sin(theta)
 	_stitch(start,12)
+	for j in range(start,start+7*12):
+		_blend_root(j,p[base])
 	var ankle := p[base+3]
 	if canine:
-		var paw := Vector3(.097,.041,.068) if pup else Vector3(.079,.041,.051)
-		_oval(ankle+Vector3(.026,-.031,0.),paw,cream.darkened(.15),base+3,1.)
-		for j in range(-1,2):
-			var toe := Vector3(.089-.01*absf(j),-.044,.029*j)
-			if pup: toe += Vector3(.015,0.,.009*j)
-			_oval(ankle+toe,Vector3(.031,.023,.019),dark,base+3)
+		var paw := Vector3(.081,.039,.066) if pup else Vector3(.063,.039,.049)
+		var sock:=cream.lerp(flank,.38).darkened(.29)
+		_oval(ankle+Vector3(.021,-.031,0.),paw,sock,base+3,1.,14)
+		_oval(ankle+Vector3(.022,-.063,0.),Vector3(.042,.010,paw.z*.76),dark,base+3)
+		# Four furred digits on the ground, with recessed pads. The two
+		# central toes project further than the outer pair.
+		for j in [-1.5,-.5,.5,1.5]:
+			var outer:=absf(j)>1.
+			var digit:=Vector3(.069 if outer else .087,-.043,j*(.034 if pup else .026))
+			if pup:digit.x+=.012
+			var root:=ankle+digit
+			var tint:=sock.darkened(.16 if outer else .07)
+			_oval(root,Vector3(.030,.025,.020 if pup else .015),tint,base+3,1.,10)
+			_oval(root-Vector3.UP*.022,Vector3(.019,.008,.013),dark,base+3,0.,8)
+			var nail:=root+Vector3(.024,-.004,0.)
+			_pipe([nail,nail+Vector3(.009,-.002,.001*j),nail+Vector3(.016,-.009,.002*j)],
+				[.006,.004,.001],Color("#58493b"),base+3,6)
 	else:
 		_pipe([ankle,ankle+Vector3(.018,-.042,0.),ankle+Vector3(.037,-.059,0.)],[.023,.025,.023],dark,base+3)
 		for s in [-1.,1.]:
-			_oval(ankle+Vector3(.043,-.064,s*.013),Vector3(.046,.026,.015),dark,base+3)
+			_oval(ankle+HOOF_CENTER+Vector3(0.,0.,s*.013),HOOF_RADIUS,dark,base+3)

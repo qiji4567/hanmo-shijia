@@ -25,7 +25,7 @@ func run():
 		atlas._process(1./24.)
 		var u:=smoothstep(14.,115.,f)
 		var aim:Vector3=w.DEN_TABLE+Vector3(0.,.39,.0)
-		cam.position=aim+Vector3(3.62-u*.99,.88-u*.24,-1.29+u*.84)
+		cam.position=aim+Vector3(3.54-u*1.08,1.38-u*.39,-1.48+u*.70)
 		cam.look_at(aim)
 		cam.fov=39.
 		if f%10==0:
