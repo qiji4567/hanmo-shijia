@@ -80,6 +80,7 @@ func run() -> void:
 	assert(archive.save_atlas(atlas))
 	atlas.jump(0)
 	assert(archive.load_atlas(atlas) and atlas.place_picker.selected == 3 and atlas.view_focus == view_focus)
+	check_legacy_atlas(atlas, archive, path)
 	atlas.free()
 
 	var custom = Example.instantiate()
@@ -129,3 +130,42 @@ func run() -> void:
 			DirAccess.remove_absolute(path + suffix)
 	print("PASS atlas save, weather continuation, split camera, district walk, trip return, shared delivery and custom scenario identity")
 	quit()
+
+func check_legacy_atlas(atlas, archive: Archive, path: String) -> void:
+	var changan: int = atlas.scenario.cities.find(atlas.roads.sites["长安"])
+	atlas.visit(changan)
+	assert(not atlas.district.land.watershed.has_stream and archive.save_atlas(atlas))
+	var legacy: Dictionary = archive._slot(atlas)._read(path)
+	legacy.version = 6
+	legacy.calendar = float(atlas.SEASON_HOURS) - 6.
+	legacy.weather.erase("term")
+	legacy.town.selection = 10
+	var station: Dictionary = atlas.hazards.stations["交趾"]
+	var start: int = legacy.weather.hours
+	var flood := {"id": "交趾/flood/%d" % start, "kind": "flood", "name": "洪涝", "place": "交趾",
+		"position": station.position, "start": start, "end": start + 24, "severity": 1,
+		"radius": .44 * (1. + .45), "terrain": "河湖平地", "trigger": ""}
+	legacy.hazards.active.push_front(flood)
+	assert(station.terrain != flood.terrain)
+	var district = atlas.district
+	archive._atlas = atlas
+	var damaged := legacy.duplicate(true)
+	damaged.hazards.active[0].terrain = "无效地貌"
+	assert(not archive.restore(damaged) and atlas.district == district)
+	damaged = legacy.duplicate(true)
+	damaged.location = atlas.scenario.cities.find(atlas.roads.sites["柳溪村"])
+	assert(not archive.restore(damaged) and atlas.district == district)
+	assert(archive.restore(legacy))
+	archive._atlas = null
+	assert(atlas.district.town_name == "长安" and atlas.district.selection == 12)
+	assert(atlas.atmosphere_time == legacy.clock and atlas.season == legacy.weather.season and atlas.day_in_season() == 89)
+	assert(is_equal_approx(fposmod(atlas.calendar, 24.), fposmod(legacy.clock + 10., 24.)))
+	var restored: Dictionary = atlas.hazards.active()[0]
+	assert(restored.id == flood.id and restored.end == flood.end and restored.terrain == station.terrain)
+	assert(flood.terrain == "河湖平地")
+	assert(archive.save_atlas(atlas) and archive.load_atlas(atlas) and archive.message == "已读取上次存档")
+	var current: Dictionary = archive._slot(atlas)._read(path)
+	current.hazards.active[0].terrain = flood.terrain
+	archive._atlas = atlas
+	assert(not archive.restore(current))
+	archive._atlas = null

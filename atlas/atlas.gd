@@ -104,6 +104,8 @@ var village_world: Village
 var village_site := Vector3.ZERO
 var village_layer: CanvasLayer
 var village_panel
+var unit_archive_layer: CanvasLayer
+var unit_archive_return := {}
 const FieldJournal = preload("res://atlas/field_journal.gd")
 const JournalPanel = preload("res://atlas/journal_panel.gd")
 var journal := FieldJournal.new()
@@ -471,6 +473,7 @@ func hud() -> void:
 	hazard_button = toolbar_button(activities, "各地灾情", open_disaster_report)
 	if scenario is HanScenario:
 		toolbar_button(activities,"柳溪村民",open_village_register)
+		toolbar_button(activities,"万物档案",open_unit_archive)
 		toolbar_button(activities,"人物生活",open_life)
 	if not campaign_scene.is_empty():
 		toolbar_button(activities,"势力经营",open_campaign)
@@ -945,6 +948,45 @@ func close_campaign() -> void:
 	atlas_ui.show()
 	set_process(true)
 	set_process_unhandled_input(true)
+
+func open_unit_archive() -> void:
+	if village_world == null or unit_archive_layer != null: return
+	var panel := preload("res://atlas/unit_archive_panel.gd").new()
+	panel.archive = panel.Archive.new()
+	panel.archive.rebuild(self)
+	panel.theme = map_theme
+	panel.exit_text = "返回柳溪村" if district != null else "返回全国图"
+	panel.closed.connect(close_unit_archive)
+	panel.resident_requested.connect(func(id: String):
+		close_unit_archive()
+		open_village_register(id))
+	unit_archive_return = {"atlas_visible":atlas_ui.visible, "processing":is_processing(),
+		"input":is_processing_unhandled_input()}
+	if district != null:
+		unit_archive_return.district_mode = district.process_mode
+		unit_archive_return.district_controls = district.controls.visible
+		district.process_mode = Node.PROCESS_MODE_DISABLED
+		district.controls.hide()
+	atlas_ui.hide()
+	set_process(false)
+	set_process_unhandled_input(false)
+	unit_archive_layer = CanvasLayer.new()
+	unit_archive_layer.layer = 6
+	add_child(unit_archive_layer)
+	unit_archive_layer.add_child(panel)
+
+func close_unit_archive() -> void:
+	if unit_archive_layer == null: return
+	remove_child(unit_archive_layer)
+	unit_archive_layer.queue_free()
+	unit_archive_layer = null
+	if district != null and unit_archive_return.has("district_mode"):
+		district.process_mode = unit_archive_return.district_mode
+		district.controls.visible = unit_archive_return.district_controls
+	atlas_ui.visible = unit_archive_return.atlas_visible
+	set_process(unit_archive_return.processing)
+	set_process_unhandled_input(unit_archive_return.input)
+	unit_archive_return.clear()
 
 func open_village_register(resident_id := "") -> void:
 	if village_world == null or village_layer != null: return
@@ -2097,6 +2139,7 @@ func visit(index:int,receipt:String="")->void:
 	toolbar_button(district.visit_actions, "四时农事", open_farms)
 	if local_village != null:
 		district.resident_requested.connect(open_village_register)
+		toolbar_button(district.visit_actions, "万物档案", open_unit_archive)
 	if scenario is HanScenario:
 		var local_stories := {"河津镇":"river", "桑田乡":"estate", "柳溪村":"road", "洛阳":"road", "会稽":"coast"}
 		if local_stories.has(city[0]):

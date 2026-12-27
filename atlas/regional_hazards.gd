@@ -48,7 +48,8 @@ func setup(relief, cities: Array, seed_value: int, start_hour := 0) -> void:
 			memory.cooldown[kind] = 0
 		_progress[place] = memory
 
-static func landscape(relief, point: Vector2) -> Dictionary:
+static func landscape(relief, point: Vector2, legacy_elevation := false) -> Dictionary:
+	var measure: Callable = relief.road_metres_at if legacy_elevation else relief.metres_at
 	var low := INF
 	var high := 0.
 	var waterside := false
@@ -57,13 +58,13 @@ static func landscape(relief, point: Vector2) -> Dictionary:
 		for dx in range(-2, 3):
 			var x: float = point.x + dx * relief.STEP
 			var z: float = point.y + dz * relief.STEP
-			var elevation: float = relief.metres_at(x, z)
+			var elevation: float = measure.call(x, z)
 			low = minf(low, elevation)
 			high = maxf(high, elevation)
 			var hydro: int = relief.hydro[relief.idx(x, z)]
 			waterside = waterside or hydro in [2, 3]
 			near_ocean = near_ocean or hydro == 0
-	var altitude: float = relief.metres_at(point.x, point.y)
+	var altitude: float = measure.call(point.x, point.y)
 	var relief_m := high - low
 	var steep := relief_m >= 300.
 	var floodplain := waterside and (relief_m < 520. or altitude < low + .35 * relief_m)

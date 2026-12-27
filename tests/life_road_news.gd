@@ -29,6 +29,17 @@ func run() -> void:
 	assert(resumed.act("seller", "advance") and resumed.state.village == 1 and resumed.state.inn == 0)
 	assert(resumed.state.spoiled == 1)
 
+	road.setup(190, true)
+	assert(road.act("seller", "cart_two") and road.act("", "advance"))
+	assert(road.state.inn == 1 and road.state.city == 2)
+	assert(not road.act("porter", "sell_at_stall"))
+	assert(road.act("seller", "sell_at_stall"))
+	assert(road.state.hour == 40 and road.state.inn == 0 and road.state.phase == "rest")
+	assert(road.state.stall_receipt == {"hour": 39, "grain": 1, "paid": 1})
+	assert(road.state.sold == 2 and road.state.city == 2 and road.state.seller_cash == 5 and road.state.buyer_cash == 6)
+	resumed.state = JSON.parse_string(JSON.stringify(road.state))
+	assert(not resumed.act("seller", "sell_at_stall") and resumed.state.seller_cash == 5)
+
 	road.setup(191, true)
 	assert(road.state.hours == 5)
 	assert(road.act("seller", "check") and road.state.hour == 36 and road.state.reported == 1)

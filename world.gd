@@ -608,6 +608,8 @@ func grain_ledger() -> String:
 			lines.append("%d 月来货在 %d 月售出，收入 %d 钱。" % [int(key) + 1, sale.month + 1, sale.price])
 	for key in grain_campaign.atlas_receipts:
 		lines.append("%d 月接驳单　柳溪村经洛阳入许县 %d 石。" % [int(key) + 1, grain_campaign.atlas_receipts[key]])
+	if grain_campaign.atlas_supply.get("month") == 12:
+		lines.append("旧档交割记录：冬末逾期粟米一批留在洛阳，未计入军粮。")
 	for entry in grain_campaign.orders:
 		if entry.get("cash_fee", 0) > 0:
 			lines.append("%d 号脚费实付 %d 钱、%d 石。" % [entry.id, entry.cash_fee, entry.cost - entry.cash_fee])
@@ -652,7 +654,12 @@ func valid_grain_campaign(data: Dictionary) -> bool:
 	if not data.result in ["", "守住一州粮道", "州内据点尽失", "粮道未能保全"]:
 		return false
 	if not data.atlas_supply.is_empty():
-		if not data.atlas_supply.get("month") is int or not data.atlas_supply.month in range(12):
+		var dispatch_month: Variant = data.atlas_supply.get("month")
+		if not dispatch_month is int or dispatch_month < 0 or dispatch_month > 12:
+			return false
+		# Older games could record a batch after the year's final settlement.
+		# Keep that record readable without turning it into an army shipment.
+		if dispatch_month == 12 and (month != 12 or data.atlas_supply.size() != 1):
 			return false
 	for key in data.atlas_receipts:
 		if not key is int or not key in range(12) or data.atlas_receipts[key] != 100:

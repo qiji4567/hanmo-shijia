@@ -103,8 +103,68 @@ func _initialize() -> void:
 	check(not copy.restore(damaged), "非有限气温拒收")
 	marriage_and_growth()
 	food_and_water()
-	if not failed: print("PASS village clock, five households, shifts, migration, care, childbirth, illness, inheritance and consistent replay")
+	clothing_loans()
+	if not failed: print("PASS village clock, five households, shifts, migration, care, childbirth, illness, clothing loans, inheritance and consistent replay")
 	quit(1 if failed else 0)
+
+func clothing_loans() -> void:
+	var v := Village.new()
+	v.setup(190)
+	var lender: Dictionary = v.state.people.he_zhao
+	var borrower: Dictionary = v.state.people.lin_qiao
+	var garment_count: int = v.state.wardrobe.items.size()
+	lender.place = "home_he"
+	borrower.place = "home_lin"
+	var coat := ""
+	for key: String in v.state.wardrobe.items:
+		var item: Dictionary = v.state.wardrobe.items[key]
+		if item.owner == lender.id and item.kind == "棉衣":
+			coat = key
+			break
+	var worn_item: String = lender.dressed.coat
+	check(not v.actions(lender.id).has("lend_" + worn_item + "_to_lin_qiao"),"身上穿着的衣物须先脱下才可借出")
+	check(v.act(lender.id,"lend_" + coat + "_to_lin_qiao") == "","同村邻户之间可借棉衣")
+	var item: Dictionary = v.state.wardrobe.items[coat]
+	check(item.owner == lender.id and item.borrower == borrower.id and item.at == "home_lin","借出仅改变持有人和去处")
+	check(v.act(borrower.id,"wear_" + coat) == "" and borrower.dressed.winter == coat and item.at == "worn:lin_qiao","借来的棉衣可穿，同一件实物仍由原主所有")
+
+	var copy := Village.new()
+	check(copy.restore(v.state) and copy.state == v.state,"借衣穿戴和物主跨存档保留")
+	var damaged := v.state.duplicate(true)
+	damaged.people.he_zhao.dressed.winter = coat
+	check(not copy.restore(damaged),"同一件借衣不能在两个人身上")
+	damaged = v.state.duplicate(true)
+	damaged.wardrobe.items[coat].borrower = "unknown"
+	check(not copy.restore(damaged),"借衣不可指向没有户籍的人")
+	check(v.act(borrower.id,"return_" + coat) != "", "原主不在自己家时不能交还")
+	v.advance(1)
+	lender.place = "home_he"
+	check(not v.actions(lender.id).has("wear_" + coat),"借出的棉衣不能从原主衣箱穿上")
+	check(v.act(borrower.id,"remove_" + coat) == "" and item.at == "home_lin","脱下借衣放回借用者衣箱")
+	v.advance(1)
+	v.state.people.lin_po.place = "home_lin"
+	check(not v.actions(borrower.id).keys().any(func(action: String): return action.begins_with("lend_" + coat) or action.begins_with("give_" + coat)),"不能转借或赠出借来的衣物")
+	check(v.act(borrower.id,"move_he") == "" and item.at == "home_he" and item.owner == lender.id,"迁户时借衣仍跟随持有人")
+	v.advance(1)
+	lender.place = "home_he"
+	check(v.act(borrower.id,"return_" + coat) == "","可从迁居后的衣箱原物归还")
+	check(not item.has("borrower") and item.at == "home_he" and item.owner == lender.id and v.state.wardrobe.items.size() == garment_count,"归还清掉借用人且不生成新衣")
+	check(copy.restore(v.state),"归还后的存档可读")
+
+	for dead_id in ["he_zhao","lin_qiao"]:
+		check(v.restore(copy.state),"同一份归还后的村档可反复恢复")
+		lender = v.state.people.he_zhao
+		borrower = v.state.people.lin_qiao
+		lender.place = "home_he"
+		borrower.place = "home_he"
+		borrower.busy_until = v.state.hour
+		check(v.act(lender.id,"lend_" + coat + "_to_lin_qiao") == "","原物归还后可再借出")
+		check(v.act(borrower.id,"wear_" + coat) == "","归还再借后能穿原来的衣物")
+		v._die(v.state.people[dead_id],"病殁")
+		item = v.state.wardrobe.items[coat]
+		var next_owner: String = lender.heir if dead_id == lender.id else lender.id
+		check(not item.has("borrower") and item.owner == next_owner and item.at == "home_" + str(v.state.people[next_owner].home),"当事人身故时归还原主或转入其遗产")
+		check(not borrower.dressed.has("winter") and Village.new().restore(v.state),"身故后借衣无重影且村档可读")
 
 func marriage_and_growth() -> void:
 	var w := Village.new()

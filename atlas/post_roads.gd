@@ -175,7 +175,7 @@ func quote(origin:String,destination:String,kind:int,day:int,available_grain:int
 			if depot.is_empty() and not campaign.atlas_receipts.has(campaign_world.month) and not Market.sold(campaign, campaign_world.month):
 				trip["collect_month"] = campaign_world.month
 				trip["supply_note"] = "抵洛后可转运许县，折军粮 %d" % ARMY_GRAIN_PER_BATCH
-		elif origin == "洛阳" and destination == "许县" and not depot.is_empty():
+		elif origin == "洛阳" and destination == "许县" and depot.get("month", -1) in range(12):
 			trip["transfer_month"] = depot.month
 			trip["supply_note"] = "随车转运许县军粮 %d" % ARMY_GRAIN_PER_BATCH
 	return trip

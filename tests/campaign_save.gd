@@ -85,6 +85,24 @@ func run() -> void:
 	for i in 2:
 		var arrived := disk.load_world()
 		assert(arrived.grain_campaign == caravan.grain_campaign and arrived.stores == caravan.stores)
+
+	var winter := World.new()
+	winter.start_grain_campaign()
+	winter.month = 12
+	winter.grain_campaign.atlas_supply = {"month": 12}
+	assert(disk.save_world(winter))
+	for i in 2:
+		var restored_winter := disk.load_world()
+		assert(restored_winter != null and disk.message == "已读取上次存档")
+		assert(restored_winter.month == 12 and restored_winter.stores == winter.stores)
+		assert(restored_winter.grain_campaign.atlas_supply == {"month": 12})
+		assert(not restored_winter.receive_atlas_grain(12, 100))
+		assert(restored_winter.grain_campaign.atlas_receipts.is_empty())
+		assert("逾期粟米一批留在洛阳" in restored_winter.grain_ledger())
+	var invalid_winter := disk.snapshot(winter)
+	invalid_winter.month = 11
+	assert(not disk.restore(invalid_winter))
+
 	for ext in ["", ".bak"]:
 		DirAccess.remove_absolute(path + ext)
 	print("PASS campaign save, restored march, battle rounds, one-time settlement, legacy slot, backup and grain transfers")

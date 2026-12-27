@@ -340,7 +340,7 @@ func _move_home(p: Dictionary, next: String) -> void:
 	p.place = "home_" + next
 	if p.work_place == old_house: p.work_place = p.place
 	for item in state.wardrobe.items.values():
-		if item.owner == p.id and item.at == old_house: item.at = p.place
+		if Clothing.holder(item) == p.id and item.at == old_house: item.at = p.place
 	if state.households[previous].head == p.id: _choose_head(previous)
 	if state.households[next].head == "": _choose_head(next)
 

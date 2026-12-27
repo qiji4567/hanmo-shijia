@@ -4,6 +4,7 @@ extends RefCounted
 const RoadBook = preload("res://atlas/post_roads.gd")
 const NAMES := {"seller": "柳穗 · 村中货主", "porter": "石平 · 驿路脚夫", "buyer": "许掌柜 · 洛阳买家"}
 const GRAIN_PRICE := 2
+const STALL_PRICE := 1
 const OPEN := 8
 const CLOSE := 17
 
@@ -101,6 +102,8 @@ func describe(actor: String) -> String:
 			state.village, state.cart, state.inn, state.field, state.seller_cash])
 		if state.phase == "village" and state.village >= 2 and state.field > 0:
 			lines.append("小车装一份，家里能留人收谷。装两份要全家推车。")
+		if state.phase == "leftover" and _stall_can_buy():
+			lines.append("街口食摊现缺一份粟，愿出 %d 钱。驿舍里的余粮仍由柳家处置。" % STALL_PRICE)
 	if actor == "" or actor == "buyer":
 		lines.append("城仓 %d 份，缺 %d 份，已为柳家留额 %d 份。柜上 %d 钱。" % [
 			state.city, _need(), state.reserved, state.buyer_cash])
@@ -160,6 +163,8 @@ func actions(actor: String) -> Dictionary:
 			options["advance"] = "随车把余粮运回柳溪村"
 			if actor == "seller":
 				options["wait_sale"] = "寄存至次日，等买家再开灶"
+				if _stall_can_buy():
+					options["sell_at_stall"] = "改卖一份给街口食摊（%d 钱）" % STALL_PRICE
 		"rest":
 			options["advance"] = "过一夜，看明日街市"
 	return options
@@ -179,6 +184,7 @@ func act(actor: String, action: String) -> bool:
 		"wait_sale":
 			_next_morning()
 			_settle()
+		"sell_at_stall": _sell_at_stall()
 		"advance":
 			match state.phase:
 				"village":
@@ -309,6 +315,18 @@ func _settle() -> void:
 	state.phase = "leftover" if state.inn > 0 else "rest"
 	_note(["buyer", "porter", "seller"], "洛阳书吏签收 %d 份，结 %d 钱。驿舍余 %d 份仍归柳家。" % [
 		accepted, accepted * GRAIN_PRICE, state.inn])
+
+func _stall_can_buy() -> bool:
+	return _is_open() and state.inn > 0 and not state.has("stall_receipt")
+
+func _sell_at_stall() -> void:
+	state.inn -= 1
+	state.sold += 1
+	state.seller_cash += STALL_PRICE
+	state.stall_receipt = {"hour": state.hour, "grain": 1, "paid": STALL_PRICE}
+	state.phase = "leftover" if state.inn > 0 else "rest"
+	_note(["seller", "porter"], "街口食摊收余粟一份，付柳家 %d 钱。" % STALL_PRICE)
+	_advance(1)
 
 func _next_morning() -> void:
 	# Ordinary demand comes from the cookshop actually using a unit of stock.

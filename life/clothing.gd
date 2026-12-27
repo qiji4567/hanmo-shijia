@@ -5,6 +5,15 @@ const SLOT := {"里衣":"inner", "里裤":"trousers", "短褐":"coat", "棉衣":
 const RECIPES := {"里衣":[1,0], "里裤":[1,0], "短褐":[2,0], "棉衣":[2,1], "布帽":[1,0], "襁褓":[1,0]}
 const INSULATION := {"里衣":1, "里裤":1, "短褐":1, "棉衣":3, "襁褓":3}
 
+static func holder(item: Dictionary) -> String:
+	return item.get("borrower", item.owner)
+
+static func _home(p: Dictionary) -> String:
+	return "home_" + str(p.home)
+
+static func _available_for_loan(s: Dictionary, p: Dictionary) -> bool:
+	return p.alive and p.age_years >= 16 and p.place == _home(p) and p.busy_until <= s.hour and p.activity != "安睡"
+
 static func _issue(s: Dictionary, kind: String, owner: String, location: String) -> String:
 	var w: Dictionary = s.wardrobe
 	var id := "garment_%d" % w.next
@@ -79,7 +88,7 @@ static func prepare_for_day(s: Dictionary) -> void:
 		elif outside <= 5.0 and coat == "":
 			for key in s.wardrobe.items:
 				var item: Dictionary = s.wardrobe.items[key]
-				if item.owner == id and item.at == p.place and item.kind == "棉衣":
+				if holder(item) == id and item.at == p.place and item.kind == "棉衣":
 					act(s,id,"wear_" + key)
 					coat = key
 					break
@@ -92,11 +101,21 @@ static func inherit(s: Dictionary, id: String, heir: String) -> void:
 	var p: Dictionary = s.people[id]
 	var heir_home := str(s.people[heir].home) if s.people.has(heir) else str(p.home)
 	for item in s.wardrobe.items.values():
+		if item.has("borrower") and (item.owner == id or item.borrower == id):
+			_end_loan(s,item)
 		if item.owner == id:
 			item.owner = heir if heir != "" else "house:" + heir_home
 			item.at = "home_" + heir_home
 	p.dressed = {}
 	p.warmth = 0
+
+static func _end_loan(s: Dictionary, item: Dictionary) -> void:
+	var borrower: Dictionary = s.people[item.borrower]
+	if item.at == "worn:" + str(borrower.id):
+		borrower.dressed.erase(SLOT[item.kind])
+		borrower.warmth = warmth(s,borrower.id)
+	item.at = _home(s.people[item.owner])
+	item.erase("borrower")
 
 static func outfit(s: Dictionary, id: String) -> Dictionary:
 	var outfit_names := {"inner":"", "trousers":"", "coat":"", "winter":"", "shoes":"", "hat":"", "wrap":""}
@@ -115,22 +134,31 @@ static func warmth(s: Dictionary, id: String) -> int:
 static func actions(s: Dictionary, id: String) -> Dictionary:
 	var choices := {}
 	var p: Dictionary = s.people[id]
-	var chest := "home_" + str(p.home)
+	var chest := _home(p)
 	if not p.alive or p.age_years < 3 or p.place != chest: return choices
 	var family: Dictionary = s.households[p.home]
+	var loan_partners: Array[String] = []
+	if _available_for_loan(s,p):
+		for other: String in s.order:
+			if other != id and _available_for_loan(s,s.people[other]):
+				loan_partners.append(other)
 	for key in s.wardrobe.items:
 		var item: Dictionary = s.wardrobe.items[key]
-		if item.owner != id or item.kind == "襁褓": continue
+		if holder(item) != id or item.kind == "襁褓": continue
 		var slot: String = SLOT[item.kind]
 		if item.at == "worn:" + id:
 			choices["remove_" + key] = "脱下%s，放入家中衣箱" % item.kind
 		elif item.at == chest:
 			if not p.dressed.has(slot): choices["wear_" + key] = "穿戴%s" % item.kind
-			if p.age_years >= 16:
+			if item.owner == id and p.age_years >= 16:
 				for other in s.order:
 					var receiver: Dictionary = s.people[other]
 					if other != id and receiver.alive and receiver.home == p.home and receiver.place == chest and receiver.age_years >= 3:
 						choices["give_" + key + "_to_" + other] = "把%s送给%s" % [item.kind, receiver.name]
+				for other in loan_partners:
+					choices["lend_" + key + "_to_" + other] = "把%s借给%s" % [item.kind,s.people[other].name]
+		if item.has("borrower") and item.owner in loan_partners:
+			choices["return_" + key] = "把%s还给%s" % [item.kind,s.people[item.owner].name]
 	if p.age_years >= 16:
 		for kind in RECIPES:
 			var cost: Array = RECIPES[kind]
@@ -143,7 +171,7 @@ static func actions(s: Dictionary, id: String) -> Dictionary:
 static func act(s: Dictionary, id: String, action: String) -> String:
 	if not actions(s,id).has(action): return "这件衣物或所需材料不在手边。"
 	var p: Dictionary = s.people[id]
-	var chest := "home_" + str(p.home)
+	var chest := _home(p)
 	if action.begins_with("make_"):
 		var kind: String = SLOT.find_key(action.trim_prefix("make_"))
 		var cost: Array = RECIPES[kind]
@@ -157,6 +185,22 @@ static func act(s: Dictionary, id: String, action: String) -> String:
 		item.owner = parts[1]
 		p.activity = "把%s送给%s" % [item.kind,s.people[parts[1]].name]
 		Daily.record_activity(s,s.people[parts[1]],"收到%s赠的%s" % [p.name,item.kind])
+	elif action.begins_with("lend_"):
+		var parts := action.trim_prefix("lend_").split("_to_",false,1)
+		var item: Dictionary = s.wardrobe.items[parts[0]]
+		var borrower: Dictionary = s.people[parts[1]]
+		item.borrower = borrower.id
+		item.at = _home(borrower)
+		p.place = item.at
+		p.activity = "把%s借给%s" % [item.kind,borrower.name]
+		Daily.record_activity(s,borrower,"借到%s的%s" % [p.name,item.kind])
+	elif action.begins_with("return_"):
+		var item: Dictionary = s.wardrobe.items[action.trim_prefix("return_")]
+		var owner: Dictionary = s.people[item.owner]
+		_end_loan(s,item)
+		p.place = item.at
+		p.activity = "把%s还给%s" % [item.kind,owner.name]
+		Daily.record_activity(s,owner,"%s还回了%s" % [p.name,item.kind])
 	else:
 		var putting_on := action.begins_with("wear_")
 		var key := action.trim_prefix("wear_") if putting_on else action.trim_prefix("remove_")
@@ -189,19 +233,23 @@ static func valid(s: Dictionary) -> bool:
 		var owner: String = item.owner
 		if owner.begins_with("house:"):
 			var home := owner.trim_prefix("house:")
-			if not s.households.has(home) or item.at != "home_" + home: return false
+			if item.has("borrower") or not s.households.has(home) or item.at != "home_" + home: return false
 			continue
-		if not s.people.has(owner): return false
-		var person: Dictionary = s.people[owner]
+		if not s.people.has(owner) or not s.people[owner].alive: return false
+		if item.has("borrower"):
+			if not item.borrower is String or item.borrower == owner or item.kind == "襁褓": return false
+		var holding_id := holder(item)
+		if not s.people.has(holding_id): return false
+		var person: Dictionary = s.people[holding_id]
 		if not person.alive or not person.get("dressed") is Dictionary: return false
-		if item.at == "worn:" + owner:
+		if item.at == "worn:" + holding_id:
 			if person.dressed.get(SLOT[item.kind]) != key: return false
-		elif item.at != "home_" + str(person.home): return false
+		elif item.at != _home(person): return false
 	for id in s.people:
 		var p: Dictionary = s.people[id]
 		if not p.get("dressed") is Dictionary: return false
 		for slot in p.dressed:
 			var item = w.items.get(p.dressed[slot])
-			if item == null or item.at != "worn:" + str(id) or SLOT[item.kind] != slot: return false
+			if item == null or holder(item) != id or item.at != "worn:" + str(id) or SLOT[item.kind] != slot: return false
 		if p.get("warmth") != warmth(s,id): return false
 	return true

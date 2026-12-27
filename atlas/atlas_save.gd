@@ -17,6 +17,10 @@ const TOWN_FIELDS := ["target", "radius", "heading", "elevation", "view_target",
 const COUNTRY_FIELDS := ["target", "center", "radius", "view_radius", "heading", "elevation", "subject_height", "on_foot", "sailing"]
 
 const CAMERA_FIELDS := ["inspection_height", "view_inspection_height", "flight_elevation"]
+const LEGACY_WATERFALL_VIEW := 10
+const SANDBAR_VIEW := 12
+const WATERFALL_VIEW := 13
+const INVALID_TOWN_VIEW := -2
 
 var message := ""
 var _file_path: String
@@ -129,6 +133,25 @@ func _valid_view(data: Dictionary, fields: Array, vectors: Array) -> bool:
 			return false
 	return true
 
+func _town_selection(atlas, data: Dictionary) -> int:
+	var selection: Variant = data.town.get("selection")
+	if not selection is int: return INVALID_TOWN_VIEW
+	var city: Array = atlas.scenario.cities[data.location]
+	var place: String = city[0]
+	var point: Vector3 = atlas.relief.lonlat(city[1], city[2])
+	var has_stream := Watershed.supports_stream(place, atlas.relief.metres_at(point.x, point.z))
+	if data.version < 7:
+		if selection == LEGACY_WATERFALL_VIEW:
+			if not Watershed.supports_stream(place, atlas.relief.road_metres_at(point.x, point.z)):
+				return INVALID_TOWN_VIEW
+			return WATERFALL_VIEW if has_stream else SANDBAR_VIEW
+		if selection >= 9: selection += 3
+	if place == "柳溪村" and selection in [preload("res://atlas/district.gd").HAWK_VIEW, preload("res://atlas/district.gd").YARD_VIEW]:
+		return selection
+	if _integer(selection, -1 if data.version >= 7 else 0, WATERFALL_VIEW if has_stream else SANDBAR_VIEW):
+		return selection
+	return INVALID_TOWN_VIEW
+
 func _valid_data(atlas, data: Dictionary) -> bool:
 	if data.get("version") not in [1,2,3,4,5,6,7] or data.get("scenario") != _signature(atlas):
 		return false
@@ -170,16 +193,9 @@ func _valid_data(atlas, data: Dictionary) -> bool:
 			return false
 	var town: Dictionary = data.town
 	if not town.is_empty():
-		var city:Array = atlas.scenario.cities[data.location]
-		var local_name:String = city[0]
-		var local_pos:Vector3 = atlas.relief.lonlat(city[1],city[2])
-		var has_stream := Watershed.supports_stream(local_name, atlas.relief.metres_at(local_pos.x,local_pos.z))
-		var selection: Variant = town.get("selection")
-		if not selection is int: return false
-		if data.version < 7 and selection >= 9: selection += 3
-		var bird_view: bool = local_name == "柳溪村" and selection in [preload("res://atlas/district.gd").HAWK_VIEW,preload("res://atlas/district.gd").YARD_VIEW]
-		if not data.trip.is_empty() or not (bird_view or _integer(selection, -1 if data.version >= 7 else 0, 13 if has_stream else 12)):
+		if not data.trip.is_empty() or _town_selection(atlas, data) == INVALID_TOWN_VIEW:
 			return false
+		var local_name: String = atlas.scenario.cities[data.location][0]
 		var names := TOWN_FIELDS.duplicate()
 		if data.version >= 7: names.append_array(CAMERA_FIELDS)
 		names.erase("selection")
@@ -224,8 +240,29 @@ func _valid_country(atlas, data: Dictionary) -> bool:
 		if crew.id == road.id: return true
 	return false
 
-func _valid_trip(atlas, data: Dictionary, world) -> bool:
-	var trip: Dictionary = data.trip
+func _legacy_trip(trip: Dictionary, world) -> Dictionary:
+	if trip.is_empty() or world == null or world.month != 12 or world.finished() or world.owner[0] != world.player:
+		return trip
+	var campaign: Dictionary = world.grain_campaign
+	if campaign.is_empty(): return trip
+	var tag := ""
+	if trip.get("collect_month") is int and trip.collect_month == 12:
+		if trip.get("origin") == "柳溪村" and trip.get("destination") == "洛阳" and trip.get("cargo") == "粟米" \
+				and campaign.atlas_supply.is_empty() and not Roads.Market.sold(campaign, 12) \
+				and trip.get("supply_note") == "抵洛后可转运许县，折军粮 %d" % Roads.ARMY_GRAIN_PER_BATCH:
+			tag = "collect_month"
+	elif trip.get("transfer_month") is int and trip.transfer_month == 12:
+		if trip.get("origin") == "洛阳" and trip.get("destination") == "许县" and campaign.atlas_supply.get("month") == 12 \
+				and trip.get("supply_note") == "随车转运许县军粮 %d" % Roads.ARMY_GRAIN_PER_BATCH:
+			tag = "transfer_month"
+	if tag.is_empty(): return trip
+	# Resume the journey and cargo at the saved point, without authorizing a new military delivery.
+	var restored := trip.duplicate()
+	restored.erase(tag)
+	restored.erase("supply_note")
+	return restored
+
+func _valid_trip(atlas, data: Dictionary, world, trip: Dictionary) -> bool:
 	if trip.is_empty():
 		return true
 	if not trip.get("origin") is String or not trip.get("destination") is String:
@@ -269,6 +306,21 @@ func _valid_trip(atlas, data: Dictionary, world) -> bool:
 			return true
 	return false
 
+func _legacy_hazards(relief, hazards: Hazards, snapshot: Dictionary) -> Dictionary:
+	var migrated := snapshot.duplicate(true)
+	for group in ["active", "recent"]:
+		if not migrated.get(group) is Array: return {}
+		for event in migrated[group]:
+			if not event is Dictionary: return {}
+			var site: Dictionary = hazards.stations.get(event.get("place"), {})
+			if site.is_empty(): return {}
+			if event.get("terrain") == site.terrain: continue
+			# Only migrate classifications that the old elevation raster produced.
+			var old_site := Hazards.landscape(relief, site.position, true)
+			if event.get("terrain") != old_site.terrain: return {}
+			event.terrain = site.terrain
+	return migrated
+
 func restore(data: Dictionary) -> bool:
 	var atlas = _atlas
 	if atlas == null or not _valid_data(atlas, data):
@@ -277,7 +329,11 @@ func restore(data: Dictionary) -> bool:
 	if data.version >= 3 and (not data.get("journal") is Dictionary or not journal.restore(data.journal,int(data.weather.hours)+10)): return false
 	var hazards := Hazards.new()
 	hazards.setup(atlas.relief, atlas.scenario.cities, data.seed, data.weather.hours)
-	if data.version >= 4 and (not data.get("hazards") is Dictionary or not hazards.restore(data.hazards, data.weather.hours)): return false
+	if data.version >= 4:
+		if not data.get("hazards") is Dictionary: return false
+		var hazard_snapshot: Dictionary = data.hazards
+		if data.version < 7: hazard_snapshot = _legacy_hazards(atlas.relief, hazards, hazard_snapshot)
+		if not hazards.restore(hazard_snapshot, data.weather.hours): return false
 	var village: Village
 	if data.version >= 2 and not data.get("village") is Dictionary: return false
 	if atlas.village_world != null:
@@ -315,7 +371,8 @@ func restore(data: Dictionary) -> bool:
 		world = Campaign.new().world_from(data.campaign.world)
 		if world == null:
 			return false
-	if not _valid_trip(atlas, data, world):
+	var trip: Dictionary = _legacy_trip(data.trip, world) if data.version < 7 else data.trip
+	if not _valid_trip(atlas, data, world, trip):
 		return false
 
 	# Validate before altering the live world. Neither unloading a scene nor
@@ -351,7 +408,9 @@ func restore(data: Dictionary) -> bool:
 	atlas.seed_input.value = data.seed
 	var restored_calendar: float = data.calendar
 	if data.version < 7:
-		restored_calendar = atlas.SEASON_HOURS * data.weather.season + fposmod(data.calendar + 10., atlas.SEASON_HOURS)
+		# The old calendar counted time within the season, separately from the clock.
+		var season_day := floori(data.calendar / 24.)
+		restored_calendar = atlas.SEASON_HOURS * data.weather.season + season_day * 24. + fposmod(data.clock + 10., 24.)
 	atlas.calendar = restored_calendar
 	atlas.season = data.weather.season
 	atlas.regenerate()
@@ -406,8 +465,8 @@ func restore(data: Dictionary) -> bool:
 		panel.show_waybill(data.road_view.party)
 	if data.version >= 6 and not data.country.is_empty():
 		_restore_country(atlas,data.country)
-	if not data.trip.is_empty():
-		atlas.trip = data.trip.duplicate(true)
+	if not trip.is_empty():
+		atlas.trip = trip.duplicate(true)
 		atlas.arrival_index = atlas.scenario.cities.find(atlas.roads.sites[atlas.trip.destination])
 		atlas.draw_itinerary(atlas.labels[atlas.district_index].position, atlas.labels[atlas.arrival_index].position)
 		atlas.atlas_ui.hide()
@@ -419,7 +478,9 @@ func restore(data: Dictionary) -> bool:
 		if data.version >= 6: d.farmsteads.displayed = data.town.get("farm_plot",0)
 		_assign(d, TOWN_FIELDS, data.town)
 		if data.version >= 7: _assign(d, CAMERA_FIELDS, data.town)
-		if data.version < 7 and d.selection >= 9: d.selection += 3
+		d.selection = _town_selection(atlas, data)
+		if data.version < 7 and data.town.selection == LEGACY_WATERFALL_VIEW and d.selection == SANDBAR_VIEW and not d.on_foot:
+			d.select_view(SANDBAR_VIEW)
 		d.walker.position = data.town.foot
 		d.viewpoint.select(d.viewpoint.get_item_index(d.selection) if d.selection >= 0 else -1)
 		d.destination_picker.select(data.town.destination)

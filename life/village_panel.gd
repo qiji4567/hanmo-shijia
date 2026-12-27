@@ -6,6 +6,7 @@ signal inspect_requested(id: String)
 
 const Farm = preload("res://life/millet_farm.gd")
 const Hazards = preload("res://life/village_hazards.gd")
+const Clothing = preload("res://life/clothing.gd")
 const INK := Color("#f0e8d3")
 const GOLD := Color("#e9c98d")
 const MUTED := Color("#a3b8a8")
@@ -260,6 +261,8 @@ func show_clothes(s: Dictionary, p: Dictionary) -> void:
 		if item.owner == "house:" + str(p.home) and item.at == chest: reserve.append(item.kind)
 	line(details,"布 %d 份　填料 %d 份　麻 %d 束" % [family.cloth,family.padding,family.get("hemp",0)],0,MUTED)
 	if reserve.size(): line(details,"全户备用　" + "、".join(reserve),0,MUTED)
+	if p.alive and p.age_years >= 16:
+		line(details,"借还衣物时，双方须在各自家中且有空。",0,MUTED)
 	if not at_home and p.alive:
 		var home := button(details,"回家开衣箱",perform.bind("daily_rest"))
 		home.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -267,29 +270,40 @@ func show_clothes(s: Dictionary, p: Dictionary) -> void:
 	if p.dressed.is_empty() and p.alive: line(details,"身上未着衣物。")
 	for id: String in s.wardrobe.items:
 		var item: Dictionary = s.wardrobe.items[id]
-		if item.owner != selected: continue
+		var holding_id := Clothing.holder(item)
+		if selected not in [item.owner,holding_id]: continue
 		var row := HFlowContainer.new()
 		details.add_child(row)
-		var worn: bool = item.at == "worn:" + selected
-		var caption := line(row,"%s　%s · %s" % ["身上" if worn else "衣箱",item.kind,id.trim_prefix("garment_")])
+		var worn: bool = item.at == "worn:" + holding_id
+		var location := "身上" if worn else "衣箱"
+		var caption_text := "%s　%s · %s" % [location,item.kind,id.trim_prefix("garment_")]
+		if holding_id != selected:
+			caption_text = "%s%s　%s · %s（已借出）" % [s.people[holding_id].name,location,item.kind,id.trim_prefix("garment_")]
+		elif item.owner != selected:
+			caption_text += "（借自%s）" % s.people[item.owner].name
+		var caption := line(row,caption_text)
 		caption.custom_minimum_size.x = 155
-		if not at_home: continue
+		if not at_home or holding_id != selected: continue
 		var action := ("remove_" if worn else "wear_") + id
 		if options.has(action): button(row,options[action],perform.bind(action)).disabled = remaining > 0
-		if not worn: add_gift_picker(row,id,options)
+		if item.owner != selected:
+			action = "return_" + id
+			if options.has(action): button(row,options[action],perform.bind(action)).disabled = remaining > 0
+		elif not worn:
+			add_recipient_picker(row,"give_" + id + "_to_","赠给家人…",options)
+			add_recipient_picker(row,"lend_" + id + "_to_","借给村民…",options)
 	var crafts := HFlowContainer.new()
 	details.add_child(crafts)
 	for action: String in options:
 		if action.begins_with("make_"): button(crafts,options[action],perform.bind(action)).disabled = remaining > 0
 
-func add_gift_picker(row: Container, item: String, options: Dictionary) -> void:
-	var prefix := "give_" + item + "_to_"
+func add_recipient_picker(row: Container, prefix: String, prompt: String, options: Dictionary) -> void:
 	var choices := PackedStringArray()
 	for action: String in options:
 		if action.begins_with(prefix): choices.append(action)
 	if choices.is_empty(): return
 	var picker := OptionButton.new()
-	picker.add_item("赠给家人…")
+	picker.add_item(prompt)
 	for action in choices:
 		picker.add_item(model.state.people[action.trim_prefix(prefix)].name)
 		picker.set_item_metadata(picker.item_count-1,action)
