@@ -17,6 +17,9 @@ func validate(mesh:ArrayMesh,gate:bool):
 	var normals:PackedVector3Array=a[Mesh.ARRAY_NORMAL]
 	var indices:PackedInt32Array=a[Mesh.ARRAY_INDEX]
 	assert(p.size()==normals.size() and indices.size()>0)
+	assert(indices.size() % 3 == 0)
+	for i in range(indices.size()):
+		assert(indices[i] >= 0 and indices[i] < p.size())
 	for v in p.size():
 		assert(p[v].is_finite() and absf(normals[v].length()-1.)<.001)
 		var at=p[v]
