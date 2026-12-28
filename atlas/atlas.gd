@@ -2359,29 +2359,41 @@ func finish_short_ride()->void:
 
 func apply_cinematic_slice(kind:String)->void:
 	if district==null: return
+	var city=scenario.cities[district_index]
+	var pos:Vector3=relief.lonlat(city[1],city[2])
+	var delay := Almanac.hours_until_dusk(calendar,city[2],city[1]) if kind=="dusk" else hours_until_rain_night(city,pos)
+	if delay < 0.0:
+		district.arrived_note = "未来一日未找到当地黄昏，时刻保持不变。" if kind=="dusk" else "未来四十日未找到当地雨夜，时刻保持不变。"
+		district.arrived_until = district.elapsed + 5.0
+		return
 	automatic=false
 	cycle_button.text="继续推演"
-	seek_slice_time(kind)
+	for quarter in roundi(delay*4.0):
+		advance_time(0.25)
 	district.frame_cinematic_slice(kind)
-	var city=scenario.cities[district_index]
-	var pos=relief.lonlat(city[1],city[2])
 	var w=climate.sample_at(pos.x,pos.z)
 	add_almanac(w,city[2],city[1])
-	district.present(0,w,SEASONS[season],WorldWeather.caption(w),fposmod(atmosphere_time+10.,24.))
+	district.world_hour = atmosphere_time + 10.
+	district.present(0,w,SEASONS[season],WorldWeather.caption(w),Geography.local_hour(atmosphere_time+10.,city[1]))
 
-func seek_slice_time(kind:String)->void:
-	var city=scenario.cities[district_index]
-	var pos=relief.lonlat(city[1],city[2])
-	for step in 24*40*4:
-		var w=climate.sample_at(pos.x,pos.z)
-		add_almanac(w,city[2],city[1])
-		var hour:=fposmod(atmosphere_time+10.,24.)
-		if kind=="dusk":
-			if hour>=16. and hour<=18.2 and w.sun_dir.y<.02 and w.sun_dir.y>-.12:
-				return
-		elif w.kind==2 and w.daylight<.12 and (hour>=19. or hour<=5.):
-			return
-		advance_time(.25)
+func hours_until_rain_night(city:Array, pos:Vector3)->float:
+	var forecast = climate.forecast_copy()
+	var when := calendar
+	for quarter in range(24*40*4):
+		var delay := quarter * 0.25
+		var hour := Geography.local_hour(atmosphere_time+10.+delay,city[1])
+		if (hour>=19. or hour<=5.) and forecast.sample_at(pos.x,pos.z).kind==2:
+			if Almanac.sample(when,city[2],city[1]).daylight<.12:
+				return delay
+		# Match advance_time even when a loaded save starts between ticks.
+		var remaining := 0.25
+		while remaining > 0.0:
+			var step := minf(remaining,forecast.hours_until_next_tick())
+			remaining -= step
+			when += step
+			var term := Almanac.term_at(when)
+			forecast.advance(step,floori(float(term)/6.),term)
+	return -1.0
 
 func journey_route() -> Dictionary:
 	for route in road_atlas.layout.routes:

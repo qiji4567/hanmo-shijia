@@ -78,6 +78,16 @@ static func sample(hours:float,lat_deg:float,lon_deg:float) -> Dictionary:
 	return {"sun_dir":solar,"moon_dir":lunar,"moon_pole":lunar_pole,"sidereal":sidereal,"latitude":latitude,
 		"daylight":smoothstep(-0.11,0.16,solar.y),"term_index":term_at(hours)}
 
+# Look ahead without ticking the simulation. The westward sun distinguishes
+# the descending twilight band from the same height at dawn.
+static func hours_until_dusk(hours:float, lat_deg:float, lon_deg:float) -> float:
+	for quarter in range(97):
+		var delay := quarter * 0.25
+		var sun: Vector3 = sample(hours + delay, lat_deg, lon_deg).sun_dir
+		if sun.x < 0.0 and sun.y > -0.12 and sun.y < 0.02:
+			return delay
+	return -1.0
+
 static func install_sky(environment:Environment, ground_view:bool=false) -> void:
 	var surface := ShaderMaterial.new()
 	surface.shader = preload("res://atlas/district_sky.gdshader")

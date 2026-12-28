@@ -112,6 +112,14 @@ func setup(relief, map_seed: int, initial_season: int, initial_term:int = -1) ->
 func hours_until_next_tick() -> float:
 	return 1.0 - _fraction
 
+# Initialise the same terrain and noise, then restore the accumulated soil,
+# snow and air fields. The live forecast and its textures must stay untouched.
+func forecast_copy():
+	var copy = get_script().new()
+	copy.setup(_relief, _noise.seed, season, term_index)
+	copy.restore_snapshot(snapshot())
+	return copy
+
 # At a cell centre the station altitude and grid altitude coincide.
 func nearest_precipitation(focus: Vector2) -> Array[Dictionary]:
 	var points := {}

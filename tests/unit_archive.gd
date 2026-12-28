@@ -37,6 +37,10 @@ func run() -> void:
 	var field_id := prefix + "%s/畦1" % farm.place
 	var farm_house := prefix + str(farm.book.house_info(farm.place, 0).id)
 	assert(entries[field_id].links.has(farm_house) and entries[farm_house].links.has(field_id))
+	var field: Dictionary = farm.book.plot_view(farm.place, 0)
+	assert(entries[field_id].lines.has("登记农人：" + str(field.worker_name)))
+	assert(entries[field_id].links.has(prefix + str(field.worker_id)))
+	assert(not entries[field_id].lines.has("当值农人：" + str(field.worker_name)))
 	var service = atlas.roads.links["柳溪村"].values().front()
 	assert(entries[service.crews[0].id].links.has(service.crews[0].person_id))
 	assert(village == before, "Browsing must leave the village unchanged")

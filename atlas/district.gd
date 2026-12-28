@@ -850,6 +850,16 @@ func update_activity(dt:float)->void:
 	context_text.visible=not text.is_empty()
 
 func select_view(i:int)->void:
+	if i == DUSK_VIEW or i == RAIN_NIGHT_VIEW:
+		var kind := "dusk" if i == DUSK_VIEW else "rain_night"
+		# OptionButton changes the selection before emitting item_selected.
+		# Keep the previous view until the atlas finds a valid time.
+		if slice_requested.has_connections():
+			viewpoint.select(viewpoint.get_item_index(selection) if selection >= 0 else -1)
+			slice_requested.emit(kind)
+		else:
+			frame_cinematic_slice(kind)
+		return
 	clear_activity()
 	chart.set_mode(0)
 	sky_watch=false
@@ -978,15 +988,6 @@ func select_view(i:int)->void:
 			radius = 7.5
 			heading = .82
 			elevation = .30
-		DUSK_VIEW:
-			frame_dusk_gate()
-			slice_requested.emit("dusk")
-			return
-		RAIN_NIGHT_VIEW:
-			frame_storefront(city_layout.sites[0])
-			refresh_camera()
-			slice_requested.emit("rain_night")
-			return
 	refresh_camera()
 
 func frame_south_gate()->void:
@@ -1012,7 +1013,10 @@ func frame_cinematic_slice(kind:String)->void:
 	stop_following()
 	chart.set_mode(0)
 	sky_watch=false
+	watching_pack=false
+	frame_pack_zoom=false
 	on_foot=false
+	if walker_body!=null: walker_body.hide()
 	camera_blend=0.
 	clear_zoom_requests()
 	if kind=="dusk":

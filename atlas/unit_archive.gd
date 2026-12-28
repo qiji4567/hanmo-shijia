@@ -114,7 +114,7 @@ func add_rural(farms, village: Vector2) -> void:
 			var field: Dictionary = book.plot_view(place, index)
 			var house: Dictionary = book.house_info(place, field.household_index)
 			add_entry(village_prefix + "%s/畦%d" % [place, index + 1], "田地", field.plot_name, location, "田庄逐畦账簿",
-				PackedStringArray(["田况：%s · %s" % [field.crop, field.label], "登记家户：" + str(field.household_name), "当值农人：" + str(field.worker_name)]),
+				PackedStringArray(["田况：%s · %s" % [field.crop, field.label], "登记家户：" + str(field.household_name), "登记农人：" + str(field.worker_name)]),
 				PackedStringArray([village_prefix + str(house.id), village_prefix + str(field.worker_id)]))
 
 func add_roads(roads, hour: float) -> void:

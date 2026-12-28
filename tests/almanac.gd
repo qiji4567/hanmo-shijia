@@ -35,5 +35,13 @@ func run() -> void:
 		"Sun height at the solstices and midnight")
 	check(is_equal_approx(Almanac.phase_at(10.0),Almanac.phase_at(10.0+24.0*Almanac.LUNATION)),
 		"Lunar phase cycle")
+	for city in preload("res://atlas/settlement_catalog.gd").CITIES:
+		for term in 24:
+			var morning:float=term*Almanac.TERM_HOURS+10.0
+			var delay:=Almanac.hours_until_dusk(morning,city[2],city[1])
+			var sun:Vector3=Almanac.sample(morning+delay,city[2],city[1]).sun_dir
+			check(delay>=0.0 and delay<14.0 and sun.x<0.0 and sun.y>-.12 and sun.y<.02,
+				"Missing evening at %s in term %d" % [city[0],term])
+	check(Almanac.hours_until_dusk(9*Almanac.TERM_HOURS,90.,0.)<0.0,"No sunset during polar day")
 	if not failed: print("PASS all 24 selectable solar terms, climate synchronization, lunar cycle and seasonal sunlight")
 	quit(1 if failed else 0)
